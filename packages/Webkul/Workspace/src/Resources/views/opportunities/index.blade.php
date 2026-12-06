@@ -1,0 +1,100 @@
+@extends('workspace::layouts.app')
+
+@php
+    $canEdit = bouncer()->hasPermission('workspace.edit');
+@endphp
+
+@section('title', trans('workspace::app.opportunities.title', ['pipeline' => $pipeline->name]))
+
+@section('content')
+    <div class="ws-page-head">
+        <div class="ws-page-title-row">
+            <h1 class="ws-page-title">@lang('workspace::app.opportunities.title', ['pipeline' => $pipeline->name])</h1>
+            <div class="ws-page-actions">
+                <div class="ws-btn-group">
+                    <a class="ws-btn is-sm is-active" href="{{ route('admin.workspace.opportunities.index', $filters) }}">@include('workspace::partials.icon', ['name' => 'columns', 'size' => 14]) @lang('workspace::app.nav.pipeline')</a>
+                    <a class="ws-btn is-sm" href="{{ route('admin.workspace.opportunities.list', $filters) }}">@include('workspace::partials.icon', ['name' => 'list', 'size' => 14]) @lang('workspace::app.nav.list')</a>
+                </div>
+                @if (bouncer()->hasPermission('leads.create'))
+                    <a class="ws-btn is-primary is-sm" href="{{ route('admin.leads.create') }}">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.opportunities.columns.opportunity')</a>
+                @endif
+            </div>
+        </div>
+    </div>
+
+    @include('workspace::opportunities._filters')
+
+    <div class="ws-summary">
+        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.count')</span><strong>{{ number_format($totals['count']) }}</strong></div>
+        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.open-value')</span><strong>{{ $presenter::money($totals['open_value']) }}</strong></div>
+        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.weighted')</span><strong>{{ $presenter::money($totals['weighted']) }}</strong></div>
+        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.won-value')</span><strong style="color: var(--ws-success);">{{ $presenter::money($totals['won_value']) }}</strong></div>
+    </div>
+
+    <div class="ws-page-body" style="border-top: 1px solid var(--ws-border);">
+        <div class="ws-board">
+            @foreach ($columns as $column)
+                @php $stage = $column['stage']; @endphp
+                <section class="ws-col" data-stage="{{ $stage->id }}" data-probability="{{ (int) $stage->probability }}" data-count="{{ $column['count'] }}" data-value="{{ (float) $column['value'] }}">
+                    <header class="ws-col-head">
+                        <div class="ws-col-title">
+                            <span class="ws-stage-label {{ $stage->code === 'won' ? 'is-won' : ($stage->code === 'lost' ? 'is-lost' : '') }}">{{ $stage->name }}</span>
+                            <span class="ws-col-count" data-ws-col-count>{{ $column['count'] }}</span>
+                        </div>
+                        <div class="ws-col-sum">
+                            <span>@lang('workspace::app.opportunities.total-value')</span>
+                            <strong data-ws-col-value>{{ $presenter::money($column['value'], true) }}</strong>
+                        </div>
+                    </header>
+
+                    <div class="ws-col-body">
+                        @forelse ($column['leads'] as $lead)
+                            @php
+                                $organization = $lead->person?->organization;
+                                $heading = $organization?->name ?? $lead->title;
+                                $rotten = $lead->rotten_days > 0 && ! in_array($stage->code, ['won', 'lost']);
+                                $closeOverdue = $lead->expected_close_date && $lead->expected_close_date->isPast() && ! in_array($stage->code, ['won', 'lost']);
+                            @endphp
+                            <article class="ws-card" @if ($canEdit) draggable="true" @endif data-id="{{ $lead->id }}" data-value="{{ (float) $lead->lead_value }}" data-url="{{ route('admin.workspace.opportunities.stage', $lead->id) }}">
+                                <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', $organization->id) : route('admin.leads.view', $lead->id) }}" draggable="false">
+                                    <span class="ws-org-dot">{{ mb_substr($heading, 0, 1) }}</span>
+                                    <span>{{ $heading }}</span>
+                                </a>
+                                @if ($organization)
+                                    <div class="ws-card-sub">{{ $lead->title }}</div>
+                                @elseif ($lead->person)
+                                    <div class="ws-card-sub">{{ $lead->person->name }}</div>
+                                @endif
+                                <div class="ws-card-meta">
+                                    <span class="ws-avatar is-sm is-outline" title="{{ $lead->user?->name }}">{{ $presenter::initials($lead->user?->name) }}</span>
+                                    <div>
+                                        <div class="ws-card-value">{{ $presenter::money($lead->lead_value) }}</div>
+                                        <div class="ws-card-prob">
+                                            @if ($lead->expected_close_date){{ $lead->expected_close_date->format('M j') }} · @endif<span data-ws-prob>{{ (int) $stage->probability }}%</span>
+                                        </div>
+                                    </div>
+                                    @if ($closeOverdue)
+                                        <span class="ws-card-flag" title="@lang('workspace::app.opportunities.close.overdue')">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) @lang('workspace::app.opportunities.close.overdue')</span>
+                                    @elseif ($rotten)
+                                        <span class="ws-card-flag" style="color: var(--ws-warn);" title="@lang('workspace::app.opportunities.rotten', ['days' => $lead->rotten_days])">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) {{ $lead->rotten_days }}d</span>
+                                    @endif
+                                </div>
+                                <div class="ws-card-actions">
+                                    <a class="ws-btn is-ghost is-sm is-icon" href="{{ route('admin.leads.view', $lead->id) }}" title="@lang('workspace::app.leads.view.open-classic')" draggable="false">@include('workspace::partials.icon', ['name' => 'external', 'size' => 13])</a>
+                                </div>
+                            </article>
+                        @empty
+                            <div class="ws-col-empty ws-faint" style="text-align: center; padding: 24px 0; font-size: 12.5px;">@lang('workspace::app.opportunities.empty-column')</div>
+                        @endforelse
+
+                        @if ($column['count'] > $column['leads']->count())
+                            <a class="ws-col-more ws-link" href="{{ route('admin.workspace.opportunities.list', array_merge($filters, ['stage' => $stage->id, 'pipeline' => $pipeline->id])) }}">
+                                @lang('workspace::app.opportunities.more', ['count' => $column['count'] - $column['leads']->count()])
+                            </a>
+                        @endif
+                    </div>
+                </section>
+            @endforeach
+        </div>
+    </div>
+@endsection

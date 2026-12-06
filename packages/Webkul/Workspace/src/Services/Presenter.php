@@ -1,0 +1,140 @@
+<?php
+
+namespace Webkul\Workspace\Services;
+
+use Carbon\Carbon;
+use Illuminate\Support\Str;
+
+/**
+ * Small formatting helpers shared by the workspace views.
+ */
+class Presenter
+{
+    /**
+     * Initials for an avatar bubble.
+     */
+    public static function initials(?string $name): string
+    {
+        $parts = preg_split('/\s+/', trim((string) $name)) ?: [];
+
+        $initials = collect($parts)
+            ->filter()
+            ->take(2)
+            ->map(fn ($part) => Str::upper(Str::substr($part, 0, 1)))
+            ->implode('');
+
+        return $initials ?: '?';
+    }
+
+    /**
+     * Compact money, e.g. $3.6K or $1.2M.
+     */
+    public static function money($value, bool $compact = false): string
+    {
+        $value = (float) $value;
+
+        $symbol = core()->currencySymbol(config('app.currency'));
+
+        if ($compact && abs($value) >= 1000) {
+            foreach ([1_000_000_000 => 'B', 1_000_000 => 'M', 1_000 => 'K'] as $size => $suffix) {
+                if (abs($value) >= $size) {
+                    return $symbol.rtrim(rtrim(number_format($value / $size, 1), '0'), '.').$suffix;
+                }
+            }
+        }
+
+        return $symbol.number_format($value, $value == floor($value) ? 0 : 2);
+    }
+
+    /**
+     * Short due date label: "Today", "Tomorrow", "Sep 5" or "Sep 5, 2025".
+     */
+    public static function due($date): string
+    {
+        if (! $date) {
+            return '';
+        }
+
+        $date = Carbon::parse($date);
+
+        if ($date->isToday()) {
+            return trans('workspace::app.common.today').' '.$date->format('g:ia');
+        }
+
+        if ($date->isTomorrow()) {
+            return trans('workspace::app.common.tomorrow');
+        }
+
+        if ($date->isYesterday()) {
+            return trans('workspace::app.common.yesterday');
+        }
+
+        return $date->year === now()->year ? $date->format('M j') : $date->format('M j, Y');
+    }
+
+    /**
+     * Plain text excerpt from stored HTML.
+     */
+    public static function excerpt(?string $html, int $limit = 140): string
+    {
+        $text = html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5);
+
+        return Str::limit(trim(preg_replace('/\s+/', ' ', $text)), $limit);
+    }
+
+    /**
+     * The first value of a Krayin multi-value field (emails, contact_numbers).
+     */
+    public static function first($values): ?string
+    {
+        if (! is_array($values)) {
+            return null;
+        }
+
+        foreach ($values as $value) {
+            if (is_array($value) && ! empty($value['value'])) {
+                return $value['value'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A stable background color for an avatar.
+     */
+    public static function avatarColor(?string $seed): string
+    {
+        $palette = ['#e11d48', '#7c3aed', '#2563eb', '#0891b2', '#059669', '#ca8a04', '#ea580c', '#db2777'];
+
+        return $palette[abs(crc32((string) $seed)) % count($palette)];
+    }
+
+    /**
+     * A readable sender for a stored email, whatever shape its `from` was saved in.
+     */
+    public static function sender($email): string
+    {
+        if (! empty($email->name)) {
+            return $email->name;
+        }
+
+        $from = $email->from;
+
+        if (is_string($from)) {
+            return $from;
+        }
+
+        if (is_array($from)) {
+            $first = $from['name'] ?? $from['address'] ?? reset($from);
+
+            if (is_array($first)) {
+                $first = $first['name'] ?? $first['address'] ?? '';
+            }
+
+            return (string) $first;
+        }
+
+        return '';
+    }
+}

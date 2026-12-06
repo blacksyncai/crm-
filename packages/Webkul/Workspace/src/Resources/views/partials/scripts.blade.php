@@ -1,0 +1,628 @@
+<script>
+(function () {
+    'use strict';
+
+    const config = {
+        csrf: document.querySelector('meta[name="csrf-token"]').content,
+        currency: @json(core()->currencySymbol(config('app.currency'))),
+        searchUrl: @json(route('admin.workspace.search')),
+        smartViewUrl: @json(route('admin.workspace.smart_views.store')),
+        messages: {
+            error: @json(trans('workspace::app.common.something-wrong')),
+            noResults: @json(trans('workspace::app.common.no-results')),
+            selected: @json(trans('workspace::app.common.selected', ['count' => '__COUNT__'])),
+        },
+    };
+
+    const ws = window.ws = {};
+
+    /* ---------- Requests & toasts ---------- */
+    ws.toast = function (message, isError) {
+        let holder = document.querySelector('.ws-toasts');
+
+        if (! holder) {
+            holder = document.createElement('div');
+            holder.className = 'ws-toasts';
+            document.body.appendChild(holder);
+        }
+
+        const toast = document.createElement('div');
+        toast.className = 'ws-toast' + (isError ? ' is-error' : '');
+        toast.textContent = message;
+        holder.appendChild(toast);
+
+        setTimeout(() => toast.remove(), 3500);
+    };
+
+    ws.request = async function (method, url, body) {
+        const response = await fetch(url, {
+            method: method,
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': config.csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            body: body ? JSON.stringify(body) : undefined,
+        });
+
+        let data = {};
+
+        try { data = await response.json(); } catch (e) { /* empty body */ }
+
+        if (! response.ok) {
+            const firstError = data.errors ? Object.values(data.errors)[0][0] : null;
+
+            const error = new Error(firstError || data.message || config.messages.error);
+
+            error.data = data;
+
+            throw error;
+        }
+
+        return data;
+    };
+
+    ws.money = function (value) {
+        value = Number(value) || 0;
+
+        const abs = Math.abs(value);
+
+        if (abs >= 1e6) return config.currency + (value / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+        if (abs >= 1e4) return config.currency + (value / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+
+        return config.currency + value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+    };
+
+    /* ---------- Menus ---------- */
+    document.addEventListener('click', function (event) {
+        const toggle = event.target.closest('[data-ws-menu-toggle]');
+
+        document.querySelectorAll('.ws-menu.is-open').forEach(function (menu) {
+            if (! menu.contains(event.target) || event.target.closest('.ws-menu-item')) {
+                menu.classList.remove('is-open');
+            }
+        });
+
+        if (toggle) {
+            event.preventDefault();
+            toggle.closest('.ws-menu').classList.toggle('is-open');
+        }
+    });
+
+    /* ---------- Modals ---------- */
+    ws.openModal = function (id) {
+        const modal = document.getElementById(id);
+
+        if (! modal) return;
+
+        modal.hidden = false;
+
+        const focusable = modal.querySelector('[autofocus], input:not([type=hidden]), textarea, select');
+
+        if (focusable) setTimeout(() => focusable.focus(), 30);
+    };
+
+    ws.closeModals = function () {
+        document.querySelectorAll('.ws-modal-backdrop').forEach(function (modal) {
+            if (modal.contains(document.activeElement)) document.activeElement.blur();
+
+            modal.hidden = true;
+        });
+    };
+
+    document.addEventListener('click', function (event) {
+        const opener = event.target.closest('[data-ws-open]');
+
+        if (opener) {
+            event.preventDefault();
+            ws.openModal(opener.dataset.wsOpen);
+
+            return;
+        }
+
+        if (event.target.closest('[data-ws-close]') || event.target.classList.contains('ws-modal-backdrop')) {
+            ws.closeModals();
+        }
+    });
+
+    /* ---------- Forms posted over fetch ---------- */
+    document.addEventListener('submit', async function (event) {
+        const form = event.target.closest('form[data-ws-ajax]');
+
+        if (! form) return;
+
+        event.preventDefault();
+
+        const button = form.querySelector('[type=submit]');
+
+        if (button) button.disabled = true;
+
+        const body = {};
+
+        new FormData(form).forEach(function (value, key) {
+            if (key === '_token' || key === '_method') return;
+            body[key] = value;
+        });
+
+        form.querySelectorAll('.ws-error').forEach((node) => node.remove());
+
+        try {
+            const data = await ws.request((form.querySelector('[name=_method]') || {}).value || form.method || 'POST', form.action, body);
+
+            if (data.redirect || data.url) {
+                window.location.href = data.redirect || data.url;
+
+                return;
+            }
+
+            sessionStorage.setItem('ws-toast', data.message || '');
+            window.location.reload();
+        } catch (error) {
+            if (error.data && error.data.errors) {
+                Object.entries(error.data.errors).forEach(function ([key, messages]) {
+                    const input = form.querySelector('[name="' + key + '"]');
+
+                    if (input) {
+                        const node = document.createElement('div');
+                        node.className = 'ws-error';
+                        node.textContent = messages[0];
+                        input.insertAdjacentElement('afterend', node);
+                    }
+                });
+            }
+
+            ws.toast(error.message, true);
+        } finally {
+            if (button) button.disabled = false;
+        }
+    });
+
+    const pendingToast = sessionStorage.getItem('ws-toast');
+
+    if (pendingToast) {
+        sessionStorage.removeItem('ws-toast');
+        ws.toast(pendingToast);
+    }
+
+    /* Filter forms submit themselves on change. */
+    document.addEventListener('change', function (event) {
+        const form = event.target.closest('form[data-ws-autosubmit]');
+
+        if (form && event.target.name) form.requestSubmit ? form.requestSubmit() : form.submit();
+    });
+
+    /* ---------- Sidebar collapse ---------- */
+    document.querySelectorAll('[data-ws-collapse]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            document.body.classList.toggle('ws-collapsed');
+            localStorage.setItem('ws-collapsed', document.body.classList.contains('ws-collapsed') ? '1' : '0');
+        });
+    });
+
+    /* ---------- Search palette ---------- */
+    const palette = document.getElementById('ws-search');
+    const paletteInput = palette ? palette.querySelector('input') : null;
+    const paletteResults = palette ? palette.querySelector('.ws-palette-results') : null;
+    let searchTimer = null;
+    let activeIndex = 0;
+
+    function renderResults(items) {
+        activeIndex = 0;
+
+        if (! items.length) {
+            paletteResults.innerHTML = '<div class="ws-palette-empty">' + config.messages.noResults + '</div>';
+
+            return;
+        }
+
+        paletteResults.innerHTML = '';
+
+        items.forEach(function (item, index) {
+            const link = document.createElement('a');
+            link.className = 'ws-palette-result' + (index === 0 ? ' is-active' : '');
+            link.href = item.url;
+
+            const text = document.createElement('div');
+            const title = document.createElement('div');
+            title.className = 'ws-strong';
+            title.textContent = item.title;
+            text.appendChild(title);
+
+            if (item.subtitle) {
+                const subtitle = document.createElement('div');
+                subtitle.className = 'ws-muted';
+                subtitle.textContent = item.subtitle;
+                text.appendChild(subtitle);
+            }
+
+            const tag = document.createElement('span');
+            tag.className = 'ws-tag';
+            tag.textContent = item.type;
+
+            link.appendChild(text);
+            link.appendChild(tag);
+            paletteResults.appendChild(link);
+        });
+    }
+
+    ws.openSearch = function () {
+        if (! palette) return;
+
+        palette.hidden = false;
+        paletteInput.value = '';
+        paletteResults.innerHTML = '';
+        paletteInput.focus();
+    };
+
+    if (palette) {
+        paletteInput.addEventListener('input', function () {
+            clearTimeout(searchTimer);
+
+            const term = paletteInput.value.trim();
+
+            if (term.length < 2) {
+                paletteResults.innerHTML = '';
+
+                return;
+            }
+
+            searchTimer = setTimeout(async function () {
+                try {
+                    const data = await ws.request('GET', config.searchUrl + '?q=' + encodeURIComponent(term));
+
+                    renderResults(data.data || []);
+                } catch (error) {
+                    ws.toast(error.message, true);
+                }
+            }, 180);
+        });
+
+        paletteInput.addEventListener('keydown', function (event) {
+            const results = paletteResults.querySelectorAll('.ws-palette-result');
+
+            if (! results.length) return;
+
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                results[activeIndex].classList.remove('is-active');
+                activeIndex = (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
+                results[activeIndex].classList.add('is-active');
+                results[activeIndex].scrollIntoView({ block: 'nearest' });
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                window.location.href = results[activeIndex].href;
+            }
+        });
+    }
+
+    document.querySelectorAll('[data-ws-search]').forEach((button) => button.addEventListener('click', ws.openSearch));
+
+    /* ---------- Keyboard ---------- */
+    function isTyping(target) {
+        return target.closest('input, textarea, select, [contenteditable]');
+    }
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            ws.closeModals();
+            document.querySelectorAll('.ws-menu.is-open').forEach((menu) => menu.classList.remove('is-open'));
+
+            return;
+        }
+
+        if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && ! isTyping(event.target))) {
+            event.preventDefault();
+            ws.openSearch();
+
+            return;
+        }
+
+        if (isTyping(event.target)) return;
+
+        /* Inbox navigation: j / k to move, e to mark done, Enter to open. */
+        const rows = Array.from(document.querySelectorAll('.ws-row[data-ws-item]'));
+
+        if (! rows.length) return;
+
+        let current = rows.findIndex((row) => row.classList.contains('is-selected'));
+
+        if (event.key === 'j' || event.key === 'k') {
+            if (current >= 0) rows[current].classList.remove('is-selected');
+            current = event.key === 'j' ? Math.min(rows.length - 1, current + 1) : Math.max(0, current - 1);
+            rows[current].classList.add('is-selected');
+            rows[current].scrollIntoView({ block: 'nearest' });
+        } else if (event.key === 'e' && current >= 0) {
+            const done = rows[current].querySelector('[data-ws-done]');
+
+            if (done) done.click();
+        } else if (event.key === 'Enter' && current >= 0) {
+            const link = rows[current].querySelector('[data-ws-primary-link]');
+
+            if (link) window.location.href = link.href;
+        }
+    });
+
+    /* ---------- Inbox actions ---------- */
+    function removeRow(row) {
+        const next = row.nextElementSibling;
+        const wasSelected = row.classList.contains('is-selected');
+
+        row.classList.add('is-leaving');
+
+        setTimeout(function () {
+            row.remove();
+
+            if (wasSelected && next && next.matches('.ws-row[data-ws-item]')) next.classList.add('is-selected');
+
+            const tabCount = document.querySelector('.ws-tab.is-active .ws-tab-count');
+
+            if (tabCount && /^\d+$/.test(tabCount.textContent.trim())) {
+                tabCount.textContent = Math.max(0, parseInt(tabCount.textContent, 10) - 1);
+            }
+
+            if (! document.querySelector('.ws-row[data-ws-item]')) {
+                const empty = document.getElementById('ws-inbox-empty');
+
+                if (empty) empty.hidden = false;
+            }
+        }, 250);
+    }
+
+    document.addEventListener('click', async function (event) {
+        const done = event.target.closest('[data-ws-done]');
+
+        if (done) {
+            event.preventDefault();
+
+            try {
+                const data = await ws.request('PUT', done.dataset.wsDone, done.dataset.wsBody ? JSON.parse(done.dataset.wsBody) : {});
+
+                ws.toast(data.message);
+
+                const row = done.closest('[data-ws-item]');
+
+                if (row) removeRow(row);
+            } catch (error) {
+                ws.toast(error.message, true);
+            }
+
+            return;
+        }
+
+        const snooze = event.target.closest('[data-ws-snooze]');
+
+        if (snooze) {
+            event.preventDefault();
+
+            try {
+                const data = await ws.request('PUT', snooze.dataset.wsUrl, { until: snooze.dataset.wsSnooze });
+
+                ws.toast(data.message);
+
+                const row = snooze.closest('[data-ws-item]');
+
+                if (row) removeRow(row);
+            } catch (error) {
+                ws.toast(error.message, true);
+            }
+        }
+    });
+
+    /* ---------- Inline status pickers ---------- */
+    document.addEventListener('change', async function (event) {
+        const select = event.target.closest('select[data-ws-status-url]');
+
+        if (! select) return;
+
+        const option = select.options[select.selectedIndex];
+
+        const picker = select.closest('.ws-status-picker') || select;
+
+        picker.style.setProperty('--dot', option.dataset.color || '#cbd5e1');
+        picker.classList.toggle('is-empty', ! select.value);
+
+        try {
+            const data = await ws.request('PUT', select.dataset.wsStatusUrl, { status_id: select.value || null });
+
+            ws.toast(data.message);
+        } catch (error) {
+            ws.toast(error.message, true);
+        }
+    });
+
+    /* ---------- Bulk selection ---------- */
+    const selectBar = document.querySelector('[data-ws-select-bar]');
+
+    function selectedIds() {
+        return Array.from(document.querySelectorAll('[data-ws-check]:checked')).map((box) => box.value);
+    }
+
+    function refreshSelection() {
+        if (! selectBar) return;
+
+        const ids = selectedIds();
+
+        selectBar.classList.toggle('has-selection', ids.length > 0);
+
+        const label = selectBar.querySelector('[data-ws-selected-label]');
+
+        if (label) label.textContent = ids.length ? config.messages.selected.replace('__COUNT__', ids.length) : label.dataset.default;
+
+        document.querySelectorAll('[data-ws-check]').forEach((box) => box.closest('tr, .ws-row').classList.toggle('is-selected', box.checked));
+    }
+
+    document.addEventListener('change', function (event) {
+        if (event.target.matches('[data-ws-select-all]')) {
+            document.querySelectorAll('[data-ws-check]').forEach((box) => box.checked = event.target.checked);
+        }
+
+        if (event.target.matches('[data-ws-select-all], [data-ws-check]')) refreshSelection();
+    });
+
+    document.addEventListener('click', async function (event) {
+        const bulk = event.target.closest('[data-ws-bulk-status]');
+
+        if (! bulk) return;
+
+        event.preventDefault();
+
+        try {
+            const data = await ws.request('POST', bulk.dataset.wsUrl, {
+                indices: selectedIds(),
+                status_id: bulk.dataset.wsBulkStatus || null,
+            });
+
+            sessionStorage.setItem('ws-toast', data.message);
+            window.location.reload();
+        } catch (error) {
+            ws.toast(error.message, true);
+        }
+    });
+
+    /* ---------- Smart views ---------- */
+    document.addEventListener('submit', async function (event) {
+        const form = event.target.closest('form[data-ws-smart-view]');
+
+        if (! form) return;
+
+        event.preventDefault();
+
+        const params = new URLSearchParams(window.location.search);
+        const filters = {};
+
+        params.forEach(function (value, key) {
+            const clean = key.replace(/\[\]$/, '');
+
+            if (key.endsWith('[]')) {
+                filters[clean] = (filters[clean] || []).concat(value);
+            } else {
+                filters[clean] = value;
+            }
+        });
+
+        try {
+            const data = await ws.request('POST', config.smartViewUrl, {
+                name: form.querySelector('[name=name]').value,
+                entity: form.dataset.wsSmartView,
+                filters: filters,
+            });
+
+            sessionStorage.setItem('ws-toast', data.message);
+            window.location.href = data.url;
+        } catch (error) {
+            ws.toast(error.message, true);
+        }
+    });
+
+    /* ---------- Pipeline board drag & drop ---------- */
+    let dragged = null;
+
+    document.addEventListener('dragstart', function (event) {
+        const card = event.target.closest('.ws-card[draggable]');
+
+        if (! card) return;
+
+        dragged = card;
+        card.classList.add('is-dragging');
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', card.dataset.id);
+    });
+
+    document.addEventListener('dragend', function () {
+        if (dragged) dragged.classList.remove('is-dragging');
+        document.querySelectorAll('.ws-col-body.is-over').forEach((body) => body.classList.remove('is-over'));
+        dragged = null;
+    });
+
+    document.addEventListener('dragover', function (event) {
+        const body = event.target.closest('.ws-col-body');
+
+        if (! body || ! dragged) return;
+
+        event.preventDefault();
+
+        document.querySelectorAll('.ws-col-body.is-over').forEach((other) => other !== body && other.classList.remove('is-over'));
+        body.classList.add('is-over');
+    });
+
+    function adjustColumn(column, countDelta, valueDelta) {
+        column.dataset.count = Number(column.dataset.count) + countDelta;
+        column.dataset.value = Number(column.dataset.value) + valueDelta;
+
+        column.querySelector('[data-ws-col-count]').textContent = column.dataset.count;
+        column.querySelector('[data-ws-col-value]').textContent = ws.money(column.dataset.value);
+    }
+
+    document.addEventListener('drop', async function (event) {
+        const body = event.target.closest('.ws-col-body');
+
+        if (! body || ! dragged) return;
+
+        event.preventDefault();
+        body.classList.remove('is-over');
+
+        const card = dragged;
+        const fromColumn = card.closest('.ws-col');
+        const toColumn = body.closest('.ws-col');
+
+        if (fromColumn === toColumn) return;
+
+        const value = Number(card.dataset.value) || 0;
+        const fromBody = card.parentElement;
+        const nextSibling = card.nextElementSibling;
+        const placeholder = body.querySelector('.ws-col-empty');
+
+        if (placeholder) placeholder.remove();
+
+        body.prepend(card);
+        adjustColumn(fromColumn, -1, -value);
+        adjustColumn(toColumn, 1, value);
+
+        const probability = card.querySelector('[data-ws-prob]');
+
+        if (probability) probability.textContent = toColumn.dataset.probability + '%';
+
+        try {
+            const data = await ws.request('PUT', card.dataset.url, { lead_pipeline_stage_id: toColumn.dataset.stage });
+
+            ws.toast(data.message);
+        } catch (error) {
+            fromBody.insertBefore(card, nextSibling);
+            adjustColumn(fromColumn, 1, value);
+            adjustColumn(toColumn, -1, -value);
+            ws.toast(error.message, true);
+        }
+    });
+
+    /* ---------- Activity composer ---------- */
+    document.querySelectorAll('[data-ws-composer]').forEach(function (composer) {
+        const typeInput = composer.querySelector('[name=type]');
+        const doneInput = composer.querySelector('[name=is_done]');
+        const textarea = composer.querySelector('textarea');
+        const schedule = composer.querySelectorAll('[data-ws-schedule]');
+
+        composer.querySelectorAll('[data-ws-composer-tab]').forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                composer.querySelectorAll('[data-ws-composer-tab]').forEach((other) => other.classList.toggle('is-active', other === tab));
+
+                typeInput.value = tab.dataset.type;
+                doneInput.value = tab.dataset.done;
+                textarea.placeholder = tab.dataset.placeholder;
+
+                const titleInput = composer.querySelector('[name=title]');
+
+                titleInput.hidden = titleInput.disabled = tab.dataset.title !== '1';
+
+                schedule.forEach(function (node) {
+                    node.hidden = tab.dataset.schedule !== '1';
+                    node.querySelectorAll('input').forEach((input) => input.disabled = node.hidden);
+                });
+
+                textarea.focus();
+            });
+        });
+    });
+})();
+</script>

@@ -1,0 +1,219 @@
+<?php
+
+namespace Webkul\Workspace\Http\Controllers;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Event;
+use Illuminate\View\View;
+use Webkul\Lead\Repositories\LeadRepository;
+use Webkul\Lead\Repositories\PipelineRepository;
+use Webkul\User\Repositories\UserRepository;
+use Webkul\Workspace\Services\Presenter;
+
+class OpportunityController extends Controller
+{
+    /**
+     * Cards rendered per pipeline column.
+     */
+    public const COLUMN_LIMIT = 50;
+
+    /**
+     * Create a new controller instance.
+     */
+    public function __construct(
+        protected LeadRepository $leadRepository,
+        protected PipelineRepository $pipelineRepository,
+        protected UserRepository $userRepository
+    ) {}
+
+    /**
+     * The pipeline board: one column per stage.
+     */
+    public function index(): View
+    {
+        $pipeline = $this->pipeline();
+
+        $stages = $pipeline->stages()->orderBy('sort_order')->get();
+
+        $columns = $stages->map(function ($stage) use ($pipeline) {
+            $query = $this->filteredQuery($pipeline->id)->where('lead_pipeline_stage_id', $stage->id);
+
+            $value = (clone $query)->sum('lead_value');
+
+            return [
+                'stage' => $stage,
+                'count' => (clone $query)->count(),
+                'value' => $value,
+                'weighted' => $value * ((int) $stage->probability) / 100,
+                'leads' => $query->with(['person.organization', 'user', 'stage', 'pipeline'])
+                    ->orderByDesc('lead_value')
+                    ->limit(self::COLUMN_LIMIT)
+                    ->get(),
+            ];
+        });
+
+        return view('workspace::opportunities.index', array_merge($this->sharedViewData($pipeline), [
+            'columns' => $columns,
+            'totals' => $this->totals($columns),
+        ]));
+    }
+
+    /**
+     * The opportunity list.
+     */
+    public function list(): View
+    {
+        $pipeline = $this->pipeline();
+
+        $sorts = [
+            'title' => 'leads.title',
+            'value' => 'leads.lead_value',
+            'close' => 'leads.expected_close_date',
+            'created' => 'leads.created_at',
+        ];
+
+        $sort = array_key_exists((string) request('sort'), $sorts) ? request('sort') : 'value';
+
+        $direction = request('direction') === 'asc' ? 'asc' : 'desc';
+
+        $query = $this->filteredQuery($pipeline->id);
+
+        if ($stageId = request('stage')) {
+            $query->where('lead_pipeline_stage_id', (int) $stageId);
+        }
+
+        $summary = [
+            'count' => (clone $query)->count(),
+            'value' => (clone $query)->sum('lead_value'),
+        ];
+
+        $leads = $query->with(['person.organization', 'user', 'stage'])
+            ->orderBy($sorts[$sort], $direction)
+            ->paginate(50)
+            ->withQueryString();
+
+        return view('workspace::opportunities.list', array_merge($this->sharedViewData($pipeline), [
+            'leads' => $leads,
+            'summary' => $summary,
+            'sort' => $sort,
+            'direction' => $direction,
+        ]));
+    }
+
+    /**
+     * Move an opportunity to another stage of its pipeline (drag and drop on the board).
+     */
+    public function updateStage(int $id): JsonResponse
+    {
+        $this->validate(request(), [
+            'lead_pipeline_stage_id' => 'required|integer',
+        ]);
+
+        $lead = $this->leadRepository->findOrFail($id);
+
+        $this->ensureOwnerVisible($lead->user_id);
+
+        $stage = $lead->pipeline->stages()
+            ->where('id', request()->input('lead_pipeline_stage_id'))
+            ->firstOrFail();
+
+        Event::dispatch('lead.update.before', $id);
+
+        $lead = $this->leadRepository->update([
+            'entity_type' => 'leads',
+            'lead_pipeline_stage_id' => $stage->id,
+        ], $id, ['lead_pipeline_stage_id']);
+
+        Event::dispatch('lead.update.after', $lead);
+
+        return response()->json([
+            'message' => trans('workspace::app.opportunities.moved', ['stage' => $stage->name]),
+            'stage' => $stage->only(['id', 'name', 'code', 'probability']),
+        ]);
+    }
+
+    /**
+     * The pipeline picked in the request, or the default one.
+     */
+    protected function pipeline()
+    {
+        if ($id = request('pipeline')) {
+            return $this->pipelineRepository->findOrFail((int) $id);
+        }
+
+        return $this->pipelineRepository->getDefaultPipeline()
+            ?? $this->pipelineRepository->getModel()->newQuery()->firstOrFail();
+    }
+
+    /**
+     * Leads in a pipeline with the request's filters applied.
+     */
+    protected function filteredQuery(int $pipelineId): Builder
+    {
+        $query = $this->leadRepository->getModel()->newQuery()
+            ->select('leads.*')
+            ->where('leads.lead_pipeline_id', $pipelineId);
+
+        $this->applyOwnerFilter($query, request('owner'));
+
+        if ($search = trim((string) request('q'))) {
+            $query->where(function ($query) use ($search) {
+                $query->where('leads.title', 'like', "%{$search}%")
+                    ->orWhereHas('person', fn ($query) => $query->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('person.organization', fn ($query) => $query->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        $now = now();
+
+        match (request('close')) {
+            'this_month' => $query->whereBetween('leads.expected_close_date', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()]),
+            'next_month' => $query->whereBetween('leads.expected_close_date', [$now->copy()->addMonthNoOverflow()->startOfMonth(), $now->copy()->addMonthNoOverflow()->endOfMonth()]),
+            'this_quarter' => $query->whereBetween('leads.expected_close_date', [$now->copy()->startOfQuarter(), $now->copy()->endOfQuarter()]),
+            'this_year' => $query->whereBetween('leads.expected_close_date', [$now->copy()->startOfYear(), $now->copy()->endOfYear()]),
+            'overdue' => $query->where('leads.expected_close_date', '<', $now->copy()->startOfDay())
+                ->whereHas('stage', fn ($query) => $query->whereNotIn('code', ['won', 'lost'])),
+            'none' => $query->whereNull('leads.expected_close_date'),
+            default => null,
+        };
+
+        return $query;
+    }
+
+    /**
+     * Board totals across all stages.
+     */
+    protected function totals($columns): array
+    {
+        $open = $columns->filter(fn ($column) => ! in_array($column['stage']->code, ['won', 'lost']));
+
+        return [
+            'count' => $columns->sum('count'),
+            'open_value' => $open->sum('value'),
+            'weighted' => $open->sum('weighted'),
+            'won_value' => $columns->filter(fn ($column) => $column['stage']->code === 'won')->sum('value'),
+        ];
+    }
+
+    /**
+     * Data both opportunity views need.
+     */
+    protected function sharedViewData($pipeline): array
+    {
+        $usersQuery = $this->userRepository->getModel()->newQuery()->where('status', 1)->orderBy('name');
+
+        if (($userIds = $this->authorizedUserIds()) !== null) {
+            $usersQuery->whereIn('id', $userIds);
+        }
+
+        return [
+            'pipeline' => $pipeline,
+            'pipelines' => $this->pipelineRepository->getModel()->newQuery()->orderBy('name')->get(),
+            'stages' => $pipeline->stages()->orderBy('sort_order')->get(),
+            'users' => $usersQuery->get(),
+            'filters' => request()->only(['pipeline', 'owner', 'close', 'q', 'stage']),
+            'presenter' => Presenter::class,
+        ];
+    }
+}

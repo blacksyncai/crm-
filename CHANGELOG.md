@@ -10,6 +10,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 * [fixed] Fixed importing persons failing with `Trying to access array offset on null` when a row has no contact number.
 
+* [feature] Added the Sales Workspace, a focused selling view with an inbox of follow-ups and unread mail, a drag-and-drop pipeline board, leads with sales statuses, a lead page with a call, note and task composer, saved smart views, global search and sales reports.
+
 ## **v2.2.8 (5th of Nov 2026)**
 
 * [security] Fixed Sercurity issue.

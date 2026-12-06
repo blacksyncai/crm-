@@ -1,0 +1,102 @@
+@extends('workspace::layouts.app')
+
+@php
+    $presenter = \Webkul\Workspace\Services\Presenter::class;
+    $sortLink = function ($key) use ($sort, $direction) {
+        $next = $sort === $key && $direction === 'asc' ? 'desc' : 'asc';
+
+        return request()->fullUrlWithQuery(['sort' => $key, 'direction' => $next, 'page' => null]);
+    };
+    $sortIcon = fn ($key) => $sort === $key ? view('workspace::partials.icon', ['name' => $direction === 'asc' ? 'arrow-up' : 'arrow-down', 'size' => 12])->render() : '';
+@endphp
+
+@section('title', $smartView?->name ?? trans('workspace::app.contacts.title'))
+
+@section('content')
+    <div class="ws-page-head">
+        <div class="ws-page-title-row">
+            <h1 class="ws-page-title">{{ $smartView?->name ?? trans('workspace::app.contacts.title') }}</h1>
+            <div class="ws-page-actions">
+                @if (bouncer()->hasPermission('workspace.smart_views'))
+                    <button type="button" class="ws-btn is-sm" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
+                @endif
+                @if (bouncer()->hasPermission('contacts.persons.create'))
+                    <a class="ws-btn is-primary is-sm" href="{{ route('admin.contacts.persons.create') }}">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.nav.contacts')</a>
+                @endif
+            </div>
+        </div>
+    </div>
+
+    <form method="GET" class="ws-toolbar" data-ws-autosubmit>
+        @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif
+        <div class="ws-search-inline">
+            @include('workspace::partials.icon', ['name' => 'search', 'size' => 14])
+            <input class="ws-input" type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="@lang('workspace::app.common.search')">
+        </div>
+        <label class="ws-filter-chip">
+            @include('workspace::partials.icon', ['name' => 'filter', 'size' => 14])
+            <select name="has">
+                @foreach (trans('workspace::app.contacts.has') as $key => $label)
+                    <option value="{{ $key === 'any' ? '' : $key }}" @selected(($filters['has'] ?? '') === ($key === 'any' ? '' : $key))>{{ $label }}</option>
+                @endforeach
+            </select>
+        </label>
+        <label class="ws-filter-chip">
+            @include('workspace::partials.icon', ['name' => 'users', 'size' => 14])
+            <select name="owner">
+                <option value="">@lang('workspace::app.common.all-users')</option>
+                <option value="me" @selected(($filters['owner'] ?? '') === 'me')>@lang('workspace::app.common.me')</option>
+            </select>
+        </label>
+        <span class="ws-muted">@lang('workspace::app.contacts.count', ['count' => number_format($persons->total())])</span>
+        @if (array_filter($filters))
+            <a class="ws-btn is-ghost is-sm" href="{{ route('admin.workspace.contacts.index') }}">@lang('workspace::app.common.clear')</a>
+        @endif
+    </form>
+
+    <div class="ws-page-body" style="border-top: 1px solid var(--ws-border);">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th style="padding-left: 24px;"><a href="{{ $sortLink('name') }}">@lang('workspace::app.contacts.columns.name') {!! $sortIcon('name') !!}</a></th>
+                    <th>@lang('workspace::app.contacts.columns.title')</th>
+                    <th>@lang('workspace::app.contacts.columns.lead')</th>
+                    <th>@lang('workspace::app.contacts.columns.email')</th>
+                    <th>@lang('workspace::app.contacts.columns.phone')</th>
+                    <th><a href="{{ $sortLink('created') }}">@lang('workspace::app.contacts.columns.last-activity') {!! $sortIcon('created') !!}</a></th>
+                    <th>@lang('workspace::app.contacts.columns.owner')</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($persons as $person)
+                    @php
+                        $email = $presenter::first($person->emails);
+                        $phone = $presenter::first($person->contact_numbers);
+                        $last = $lastActivity[$person->id] ?? null;
+                    @endphp
+                    <tr>
+                        <td style="padding-left: 24px;" class="ws-cell-truncate">
+                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($person->name) }}; margin-right: 8px;">{{ $presenter::initials($person->name) }}</span><a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a>
+                        </td>
+                        <td class="ws-muted ws-cell-truncate">{{ $person->job_title }}</td>
+                        <td class="ws-cell-truncate">
+                            @if ($person->organization)
+                                <a class="ws-link" href="{{ route('admin.workspace.leads.view', $person->organization->id) }}">{{ $person->organization->name }}</a>
+                            @endif
+                        </td>
+                        <td class="ws-cell-truncate">@if ($email)<a class="ws-link" href="mailto:{{ $email }}">{{ $email }}</a>@endif</td>
+                        <td class="ws-nowrap">@if ($phone)<a class="ws-link" href="tel:{{ $phone }}">{{ $phone }}</a>@endif</td>
+                        <td class="ws-muted ws-nowrap">{{ $last ? \Carbon\Carbon::parse($last)->diffForHumans() : trans('workspace::app.common.never') }}</td>
+                        <td class="ws-muted ws-nowrap">{{ $person->user?->name ?? trans('workspace::app.common.unassigned') }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7"><div class="ws-empty"><p>@lang('workspace::app.contacts.empty')</p></div></td></tr>
+                @endforelse
+            </tbody>
+        </table>
+
+        @include('workspace::partials.pagination', ['paginator' => $persons])
+    </div>
+
+    @include('workspace::partials.save-view', ['entity' => 'contacts'])
+@endsection

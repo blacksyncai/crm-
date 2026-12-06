@@ -1,0 +1,242 @@
+@extends('workspace::layouts.app')
+
+@php
+    $presenter = \Webkul\Workspace\Services\Presenter::class;
+    $canEdit = bouncer()->hasPermission('workspace.edit');
+    $typeIcons = ['call' => 'phone', 'meeting' => 'calendar', 'lunch' => 'task', 'note' => 'note', 'email' => 'mail', 'file' => 'file', 'system' => 'bolt'];
+    $status = $statuses->firstWhere('id', $statusId);
+    $address = is_array($organization->address) ? collect($organization->address)->only(['address', 'city', 'state', 'postcode', 'country'])->filter(fn ($value) => is_string($value) && $value !== '')->implode(', ') : null;
+    $openValue = $opportunities->filter(fn ($lead) => ! in_array($lead->stage?->code, ['won', 'lost']))->sum('lead_value');
+    $defaultFrom = now()->addDay()->setTime(10, 0)->format('Y-m-d\TH:i');
+    $defaultTo = now()->addDay()->setTime(10, 30)->format('Y-m-d\TH:i');
+@endphp
+
+@section('title', $organization->name)
+
+@section('content')
+    <div class="ws-record">
+        {{-- Left: about, contacts, opportunities --}}
+        <aside class="ws-record-side">
+            <a href="{{ route('admin.workspace.leads.index') }}" class="ws-btn is-ghost is-sm" style="margin-left: -8px;">@include('workspace::partials.icon', ['name' => 'chevron-left', 'size' => 14]) @lang('workspace::app.leads.title')</a>
+
+            <div style="display: flex; align-items: center; gap: 12px; margin-top: 12px;">
+                <span class="ws-avatar is-lg" style="background: {{ $presenter::avatarColor($organization->name) }}">{{ $presenter::initials($organization->name) }}</span>
+                <h1 class="ws-record-name" style="margin: 0;">{{ $organization->name }}</h1>
+            </div>
+
+            <div style="margin-top: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                @if ($canEdit)
+                    <span class="ws-status-picker {{ $status ? '' : 'is-empty' }}" style="--dot: {{ $status?->color ?? '#cbd5e1' }}"><select data-ws-status-url="{{ route('admin.workspace.leads.status', $organization->id) }}" aria-label="@lang('workspace::app.common.status')">
+                        <option value="" data-color="#cbd5e1">@lang('workspace::app.leads.no-status')</option>
+                        @foreach ($statuses as $option)
+                            <option value="{{ $option->id }}" data-color="{{ $option->color }}" @selected($statusId == $option->id)>{{ $option->name }}</option>
+                        @endforeach
+                    </select></span>
+                @elseif ($status)
+                    <span class="ws-status" style="--dot: {{ $status->color }}">{{ $status->name }}</span>
+                @endif
+                @if ($openValue > 0)
+                    <span class="ws-value-pill">{{ $presenter::money($openValue, true) }}</span>
+                @endif
+            </div>
+
+            <dl class="ws-kv">
+                <dt>@lang('workspace::app.leads.view.owner')</dt>
+                <dd>{{ $organization->user?->name ?? trans('workspace::app.common.unassigned') }}</dd>
+                <dt>@lang('workspace::app.leads.view.created')</dt>
+                <dd>{{ $organization->created_at?->format('M j, Y') }}</dd>
+                @if ($address)
+                    <dt>@lang('workspace::app.leads.view.address')</dt>
+                    <dd>{{ $address }}</dd>
+                @endif
+            </dl>
+
+            @if (bouncer()->hasPermission('contacts.organizations.view'))
+                <a class="ws-link" style="font-size: 12.5px;" href="{{ route('admin.contacts.organizations.edit', $organization->id) }}">@include('workspace::partials.icon', ['name' => 'external', 'size' => 12]) @lang('workspace::app.leads.view.open-classic')</a>
+            @endif
+
+            <section class="ws-card-box">
+                <header class="ws-card-box-head">
+                    <span>@lang('workspace::app.leads.view.contacts')<span class="ws-count">{{ $organization->persons->count() }}</span></span>
+                    @if (bouncer()->hasPermission('contacts.persons.create'))
+                        <a class="ws-btn is-ghost is-sm is-icon" href="{{ route('admin.contacts.persons.create') }}" title="@lang('workspace::app.nav.contacts')">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14])</a>
+                    @endif
+                </header>
+                <div class="ws-card-box-body">
+                    @forelse ($organization->persons as $person)
+                        @php
+                            $phone = $presenter::first($person->contact_numbers);
+                            $email = $presenter::first($person->emails);
+                        @endphp
+                        <div class="ws-contact">
+                            <div class="ws-contact-name">{{ $person->name }}</div>
+                            @if ($person->job_title)<div class="ws-contact-line">{{ $person->job_title }}</div>@endif
+                            @if ($email)<div class="ws-contact-line">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 12])<a href="mailto:{{ $email }}">{{ $email }}</a></div>@endif
+                            @if ($phone)<div class="ws-contact-line">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 12])<a href="tel:{{ $phone }}">{{ $phone }}</a></div>@endif
+                            <div class="ws-contact-actions">
+                                @if ($phone)<a href="tel:{{ $phone }}" class="ws-btn is-sm">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 13]) @lang('workspace::app.types.call')</a>@endif
+                                @if ($email)<a href="mailto:{{ $email }}" class="ws-btn is-sm">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 13]) @lang('workspace::app.types.email')</a>@endif
+                                <a href="{{ route('admin.contacts.persons.view', $person->id) }}" class="ws-btn is-sm is-icon is-ghost" title="@lang('workspace::app.leads.view.open-classic')">@include('workspace::partials.icon', ['name' => 'external', 'size' => 13])</a>
+                            </div>
+                        </div>
+                    @empty
+                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-contacts')</div>
+                    @endforelse
+                </div>
+            </section>
+
+            <section class="ws-card-box">
+                <header class="ws-card-box-head">
+                    <span>@lang('workspace::app.leads.view.opportunities')<span class="ws-count">{{ $opportunities->count() }}</span></span>
+                    @if (bouncer()->hasPermission('leads.create'))
+                        <a class="ws-btn is-ghost is-sm is-icon" href="{{ route('admin.leads.create') }}" title="@lang('workspace::app.leads.view.opportunities')">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14])</a>
+                    @endif
+                </header>
+                <div class="ws-card-box-body">
+                    @forelse ($opportunities as $opportunity)
+                        <div class="ws-opp">
+                            <div class="ws-opp-top">
+                                <a class="ws-link" href="{{ route('admin.leads.view', $opportunity->id) }}">{{ $opportunity->title }}</a>
+                                <span class="ws-strong ws-nowrap">{{ $presenter::money($opportunity->lead_value) }}</span>
+                            </div>
+                            <div class="ws-opp-bottom">
+                                <span class="ws-stage-label {{ $opportunity->stage?->code === 'won' ? 'is-won' : ($opportunity->stage?->code === 'lost' ? 'is-lost' : '') }}" style="height: 20px; font-size: 11px;">{{ $opportunity->stage?->name }}</span>
+                                <div class="ws-progress"><div style="width: {{ (int) $opportunity->stage?->probability }}%"></div></div>
+                                <span>{{ (int) $opportunity->stage?->probability }}%</span>
+                            </div>
+                            @if ($opportunity->expected_close_date)
+                                <div class="ws-contact-line">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 12]) {{ $opportunity->expected_close_date->format('M j, Y') }} · {{ $opportunity->user?->name }}</div>
+                            @endif
+                        </div>
+                    @empty
+                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-opportunities')</div>
+                    @endforelse
+                </div>
+            </section>
+        </aside>
+
+        {{-- Center: composer and timeline --}}
+        <div class="ws-record-main">
+            @if ($canEdit)
+                <form class="ws-composer" method="POST" action="{{ route('admin.workspace.activities.store') }}" data-ws-ajax data-ws-composer>
+                    @csrf
+                    <input type="hidden" name="type" value="note">
+                    <input type="hidden" name="is_done" value="1">
+
+                    <div class="ws-composer-tabs">
+                        <button type="button" class="ws-composer-tab is-active" data-ws-composer-tab data-type="note" data-done="1" data-schedule="0" data-title="0" data-placeholder="@lang('workspace::app.leads.view.composer.note-placeholder')">@include('workspace::partials.icon', ['name' => 'note', 'size' => 14]) @lang('workspace::app.leads.view.composer.note')</button>
+                        <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="call" data-done="1" data-schedule="0" data-title="0" data-placeholder="@lang('workspace::app.leads.view.composer.call-placeholder')">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) @lang('workspace::app.leads.view.composer.call')</button>
+                        <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="lunch" data-done="0" data-schedule="1" data-title="1" data-placeholder="@lang('workspace::app.leads.view.composer.task-placeholder')">@include('workspace::partials.icon', ['name' => 'task', 'size' => 14]) @lang('workspace::app.leads.view.composer.task')</button>
+                        <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="meeting" data-done="0" data-schedule="1" data-title="1" data-placeholder="@lang('workspace::app.leads.view.composer.meeting-placeholder')">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 14]) @lang('workspace::app.leads.view.composer.meeting')</button>
+                    </div>
+
+                    <div class="ws-composer-body">
+                        <input class="ws-input is-full" name="title" placeholder="{{ trans('workspace::app.activities.default-titles.lunch') }}" hidden disabled>
+                        <textarea class="ws-textarea" name="comment" placeholder="@lang('workspace::app.leads.view.composer.note-placeholder')"></textarea>
+                    </div>
+
+                    <div class="ws-composer-foot">
+                        <select class="ws-select" name="person_id" aria-label="@lang('workspace::app.leads.view.composer.contact')">
+                            <option value="">@lang('workspace::app.leads.view.composer.contact'): @lang('workspace::app.leads.view.composer.none')</option>
+                            @foreach ($organization->persons as $person)
+                                <option value="{{ $person->id }}" @selected($loop->first)>{{ $person->name }}</option>
+                            @endforeach
+                        </select>
+                        <select class="ws-select" name="lead_id" aria-label="@lang('workspace::app.leads.view.composer.opportunity')">
+                            <option value="">@lang('workspace::app.leads.view.composer.opportunity'): @lang('workspace::app.leads.view.composer.none')</option>
+                            @foreach ($opportunities as $opportunity)
+                                <option value="{{ $opportunity->id }}">{{ $opportunity->title }}</option>
+                            @endforeach
+                        </select>
+                        <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.due') <input class="ws-input" type="datetime-local" name="schedule_from" value="{{ $defaultFrom }}" disabled></label>
+                        <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.ends') <input class="ws-input" type="datetime-local" name="schedule_to" value="{{ $defaultTo }}" disabled></label>
+                        <span class="ws-spacer"></span>
+                        <button type="submit" class="ws-btn is-primary is-sm">@lang('workspace::app.leads.view.composer.submit')</button>
+                    </div>
+                </form>
+            @endif
+
+            <div class="ws-timeline">
+                <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <h2 class="ws-timeline-head">@lang('workspace::app.leads.view.activity')</h2>
+                    @if ($systemCount)
+                        <a class="ws-btn is-ghost is-sm" href="{{ request()->fullUrlWithQuery(['updates' => $showUpdates ? null : 1]) }}">
+                            @include('workspace::partials.icon', ['name' => 'bolt', 'size' => 13])
+                            {{ $showUpdates ? trans('workspace::app.leads.view.hide-updates') : trans('workspace::app.leads.view.show-updates', ['count' => $systemCount]) }}
+                        </a>
+                    @endif
+                </div>
+
+                @forelse ($timeline as $entry)
+                    @if ($entry['kind'] === 'email')
+                        @php $email = $entry['record']; @endphp
+                        <div class="ws-event">
+                            <span class="ws-type-icon is-email">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14])</span>
+                            <div>
+                                <div class="ws-event-head">
+                                    <a class="ws-event-title ws-link" href="{{ route('admin.mail.view', ['route' => collect($email->folders)->first() ?? 'inbox', 'id' => $email->id]) }}">{{ $email->subject }}</a>
+                                    <span class="ws-muted">{{ $presenter::sender($email) }}</span>
+                                    <span class="ws-event-time">{{ $email->created_at?->format('M j, Y g:ia') }}</span>
+                                </div>
+                                <div class="ws-event-body">{{ $presenter::excerpt($email->reply, 320) }}</div>
+                            </div>
+                        </div>
+                    @else
+                        @php $activity = $entry['record']; @endphp
+                        <div class="ws-event {{ $activity->type === 'system' ? 'is-system' : '' }}">
+                            <span class="ws-type-icon is-{{ $activity->type }}">@include('workspace::partials.icon', ['name' => $typeIcons[$activity->type] ?? 'note', 'size' => 14])</span>
+                            <div>
+                                <div class="ws-event-head">
+                                    <span class="ws-event-title">{{ $activity->title ?: trans('workspace::app.types.'.$activity->type) }}</span>
+                                    @if ($activity->user && $activity->type !== 'system')
+                                        <span class="ws-muted">@lang('workspace::app.leads.view.by', ['name' => $activity->user->name])</span>
+                                    @endif
+                                    @if ($activity->persons->isNotEmpty())<span class="ws-tag">{{ $activity->persons->pluck('name')->implode(', ') }}</span>@endif
+                                    <span class="ws-event-time">{{ ($activity->schedule_from ?? $activity->created_at)?->format('M j, Y g:ia') }}</span>
+                                </div>
+                                @if ($activity->comment)
+                                    <div class="ws-event-body">{{ $presenter::excerpt($activity->comment, 2000) }}</div>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+                @empty
+                    <div class="ws-empty" style="padding: 40px 0;">
+                        <div class="ws-empty-icon">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 24])</div>
+                        <p>@lang('workspace::app.leads.view.no-activity')</p>
+                    </div>
+                @endforelse
+            </div>
+        </div>
+
+        {{-- Right: open tasks --}}
+        <aside class="ws-record-side is-right">
+            <section class="ws-card-box" style="margin-top: 0;">
+                <header class="ws-card-box-head">
+                    <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>
+                </header>
+                <div class="ws-card-box-body">
+                    @forelse ($tasks as $task)
+                        @php $overdue = $task->schedule_from && $task->schedule_from->isPast() && ! $task->schedule_from->isToday(); @endphp
+                        <div class="ws-task" data-ws-item>
+                            @if ($canEdit)
+                                <button type="button" class="ws-task-check" data-ws-done="{{ route('admin.workspace.activities.complete', $task->id) }}" title="@lang('workspace::app.inbox.mark-done')">@include('workspace::partials.icon', ['name' => 'check', 'size' => 11, 'stroke' => 3])</button>
+                            @endif
+                            <div style="min-width: 0;">
+                                <div class="ws-task-title">{{ $task->title }}</div>
+                                <div class="ws-task-meta">
+                                    @include('workspace::partials.icon', ['name' => $typeIcons[$task->type] ?? 'task', 'size' => 11])
+                                    @lang('workspace::app.types.'.$task->type) ·
+                                    <span class="ws-due {{ $overdue ? 'is-overdue' : ($task->schedule_from?->isToday() ? 'is-today' : '') }}">{{ $presenter::due($task->schedule_from) }}</span>
+                                    · {{ $task->user?->name }}
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-tasks')</div>
+                    @endforelse
+                </div>
+            </section>
+        </aside>
+    </div>
+@endsection
