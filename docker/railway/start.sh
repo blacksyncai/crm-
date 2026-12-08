@@ -32,8 +32,13 @@ php artisan migrate --force
 # First boot: seed the default data, then replace the well-known default admin login.
 if [ "$(php artisan tinker --execute='echo \Webkul\User\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
     php artisan db:seed --force
-    touch storage/installed
 fi
+
+# Railway supplies environment variables without a .env file. Its container filesystem
+# is also replaced on every deploy, so restore the installer lock for existing data
+# as well as first boot. Otherwise middleware redirects a working CRM to /install.
+php artisan tinker --execute='if (! \Webkul\User\Models\User::query()->exists()) { throw new \RuntimeException("No administrator exists after database setup."); } if (! touch(storage_path("installed"))) { throw new \RuntimeException("Unable to lock the installer."); } app(\Webkul\Installer\Helpers\DatabaseManager::class)->markInstallationCompleted();'
+
 
 if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then
     php artisan tinker --execute='$u = \Webkul\User\Models\User::orderBy("id")->first(); if ($u) { $u->email = getenv("ADMIN_EMAIL"); $u->password = bcrypt(getenv("ADMIN_PASSWORD")); $u->save(); echo "Admin login updated\n"; }'
