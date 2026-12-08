@@ -12,6 +12,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 * [feature] Added the Sales Workspace, a focused selling view with an inbox of follow-ups and unread mail, a drag-and-drop pipeline board, leads with sales statuses, a lead page with a call, note and task composer, saved smart views, global search and sales reports.
 
+* [feature] Added a Dockerfile and Railway config so the CRM can be deployed to Railway with a MySQL database; migrations and the first-run seed happen on start, and `ADMIN_EMAIL`/`ADMIN_PASSWORD` replace the default admin login.
+
 ## **v2.2.8 (5th of Nov 2026)**
 
 * [security] Fixed Sercurity issue.

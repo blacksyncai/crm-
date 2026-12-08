@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Container entrypoint: listen on Railway's $PORT, prepare the database, start Apache.
+set -e
+
+cd /var/www/html
+
+PORT="${PORT:-8080}"
+sed -ri "s/^Listen .*/Listen ${PORT}/" /etc/apache2/ports.conf
+sed -ri "s/<VirtualHost \*:[0-9]+>/<VirtualHost *:${PORT}>/" /etc/apache2/sites-available/000-default.conf
+
+if [ -z "$APP_KEY" ]; then
+    echo "APP_KEY is not set. Generate one with: php artisan key:generate --show" >&2
+    exit 1
+fi
+
+# Wait for the database to accept connections.
+for i in $(seq 1 30); do
+    php -r 'try { new PDO("mysql:host=".getenv("DB_HOST").";port=".(getenv("DB_PORT") ?: 3306), getenv("DB_USERNAME"), getenv("DB_PASSWORD")); exit(0); } catch (Exception $e) { exit(1); }' && break
+    echo "Waiting for the database ($i)..."
+    sleep 2
+done
+
+php artisan package:discover --ansi
+php artisan migrate --force
+
+# First boot: seed the default data, then replace the well-known default admin login.
+if [ "$(php artisan tinker --execute='echo \Webkul\User\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
+    php artisan db:seed --force
+    touch storage/installed
+fi
+
+if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then
+    php artisan tinker --execute='$u = \Webkul\User\Models\User::orderBy("id")->first(); if ($u) { $u->email = getenv("ADMIN_EMAIL"); $u->password = bcrypt(getenv("ADMIN_PASSWORD")); $u->save(); echo "Admin login updated\n"; }'
+else
+    echo "WARNING: ADMIN_EMAIL / ADMIN_PASSWORD are not set; the default admin@example.com / admin123 login is active." >&2
+fi
+
+[ -L public/storage ] || php artisan storage:link
+php artisan config:cache
+php artisan route:cache || true
+php artisan view:cache
+
+chown -R www-data:www-data storage bootstrap/cache
+
+exec apache2-foreground

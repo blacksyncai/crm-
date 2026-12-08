@@ -17,6 +17,15 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->append(CanInstall::class);
 
+        /**
+         * Behind a hosting proxy (Railway, Render, a load balancer) requests arrive over plain HTTP,
+         * so generated links would point at http:// and break on an HTTPS site. TRUSTED_PROXIES
+         * lists the proxies whose forwarded headers are honoured; it is unset by default.
+         */
+        if ($trustedProxies = env('TRUSTED_PROXIES')) {
+            $middleware->trustProxies(at: $trustedProxies === '*' ? '*' : explode(',', $trustedProxies));
+        }
+
         $middleware->encryptCookies(except: [
             'dark_mode',
             'sidebar_collapsed',
