@@ -4,6 +4,14 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [enhancement] Added a workspace setup overview for CRM connections, team invitations and provider readiness; prevented test emails from reporting success without configured delivery.
+
+* [feature] Added an actionable daily follow-up plan with overdue, today, upcoming and unscheduled views, plus quick follow-up creation.
+
+* [enhancement] Added bulk completion and mark-read actions to the inbox, retaining failed items for retry.
+
+* [fixed] Prevented stale global search results, duplicate inbox actions and background keyboard shortcuts while dialogs are open; improved keyboard focus and reduced-motion support.
+
 * #2798[fixed] Fixed the dashboard open leads by stages chart including leads from other pipelines when a pipeline is selected.
 
 * #2771[fixed] Fixed the city missing from the billing and shipping addresses on quote PDFs.

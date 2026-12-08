@@ -1,6 +1,39 @@
 <?php
 
 return [
+    'setup' => [
+        'title' => 'Make this workspace yours',
+        'intro' => 'Start with your data, then connect the tools your team uses every day.',
+        'crm' => 'Connect your CRM',
+        'crm-help' => 'Bring in contacts, companies, deals and activity from Close, HubSpot or Pipedrive.',
+        'connected' => ':count connected',
+        'failed' => ':count connections need attention',
+        'team' => 'Bring your team together',
+        'team-help' => 'Invite teammates and choose the records they can access.',
+        'open' => 'Open setup',
+        'email-help' => 'Configure an email provider and a verified sender to send emails and invitations. Until then, use shareable invitation links.',
+        'ai-help' => 'Connect an AI provider to enable account briefs and email drafting on lead pages.',
+    ],
+
+    'focus' => [
+        'title' => 'Your follow-up plan',
+        'overdue' => 'Overdue',
+        'today' => 'Due today',
+        'future' => 'Upcoming',
+        'unscheduled' => 'No due date',
+        'all' => 'All follow-ups',
+        'new' => 'New follow-up',
+        'title-label' => 'What needs to happen?',
+        'type' => 'Type',
+        'due' => 'Due at',
+        'notes' => 'Notes',
+        'create' => 'Create follow-up',
+        'bulk-done' => 'Complete selected',
+        'bulk-reopen' => 'Reopen selected',
+        'bulk-read' => 'Mark selected read',
+        'bulk-result' => ':done updated; :failed failed. Failed items remain selected for retry.',
+    ],
+
     'menu' => [
         'title' => 'Workspace',
     ],
@@ -449,7 +482,7 @@ return [
             'email' => 'Email delivery',
             'email-resend' => 'Sending through Resend.',
             'email-other' => 'Sending with the “:mailer” mailer.',
-            'email-missing' => 'Email is not set up. Add RESEND_API_KEY and MAIL_FROM_ADDRESS (an address on a domain you verified in Resend) to the server environment.',
+            'email-missing' => 'Email delivery is not connected yet. Connect a provider and verified sender to enable outgoing messages.',
             'from' => 'From address',
             'test' => 'Send me a test email',
             'test-subject' => 'Test email from :app',

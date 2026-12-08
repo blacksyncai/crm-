@@ -5,7 +5,7 @@
     $typeIcons = ['call' => 'phone', 'meeting' => 'calendar', 'lunch' => 'task', 'note' => 'note', 'email' => 'mail'];
     $badge = fn ($count) => $count > 99 ? '99+' : $count;
     $canEdit = bouncer()->hasPermission('workspace.edit');
-    $query = fn (array $merge) => array_filter(array_merge(['bucket' => $bucket, 'tab' => $tab, 'owner' => $owner], $merge), fn ($value) => $value !== null && $value !== '');
+    $query = fn (array $merge) => array_filter(array_merge(['bucket' => $bucket, 'tab' => $tab, 'owner' => $owner, 'due' => $due], $merge), fn ($value) => $value !== null && $value !== '');
 @endphp
 
 @section('title', trans('workspace::app.inbox.title'))
@@ -22,7 +22,7 @@
                 </button>
                 <div class="ws-menu-list" style="left: 0; right: auto;">
                     @foreach (['current', 'future', 'done'] as $option)
-                        <a href="{{ route('admin.workspace.inbox.index', $query(['bucket' => $option])) }}" class="ws-menu-item">
+                        <a href="{{ route('admin.workspace.inbox.index', $query(['bucket' => $option, 'due' => null])) }}" class="ws-menu-item">
                             @include('workspace::partials.icon', ['name' => $option === 'done' ? 'check-circle' : ($option === 'future' ? 'clock' : 'inbox')])
                             @lang('workspace::app.inbox.'.$option)
                         </a>
@@ -31,9 +31,15 @@
             </div>
 
             <div class="ws-page-actions">
+                @if ($canEdit)
+                    <button type="button" class="ws-btn is-primary" data-ws-open="ws-quick-followup">
+                        @include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.focus.new')
+                    </button>
+                @endif
                 <form method="GET" data-ws-autosubmit>
                     <input type="hidden" name="bucket" value="{{ $bucket }}">
                     <input type="hidden" name="tab" value="{{ $tab }}">
+                    <input type="hidden" name="due" value="{{ $due }}">
                     <label class="ws-filter-chip">
                         <span class="ws-avatar is-sm is-outline">{{ $presenter::initials(auth()->guard('user')->user()->name) }}</span>
                         <select name="owner">
@@ -45,6 +51,22 @@
             </div>
         </div>
     </div>
+
+    <nav class="ws-focus" aria-label="@lang('workspace::app.focus.title')">
+        @foreach ($summary as $key => $count)
+            <a class="ws-focus-card {{ ($key === 'future' ? $bucket === 'future' : $bucket === 'current' && $due === $key) && $tab === 'primary' ? 'is-active' : '' }} {{ $key === 'overdue' && $count ? 'is-urgent' : '' }}"
+               href="{{ route('admin.workspace.inbox.index', $query(['tab' => 'primary', 'bucket' => $key === 'future' ? 'future' : 'current', 'due' => $key === 'future' ? null : $key])) }}">
+                <span>@lang('workspace::app.focus.'.$key)</span>
+                <strong>{{ number_format($count) }}</strong>
+            </a>
+        @endforeach
+    </nav>
+    @if ($bucket === 'current' && $due && $tab !== 'emails')
+        <div class="ws-focus-filter">
+            <span>@lang('workspace::app.focus.'.$due)</span>
+            <a class="ws-link" href="{{ route('admin.workspace.inbox.index', $query(['due' => null])) }}">@lang('workspace::app.focus.all')</a>
+        </div>
+    @endif
 
     <nav class="ws-tabs">
         <a href="{{ route('admin.workspace.inbox.index', $query(['tab' => 'primary'])) }}" class="ws-tab {{ $tab === 'primary' ? 'is-active' : '' }}">
@@ -73,6 +95,11 @@
         <div class="ws-select-bar" data-ws-select-bar>
             <input type="checkbox" class="ws-checkbox" data-ws-select-all aria-label="@lang('workspace::app.common.select-all')">
             <span data-ws-selected-label data-default="@lang('workspace::app.common.select-all')">@lang('workspace::app.common.select-all')</span>
+            @if ($canEdit)
+                <button type="button" class="ws-btn is-sm" data-ws-bulk-complete hidden>
+                    @lang($tab === 'emails' ? 'workspace::app.focus.bulk-read' : ($bucket === 'done' ? 'workspace::app.focus.bulk-reopen' : 'workspace::app.focus.bulk-done'))
+                </button>
+            @endif
             <span class="ws-spacer" style="flex: 1;"></span>
             <span class="ws-faint ws-hide-sm" style="font-size: 12px;">j / k · e · Enter</span>
         </div>
@@ -204,3 +231,45 @@
         @include('workspace::partials.pagination', ['paginator' => $tab === 'emails' ? $emails : $items])
     </div>
 @endsection
+
+@if ($canEdit)
+    @push('scripts')
+    <div class="ws-modal-backdrop" id="ws-quick-followup" hidden>
+        <form class="ws-modal" method="POST" action="{{ route('admin.workspace.activities.store') }}" data-ws-ajax role="dialog" aria-modal="true" aria-labelledby="ws-followup-heading">
+            @csrf
+            <div class="ws-modal-head">
+                <h2 id="ws-followup-heading">@lang('workspace::app.focus.new')</h2>
+                <button type="button" class="ws-btn is-icon" data-ws-close aria-label="@lang('workspace::app.common.cancel')">@include('workspace::partials.icon', ['name' => 'x'])</button>
+            </div>
+            <div class="ws-modal-body">
+                <div class="ws-field">
+                    <label for="ws-followup-title">@lang('workspace::app.focus.title-label')</label>
+                    <input id="ws-followup-title" class="ws-input" name="title" required maxlength="255" autofocus>
+                </div>
+                <div class="ws-field-row">
+                    <div class="ws-field">
+                        <label for="ws-followup-type">@lang('workspace::app.focus.type')</label>
+                        <select id="ws-followup-type" class="ws-select" name="type">
+                            @foreach (['lunch', 'call', 'meeting'] as $type)
+                                <option value="{{ $type }}">@lang('workspace::app.types.'.$type)</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="ws-field">
+                        <label for="ws-followup-due">@lang('workspace::app.focus.due')</label>
+                        <input id="ws-followup-due" class="ws-input" name="schedule_from" type="datetime-local" required value="{{ now()->addHour()->format('Y-m-d\TH:i') }}">
+                    </div>
+                </div>
+                <div class="ws-field">
+                    <label for="ws-followup-notes">@lang('workspace::app.focus.notes')</label>
+                    <textarea id="ws-followup-notes" class="ws-textarea" name="comment" rows="3" maxlength="65000"></textarea>
+                </div>
+            </div>
+            <div class="ws-modal-foot">
+                <button type="button" class="ws-btn" data-ws-close>@lang('workspace::app.common.cancel')</button>
+                <button type="submit" class="ws-btn is-primary">@lang('workspace::app.focus.create')</button>
+            </div>
+        </form>
+    </div>
+    @endpush
+@endif

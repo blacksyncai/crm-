@@ -606,9 +606,28 @@ it('renders every settings page for an administrator', function (string $route) 
 ]);
 
 it('sends a test email', function () {
+    config(['workspace.notifications.email' => true]);
     Mail::fake();
 
     test()->actingAs(getDefaultAdmin(), 'user')
         ->postJson(route('admin.workspace.settings.test_email'))
         ->assertOk();
+});
+
+it('does not report email delivery when the provider is unconfigured', function () {
+    config(['workspace.notifications.email' => null, 'workspace.resend.key' => null]);
+    Mail::fake();
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->postJson(route('admin.workspace.settings.test_email'))
+        ->assertUnprocessable();
+    Mail::assertNothingSent();
+});
+
+it('opens workspace setup with connection status', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->get(route('admin.workspace.settings.index'))
+        ->assertRedirect(route('admin.workspace.settings.general'));
+    test()->get(route('admin.workspace.settings.general'))
+        ->assertOk()->assertSee('Make this workspace yours')
+        ->assertSee('Connect your CRM');
 });

@@ -41,18 +41,27 @@ class InboxController extends Controller
             : 'primary';
 
         $owner = request('owner', 'me');
+        $due = in_array(request('due'), ['overdue', 'today', 'unscheduled']) ? request('due') : null;
+
+        $open = $this->activityQuery(self::TABS['primary'], 'current', $owner);
+        $summary = [
+            'overdue' => (clone $open)->where('schedule_from', '<', now()->startOfDay())->count(),
+            'today' => (clone $open)->whereBetween('schedule_from', [now()->startOfDay(), now()->endOfDay()])->count(),
+            'future' => $this->activityQuery(self::TABS['primary'], 'future', $owner)->count(),
+            'unscheduled' => (clone $open)->whereNull('schedule_from')->count(),
+        ];
 
         $counts = [];
 
         foreach (self::TABS as $key => $types) {
-            $counts[$key] = $this->activityQuery($types, $bucket, $owner)->count();
+            $counts[$key] = $this->activityQuery($types, $bucket, $owner, $due)->count();
         }
 
         $counts['emails'] = $this->emailQuery()->count();
 
         $items = $tab === 'emails'
             ? collect()
-            : $this->activityQuery(self::TABS[$tab], $bucket, $owner)
+            : $this->activityQuery(self::TABS[$tab], $bucket, $owner, $due)
                 ->orderBy('schedule_from', $bucket === 'done' ? 'desc' : 'asc')
                 ->paginate(50)
                 ->withQueryString();
@@ -77,6 +86,8 @@ class InboxController extends Controller
             ->all();
 
         return view('workspace::inbox.index', [
+            'summary' => $summary,
+            'due' => $due,
             'bucket' => $bucket,
             'tab' => $tab,
             'owner' => $owner,
@@ -91,11 +102,20 @@ class InboxController extends Controller
     /**
      * Open follow-ups of the given types in a time bucket.
      */
-    protected function activityQuery(array $types, string $bucket, ?string $owner): Builder
+    protected function activityQuery(array $types, string $bucket, ?string $owner, ?string $due = null): Builder
     {
         $query = $this->activityRepository->getModel()->newQuery()->whereIn('type', $types);
 
         $this->applyOwnerFilter($query, $owner);
+
+        if ($bucket === 'current') {
+            match ($due) {
+                'overdue' => $query->where('schedule_from', '<', now()->startOfDay()),
+                'today' => $query->whereBetween('schedule_from', [now()->startOfDay(), now()->endOfDay()]),
+                'unscheduled' => $query->whereNull('schedule_from'),
+                default => null,
+            };
+        }
 
         $endOfToday = now()->endOfDay();
 

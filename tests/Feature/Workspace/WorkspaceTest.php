@@ -394,3 +394,52 @@ it('denies the workspace to a role without its permission', function () {
         ->get(route('admin.workspace.leads.index'))
         ->assertUnauthorized();
 });
+
+it('filters the daily plan without showing future or completed work', function () {
+    $make = fn ($title, $date, $done = 0) => Activity::create([
+        'type' => 'lunch', 'title' => $title, 'is_done' => $done,
+        'user_id' => getDefaultAdmin()->id, 'schedule_from' => $date,
+        'schedule_to' => $date?->copy()->addMinutes(30),
+    ]);
+    $overdue = $make('Plan overdue', now()->subDays(2));
+    $today = $make('Plan today', now());
+    $future = $make('Plan upcoming', now()->addDays(3));
+    $unscheduled = $make('Plan unscheduled', null);
+    $done = $make('Plan finished', now()->subDays(2), 1);
+
+    foreach (['overdue' => $overdue, 'today' => $today, 'unscheduled' => $unscheduled] as $filter => $expected) {
+        $response = test()->actingAs(getDefaultAdmin(), 'user')
+            ->get(route('admin.workspace.inbox.index', ['due' => $filter]))
+            ->assertOk()->assertSee($expected->title);
+        foreach ([$overdue, $today, $future, $unscheduled, $done] as $record) {
+            if ($record->id !== $expected->id) {
+                $response->assertDontSee($record->title);
+            }
+        }
+    }
+});
+
+it('keeps daily plan counts inside the user data scope', function () {
+    $user = workspaceScopedUser();
+    foreach ([$user, getDefaultAdmin()] as $owner) {
+        Activity::create([
+            'type' => 'call', 'title' => 'Scoped plan '.$owner->id, 'is_done' => 0,
+            'user_id' => $owner->id, 'schedule_from' => now()->subDays(2),
+            'schedule_to' => now()->subDays(2)->addMinutes(30),
+        ]);
+    }
+    test()->actingAs($user, 'user')
+        ->get(route('admin.workspace.inbox.index', ['owner' => 'all']))
+        ->assertOk()->assertViewHas('summary', fn ($summary) => $summary['overdue'] === 1);
+});
+
+it('creates a quick follow-up with a default thirty minute duration', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->postJson(route('admin.workspace.activities.store'), [
+            'type' => 'lunch', 'title' => 'Prepare proposal',
+            'schedule_from' => now()->addDay()->format('Y-m-d H:i:s'),
+        ])->assertOk();
+    $activity = Activity::query()->where('title', 'Prepare proposal')->latest('id')->firstOrFail();
+    expect((int) $activity->is_done)->toBe(0)
+        ->and((int) $activity->schedule_from->diffInMinutes($activity->schedule_to))->toBe(30);
+});

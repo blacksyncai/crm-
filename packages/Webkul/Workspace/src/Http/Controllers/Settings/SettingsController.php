@@ -10,6 +10,7 @@ use Throwable;
 use Webkul\Workspace\Ai\Assistant;
 use Webkul\Workspace\Http\Controllers\Controller;
 use Webkul\Workspace\Notifications\Notifier;
+use Webkul\Workspace\Repositories\IntegrationRepository;
 
 class SettingsController extends Controller
 {
@@ -19,7 +20,7 @@ class SettingsController extends Controller
     public function index(): RedirectResponse
     {
         foreach ([
-            'workspace.settings' => 'admin.workspace.settings.integrations.index',
+            'workspace.settings' => 'admin.workspace.settings.general',
             'workspace.team' => 'admin.workspace.settings.team.index',
         ] as $permission => $route) {
             if (bouncer()->hasPermission($permission)) {
@@ -33,9 +34,11 @@ class SettingsController extends Controller
     /**
      * Email and AI status.
      */
-    public function general(Assistant $assistant): View
+    public function general(Assistant $assistant, IntegrationRepository $integrations): View
     {
         return view('workspace::settings.general', [
+            'integrationCount' => $integrations->getModel()->newQuery()->count(),
+            'failedIntegrations' => $integrations->getModel()->newQuery()->where('status', 'failed')->count(),
             'aiEnabled' => $assistant->available(),
             'aiModel' => config('workspace.ai.model'),
             'resendEnabled' => (bool) config('workspace.resend.key'),
@@ -52,6 +55,10 @@ class SettingsController extends Controller
      */
     public function testEmail(): JsonResponse
     {
+        if (! Notifier::mailEnabled()) {
+            return response()->json(['message' => trans('workspace::app.settings.general.email-missing')], 422);
+        }
+
         $user = $this->currentUser();
 
         try {

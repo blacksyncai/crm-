@@ -10,6 +10,31 @@
     </header>
 
     <section class="ws-section">
+        <header><h2>@lang('workspace::app.setup.title')</h2></header>
+        <div class="ws-section-body">
+            <p class="ws-muted">@lang('workspace::app.setup.intro')</p>
+            <div class="ws-check-row">
+                @include('workspace::partials.icon', ['name' => 'plug'])
+                <div style="flex: 1">
+                    <strong>@lang('workspace::app.setup.crm')</strong>
+                    <p class="ws-muted">@lang('workspace::app.setup.crm-help')</p>
+                    <span class="ws-badge {{ $failedIntegrations ? 'is-failed' : ($integrationCount ? 'is-ok' : '') }}">
+                        {{ $failedIntegrations ? trans('workspace::app.setup.failed', ['count' => $failedIntegrations]) : trans('workspace::app.setup.connected', ['count' => $integrationCount]) }}
+                    </span>
+                </div>
+                <a class="ws-btn" href="{{ route('admin.workspace.settings.integrations.index') }}">@lang('workspace::app.setup.open')</a>
+            </div>
+            @if (bouncer()->hasPermission('workspace.team'))
+                <div class="ws-check-row">
+                    @include('workspace::partials.icon', ['name' => 'users'])
+                    <div style="flex: 1"><strong>@lang('workspace::app.setup.team')</strong><p class="ws-muted">@lang('workspace::app.setup.team-help')</p></div>
+                    <a class="ws-btn" href="{{ route('admin.workspace.settings.team.index') }}">@lang('workspace::app.setup.open')</a>
+                </div>
+            @endif
+        </div>
+    </section>
+
+    <section class="ws-section">
         <header>
             @include('workspace::partials.icon', ['name' => 'mail'])
             <h2>@lang('workspace::app.settings.general.email')</h2>
@@ -29,8 +54,11 @@
                     <p>@lang('workspace::app.settings.general.from'): {{ $fromName }} &lt;{{ $fromAddress }}&gt;</p>
                 </div>
             </div>
+            @if (! $mailEnabled)
+                <p class="ws-help">@lang('workspace::app.setup.email-help')</p>
+            @endif
             <div style="margin-top: 14px;">
-                <button type="button" class="ws-btn" data-ws-post="{{ route('admin.workspace.settings.test_email') }}" data-ws-reload="0">@include('workspace::partials.icon', ['name' => 'send', 'size' => 14]) @lang('workspace::app.settings.general.test')</button>
+                <button type="button" class="ws-btn" data-ws-post="{{ route('admin.workspace.settings.test_email') }}" data-ws-reload="0" @disabled(! $mailEnabled)>@include('workspace::partials.icon', ['name' => 'send', 'size' => 14]) @lang('workspace::app.settings.general.test')</button>
             </div>
         </div>
     </section>
@@ -43,7 +71,7 @@
             <span class="ws-badge {{ $aiEnabled ? 'is-ok' : 'is-failed' }}">{{ $aiEnabled ? trans('workspace::app.common.configured') : trans('workspace::app.common.not-configured') }}</span>
         </header>
         <div class="ws-section-body">
-            {{ $aiEnabled ? trans('workspace::app.settings.general.ai-on', ['model' => $aiModel]) : trans('workspace::app.settings.general.ai-off') }}
+            {{ $aiEnabled ? trans('workspace::app.settings.general.ai-on', ['model' => $aiModel]) : trans('workspace::app.setup.ai-help') }}
         </div>
     </section>
 

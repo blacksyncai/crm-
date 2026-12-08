@@ -11,6 +11,7 @@
         notificationsCountUrl: @json(route('admin.workspace.notifications.count')),
         notificationsReadAllUrl: @json(route('admin.workspace.notifications.read_all')),
         messages: {
+            bulkResult: @json(trans('workspace::app.focus.bulk-result', ['done' => '__DONE__', 'failed' => '__FAILED__'])),
             noNotifications: @json(trans('workspace::app.notifications.empty')),
             copied: @json(trans('workspace::app.common.copied')),
             working: @json(trans('workspace::app.common.loading')),
@@ -34,6 +35,7 @@
 
         const toast = document.createElement('div');
         toast.className = 'ws-toast' + (isError ? ' is-error' : '');
+        toast.setAttribute('role', isError ? 'alert' : 'status');
         toast.textContent = message;
         holder.appendChild(toast);
 
@@ -98,24 +100,35 @@
     });
 
     /* ---------- Modals ---------- */
+    let modalOpener = null;
+
     ws.openModal = function (id) {
         const modal = document.getElementById(id);
 
         if (! modal) return;
 
+        modalOpener = document.activeElement;
         modal.hidden = false;
+        const dialog = modal.querySelector('[role=dialog], form, .ws-modal, .ws-palette');
+        if (dialog) {
+            dialog.setAttribute('role', 'dialog');
+            dialog.setAttribute('aria-modal', 'true');
+        }
 
         const focusable = modal.querySelector('[autofocus], input:not([type=hidden]), textarea, select');
 
-        if (focusable) setTimeout(() => focusable.focus(), 30);
+        if (focusable) focusable.focus();
     };
 
     ws.closeModals = function () {
+        clearTimeout(searchTimer);
+        searchVersion++;
         document.querySelectorAll('.ws-modal-backdrop').forEach(function (modal) {
             if (modal.contains(document.activeElement)) document.activeElement.blur();
 
             modal.hidden = true;
         });
+        if (modalOpener && modalOpener.isConnected) modalOpener.focus();
     };
 
     document.addEventListener('click', function (event) {
@@ -212,6 +225,7 @@
     const paletteInput = palette ? palette.querySelector('input') : null;
     const paletteResults = palette ? palette.querySelector('.ws-palette-results') : null;
     let searchTimer = null;
+    let searchVersion = 0;
     let activeIndex = 0;
 
     function renderResults(items) {
@@ -256,7 +270,9 @@
     ws.openSearch = function () {
         if (! palette) return;
 
-        palette.hidden = false;
+        ws.openModal('ws-search');
+        clearTimeout(searchTimer);
+        searchVersion++;
         paletteInput.value = '';
         paletteResults.innerHTML = '';
         paletteInput.focus();
@@ -265,6 +281,8 @@
     if (palette) {
         paletteInput.addEventListener('input', function () {
             clearTimeout(searchTimer);
+            const version = ++searchVersion;
+            paletteResults.innerHTML = '';
 
             const term = paletteInput.value.trim();
 
@@ -278,9 +296,9 @@
                 try {
                     const data = await ws.request('GET', config.searchUrl + '?q=' + encodeURIComponent(term));
 
-                    renderResults(data.data || []);
+                    if (version === searchVersion && ! palette.hidden) renderResults(data.data || []);
                 } catch (error) {
-                    ws.toast(error.message, true);
+                    if (version === searchVersion && ! palette.hidden) ws.toast(error.message, true);
                 }
             }, 180);
         });
@@ -319,13 +337,29 @@
         }
 
         if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && ! isTyping(event.target))) {
+            if (document.querySelector('.ws-modal-backdrop:not([hidden]):not(#ws-search)')) return;
             event.preventDefault();
             ws.openSearch();
 
             return;
         }
 
-        if (isTyping(event.target)) return;
+        const openModal = document.querySelector('.ws-modal-backdrop:not([hidden])');
+
+        if (openModal) {
+            if (event.key === 'Tab') {
+                const fields = Array.from(openModal.querySelectorAll('a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')).filter((node) => node.getClientRects().length);
+                const first = fields[0];
+                const last = fields[fields.length - 1];
+                if (fields.length && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                }
+            }
+            return;
+        }
+
+        if (isTyping(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
 
         /* Inbox navigation: j / k to move, e to mark done, Enter to open. */
         const rows = Array.from(document.querySelectorAll('.ws-row[data-ws-item]'));
@@ -351,6 +385,29 @@
     });
 
     /* ---------- Inbox actions ---------- */
+    let inboxCountsTimer = null;
+    let inboxCountsVersion = 0;
+
+    function refreshInboxCounts() {
+        if (! document.querySelector('.ws-focus')) return;
+        clearTimeout(inboxCountsTimer);
+        const version = ++inboxCountsVersion;
+        inboxCountsTimer = setTimeout(async function () {
+            try {
+                const response = await fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } });
+                if (! response.ok || version !== inboxCountsVersion) return;
+                const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+                if (version !== inboxCountsVersion) return;
+                const focus = html.querySelector('.ws-focus');
+                if (focus) document.querySelector('.ws-focus').innerHTML = focus.innerHTML;
+                html.querySelectorAll('.ws-tabs .ws-tab-count').forEach(function (count, index) {
+                    const target = document.querySelectorAll('.ws-tabs .ws-tab-count')[index];
+                    if (target) target.textContent = count.textContent;
+                });
+            } catch (error) { /* Keep the current view usable if a background refresh fails. */ }
+        }, 350);
+    }
+
     function removeRow(row) {
         const next = row.nextElementSibling;
         const wasSelected = row.classList.contains('is-selected');
@@ -359,6 +416,8 @@
 
         setTimeout(function () {
             row.remove();
+            refreshSelection();
+            refreshInboxCounts();
 
             if (wasSelected && next && next.matches('.ws-row[data-ws-item]')) next.classList.add('is-selected');
 
@@ -381,6 +440,8 @@
 
         if (done) {
             event.preventDefault();
+            if (done.disabled) return;
+            done.disabled = true;
 
             try {
                 const data = await ws.request('PUT', done.dataset.wsDone, done.dataset.wsBody ? JSON.parse(done.dataset.wsBody) : {});
@@ -394,6 +455,7 @@
                 ws.toast(error.message, true);
             }
 
+            done.disabled = false;
             return;
         }
 
@@ -401,6 +463,8 @@
 
         if (snooze) {
             event.preventDefault();
+            if (snooze.disabled) return;
+            snooze.disabled = true;
 
             try {
                 const data = await ws.request('PUT', snooze.dataset.wsUrl, { until: snooze.dataset.wsSnooze });
@@ -412,6 +476,8 @@
                 if (row) removeRow(row);
             } catch (error) {
                 ws.toast(error.message, true);
+            } finally {
+                snooze.disabled = false;
             }
         }
     });
@@ -426,6 +492,7 @@
 
         const picker = select.closest('.ws-status-picker') || select;
 
+        select.disabled = true;
         picker.style.setProperty('--dot', option.dataset.color || '#cbd5e1');
         picker.classList.toggle('is-empty', ! select.value);
 
@@ -435,6 +502,9 @@
             ws.toast(data.message);
         } catch (error) {
             ws.toast(error.message, true);
+            window.location.reload();
+        } finally {
+            select.disabled = false;
         }
     });
 
@@ -449,6 +519,14 @@
         if (! selectBar) return;
 
         const ids = selectedIds();
+        const boxes = document.querySelectorAll('[data-ws-check]');
+        const all = document.querySelector('[data-ws-select-all]');
+        if (all) {
+            all.checked = boxes.length > 0 && ids.length === boxes.length;
+            all.indeterminate = ids.length > 0 && ids.length < boxes.length;
+        }
+        const complete = selectBar.querySelector('[data-ws-bulk-complete]');
+        if (complete) complete.hidden = ! ids.length;
 
         selectBar.classList.toggle('has-selection', ids.length > 0);
 
@@ -485,6 +563,34 @@
         } catch (error) {
             ws.toast(error.message, true);
         }
+    });
+
+    /* Complete selected inbox rows sequentially; retain failed rows for retry. */
+    document.addEventListener('click', async function (event) {
+        const button = event.target.closest('[data-ws-bulk-complete]');
+        if (! button || button.disabled) return;
+        button.disabled = true;
+        let completed = 0;
+        let failed = 0;
+        const boxes = Array.from(document.querySelectorAll('[data-ws-check]:checked'));
+        for (const box of boxes) {
+            const row = box.closest('[data-ws-item]');
+            const action = row && row.querySelector('[data-ws-done]');
+            if (! action || action.disabled) { failed++; continue; }
+            action.disabled = true;
+            try {
+                await ws.request('PUT', action.dataset.wsDone, action.dataset.wsBody ? JSON.parse(action.dataset.wsBody) : {});
+                box.checked = false;
+                removeRow(row);
+                completed++;
+            } catch (error) {
+                failed++;
+                action.disabled = false;
+            }
+        }
+        refreshSelection();
+        button.disabled = false;
+        ws.toast(config.messages.bulkResult.replace('__DONE__', completed).replace('__FAILED__', failed), failed > 0);
     });
 
     /* ---------- Smart views ---------- */

@@ -595,4 +595,28 @@ input, select, textarea { font: inherit; color: inherit; }
     .ws-settings-nav h2 { display: none; }
     .ws-settings-main { padding: 18px; }
 }
+/* Daily focus: actionable counts stay visible above the inbox. */
+.ws-focus { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 18px 24px 0; }
+.ws-focus-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--ws-border); border-radius: 10px; color: var(--ws-muted); background: var(--ws-surface); }
+.ws-focus-card strong { font-size: 25px; line-height: 1; color: var(--ws-text); font-variant-numeric: tabular-nums; }
+.ws-focus-card:hover, .ws-focus-card.is-active { border-color: var(--ws-accent); background: var(--ws-accent-soft); }
+.ws-focus-card.is-urgent strong { color: #b42318; }
+.ws-focus-filter { display: flex; gap: 14px; padding: 12px 24px 0; }
+:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 3px; }
+.ws-toasts { max-width: min(480px, calc(100vw - 32px)); }
+.ws-toast { overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+    .ws-topbar { padding: 0 10px; gap: 8px; }
+    .ws-search-trigger { flex: 1; min-width: 0; width: auto; margin: 0; }
+    .ws-search-trigger .ws-kbd { display: none; }
+    .ws-topbar-actions { flex-shrink: 0; }
+    .ws-topbar-actions > a.ws-chrome-btn { display: none; }
+    .ws-chrome-pill { white-space: nowrap; }
+    .ws-focus { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 16px 0; }
+    .ws-focus-card { padding: 10px 12px; }
+    .ws-focus-card strong { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
 </style>
