@@ -4,6 +4,12 @@ set -e
 
 cd /var/www/html
 
+# Background work (CRM syncs, notification emails) runs on the database queue unless told otherwise.
+export QUEUE_CONNECTION="${QUEUE_CONNECTION:-database}"
+# A full CRM import can run for up to two hours; don't hand it to a second worker meanwhile.
+export DB_QUEUE_RETRY_AFTER="${DB_QUEUE_RETRY_AFTER:-7500}"
+export WORKSPACE_SYNC_QUEUE="${WORKSPACE_SYNC_QUEUE:-imports}"
+
 PORT="${PORT:-8080}"
 sed -ri "s/^Listen .*/Listen ${PORT}/" /etc/apache2/ports.conf
 sed -ri "s/<VirtualHost \*:[0-9]+>/<VirtualHost *:${PORT}>/" /etc/apache2/sites-available/000-default.conf
@@ -41,5 +47,19 @@ php artisan route:cache || true
 php artisan view:cache
 
 chown -R www-data:www-data storage bootstrap/cache
+
+# Queue worker and scheduler (CRM sync every few minutes, task reminders), restarted if they exit.
+run_forever() {
+    while true; do
+        su -s /bin/sh www-data -c "cd /var/www/html && $1" || true
+        sleep 5
+    done
+}
+
+if [ "${RUN_WORKERS:-true}" = "true" ]; then
+    run_forever "php artisan queue:work --queue=imports --sleep=5 --tries=1 --timeout=7300" &
+    run_forever "php artisan queue:work --queue=default,notifications --sleep=3 --tries=3 --timeout=120 --max-time=3600" &
+    run_forever "php artisan schedule:work" &
+fi
 
 exec apache2-foreground

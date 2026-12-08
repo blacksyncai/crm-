@@ -16,6 +16,7 @@ use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\Lead\Repositories\SourceRepository;
 use Webkul\Lead\Repositories\TypeRepository;
+use Webkul\Workspace\Models\AiBriefProxy;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
 
@@ -140,6 +141,7 @@ class LeadController extends Controller
             'statuses' => $this->leadStatusRepository->ordered(),
             'statusId' => $statusId,
             'pipelines' => $this->pipelineRepository->getModel()->newQuery()->with('stages')->get(),
+            'brief' => AiBriefProxy::modelClass()::query()->with('generator')->find($organization->id),
         ]);
     }
 

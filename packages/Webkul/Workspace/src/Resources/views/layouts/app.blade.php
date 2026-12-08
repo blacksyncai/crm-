@@ -129,12 +129,10 @@
 
         <div class="ws-sidebar-footer">
             <nav class="ws-nav" style="border: 0; margin: 0; padding: 0;">
-                @if (bouncer()->hasPermission('settings'))
-                    <a href="{{ route('admin.settings.index') }}" class="ws-nav-item">
-                        @include('workspace::partials.icon', ['name' => 'settings'])
-                        <span class="ws-hide-collapsed">@lang('workspace::app.common.settings')</span>
-                    </a>
-                @endif
+                <a href="{{ route('admin.workspace.settings.index') }}" class="ws-nav-item {{ $is('admin.workspace.settings.*') ? 'is-active' : '' }}">
+                    @include('workspace::partials.icon', ['name' => 'settings'])
+                    <span class="ws-hide-collapsed">@lang('workspace::app.common.settings')</span>
+                </a>
                 <a href="https://krayincrm.com/docs" target="_blank" rel="noopener" class="ws-nav-item">
                     @include('workspace::partials.icon', ['name' => 'help'])
                     <span class="ws-hide-collapsed">@lang('workspace::app.common.help')</span>
@@ -175,6 +173,25 @@
                 <a href="{{ route('admin.workspace.conversations.index') }}" class="ws-chrome-btn" title="@lang('workspace::app.nav.conversations')">
                     @include('workspace::partials.icon', ['name' => 'mail'])
                 </a>
+                <div class="ws-bell" data-ws-bell>
+                    <button type="button" class="ws-chrome-btn" data-ws-bell-toggle title="@lang('workspace::app.notifications.title')" aria-haspopup="true">
+                        @include('workspace::partials.icon', ['name' => 'bell'])
+                        <span class="ws-bell-count" data-ws-bell-count @if (! $wsUnread) hidden @endif>{{ $wsUnread > 99 ? '99+' : $wsUnread }}</span>
+                    </button>
+                    <div class="ws-bell-panel" data-ws-bell-panel hidden>
+                        <div class="ws-bell-head">
+                            <strong>@lang('workspace::app.notifications.title')</strong>
+                            <button type="button" class="ws-btn is-ghost is-sm" data-ws-bell-read-all>@lang('workspace::app.notifications.mark-all-read')</button>
+                        </div>
+                        <div class="ws-bell-list" data-ws-bell-list>
+                            <div class="ws-empty-line">@lang('workspace::app.common.loading')</div>
+                        </div>
+                        <div class="ws-bell-foot">
+                            <a href="{{ route('admin.workspace.notifications.index') }}">@lang('workspace::app.notifications.view-all')</a>
+                            <a href="{{ route('admin.workspace.settings.notifications.edit') }}">@lang('workspace::app.notifications.preferences')</a>
+                        </div>
+                    </div>
+                </div>
                 @if (bouncer()->hasPermission('workspace.edit'))
                     <button type="button" class="ws-chrome-pill" data-ws-open="ws-new-lead">
                         @include('workspace::partials.icon', ['name' => 'plus'])
@@ -270,6 +287,10 @@
         </form>
     </div>
 @endif
+
+@foreach (array_unique(array_merge(array_values(\Webkul\Workspace\Notifications\Notifier::TYPES), ['bell'])) as $iconName)
+    <template data-ws-icon="{{ $iconName }}">@include('workspace::partials.icon', ['name' => $iconName, 'size' => 15])</template>
+@endforeach
 
 @include('workspace::partials.scripts')
 

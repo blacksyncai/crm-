@@ -2,10 +2,16 @@
 
 namespace Webkul\Workspace\Providers;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Webkul\Activity\Repositories\ActivityRepository;
+use Webkul\Admin\Repositories\NotificationRepository;
+use Webkul\Workspace\Ai\Assistant;
+use Webkul\Workspace\Console\RemindCommand;
+use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
 
@@ -20,13 +26,35 @@ class WorkspaceServiceProvider extends ServiceProvider
             ->prefix(config('app.admin_path').'/workspace')
             ->group(__DIR__.'/../Routes/web.php');
 
+        Route::middleware(['web', 'admin_locale'])
+            ->prefix(config('app.admin_path').'/workspace')
+            ->group(__DIR__.'/../Routes/public.php');
+
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 
         $this->loadTranslationsFrom(__DIR__.'/../Resources/lang', 'workspace');
 
         $this->loadViewsFrom(__DIR__.'/../Resources/views', 'workspace');
 
-        View::composer('workspace::layouts.app', function ($view) {
+        $this->configureMail();
+
+        // Model proxies resolve once every Concord module has booted.
+        $this->app->booted(fn () => $this->app->make(EventSubscriber::class)->register());
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                SyncCommand::class,
+                RemindCommand::class,
+            ]);
+        }
+
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
+
+            $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
+        });
+
+        View::composer(['workspace::layouts.app', 'workspace::leads.view'], function ($view) {
             $user = auth()->guard('user')->user();
 
             $view->with([
@@ -38,6 +66,8 @@ class WorkspaceServiceProvider extends ServiceProvider
                     ->count() : 0,
                 'wsSmartViews' => $user ? app(SmartViewRepository::class)->forUser($user->id) : collect(),
                 'wsStatuses' => app(LeadStatusRepository::class)->ordered(),
+                'wsUnread' => $user ? app(NotificationRepository::class)->unreadCount($user->id) : 0,
+                'wsAi' => app(Assistant::class)->available(),
             ]);
         });
     }
@@ -47,8 +77,33 @@ class WorkspaceServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->mergeConfigFrom(dirname(__DIR__).'/Config/workspace.php', 'workspace');
+
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/menu.php', 'menu.admin');
 
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/acl.php', 'acl');
+    }
+
+    /**
+     * Send mail through Resend's SMTP relay when an API key is configured.
+     */
+    protected function configureMail(): void
+    {
+        if (! ($key = config('workspace.resend.key')) || app()->runningUnitTests()) {
+            return;
+        }
+
+        config([
+            'mail.mailers.resend_smtp' => [
+                'transport' => 'smtp',
+                'scheme' => 'smtps',
+                'host' => config('workspace.resend.host'),
+                'port' => config('workspace.resend.port'),
+                'username' => 'resend',
+                'password' => $key,
+                'timeout' => 30,
+            ],
+            'mail.default' => 'resend_smtp',
+        ]);
     }
 }

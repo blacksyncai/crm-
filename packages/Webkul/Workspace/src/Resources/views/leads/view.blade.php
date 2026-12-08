@@ -118,17 +118,22 @@
         {{-- Center: composer and timeline --}}
         <div class="ws-record-main">
             @if ($canEdit)
-                <form class="ws-composer" method="POST" action="{{ route('admin.workspace.activities.store') }}" data-ws-ajax data-ws-composer>
-                    @csrf
-                    <input type="hidden" name="type" value="note">
-                    <input type="hidden" name="is_done" value="1">
-
+                @php
+                    $emailOptions = $organization->persons->flatMap(fn ($person) => collect($person->emails)->pluck('value')->filter()->map(fn ($email) => ['email' => $email, 'person' => $person]))->values();
+                @endphp
+                <div class="ws-composer" data-ws-composer>
                     <div class="ws-composer-tabs">
                         <button type="button" class="ws-composer-tab is-active" data-ws-composer-tab data-type="note" data-done="1" data-schedule="0" data-title="0" data-placeholder="@lang('workspace::app.leads.view.composer.note-placeholder')">@include('workspace::partials.icon', ['name' => 'note', 'size' => 14]) @lang('workspace::app.leads.view.composer.note')</button>
                         <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="call" data-done="1" data-schedule="0" data-title="0" data-placeholder="@lang('workspace::app.leads.view.composer.call-placeholder')">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) @lang('workspace::app.leads.view.composer.call')</button>
                         <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="lunch" data-done="0" data-schedule="1" data-title="1" data-placeholder="@lang('workspace::app.leads.view.composer.task-placeholder')">@include('workspace::partials.icon', ['name' => 'task', 'size' => 14]) @lang('workspace::app.leads.view.composer.task')</button>
                         <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="meeting" data-done="0" data-schedule="1" data-title="1" data-placeholder="@lang('workspace::app.leads.view.composer.meeting-placeholder')">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 14]) @lang('workspace::app.leads.view.composer.meeting')</button>
+                        <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="email" data-done="0" data-schedule="0" data-title="0" data-placeholder="">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14]) @lang('workspace::app.leads.view.composer.email')</button>
                     </div>
+
+                <form method="POST" action="{{ route('admin.workspace.activities.store') }}" data-ws-ajax data-ws-activity-form>
+                    @csrf
+                    <input type="hidden" name="type" value="note">
+                    <input type="hidden" name="is_done" value="1">
 
                     <div class="ws-composer-body">
                         <input class="ws-input is-full" name="title" placeholder="{{ trans('workspace::app.activities.default-titles.lunch') }}" hidden disabled>
@@ -151,9 +156,78 @@
                         <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.due') <input class="ws-input" type="datetime-local" name="schedule_from" value="{{ $defaultFrom }}" disabled></label>
                         <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.ends') <input class="ws-input" type="datetime-local" name="schedule_to" value="{{ $defaultTo }}" disabled></label>
                         <span class="ws-spacer"></span>
+                        @if ($wsAi)
+                            <div class="ws-menu">
+                                <button type="button" class="ws-btn is-ai is-sm" data-ws-menu-toggle>@include('workspace::partials.icon', ['name' => 'wand', 'size' => 13]) @lang('workspace::app.leads.view.composer.ai-rewrite')</button>
+                                <div class="ws-menu-list is-up" style="right: 0; left: auto;">
+                                    @foreach (trans('workspace::app.leads.view.composer.ai-modes') as $mode => $label)
+                                        <button type="button" class="ws-menu-item" data-ws-ai-rewrite="{{ route('admin.workspace.ai.rewrite') }}" data-mode="{{ $mode }}">{{ $label }}</button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
                         <button type="submit" class="ws-btn is-primary is-sm">@lang('workspace::app.leads.view.composer.submit')</button>
                     </div>
                 </form>
+
+                <form method="POST" action="{{ route('admin.workspace.leads.email', $organization->id) }}" data-ws-ajax data-ws-email-form hidden>
+                    @csrf
+                    <input type="hidden" name="person_id" value="">
+                    @if ($wsAi)
+                        <div class="ws-ai-bar">
+                            @include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 15])
+                            <input class="ws-input" data-ws-ai-instruction placeholder="@lang('workspace::app.leads.view.composer.ai-instruction')">
+                            <button type="button" class="ws-btn is-ai is-sm" data-ws-ai-draft="{{ route('admin.workspace.ai.draft', $organization->id) }}">@include('workspace::partials.icon', ['name' => 'wand', 'size' => 13]) @lang('workspace::app.leads.view.composer.ai-draft')</button>
+                        </div>
+                    @endif
+                    <div class="ws-email-fields">
+                        <div class="ws-email-field">
+                            <label for="ws-email-to">@lang('workspace::app.leads.view.composer.to')</label>
+                            <input id="ws-email-to" name="to" type="email" list="ws-email-options" value="{{ $emailOptions->first()['email'] ?? '' }}" required autocomplete="off">
+                            <datalist id="ws-email-options">
+                                @foreach ($emailOptions as $option)
+                                    <option value="{{ $option['email'] }}" data-person="{{ $option['person']->id }}">{{ $option['person']->name }}</option>
+                                @endforeach
+                            </datalist>
+                        </div>
+                        <div class="ws-email-field">
+                            <label for="ws-email-cc">@lang('workspace::app.leads.view.composer.cc')</label>
+                            <input id="ws-email-cc" name="cc" autocomplete="off">
+                        </div>
+                        <div class="ws-email-field">
+                            <label for="ws-email-subject">@lang('workspace::app.leads.view.composer.subject')</label>
+                            <input id="ws-email-subject" name="subject" required maxlength="255">
+                        </div>
+                    </div>
+                    <div class="ws-composer-body">
+                        <textarea class="ws-textarea" name="body" required placeholder="@lang('workspace::app.leads.view.composer.email-placeholder')" style="min-height: 140px;"></textarea>
+                    </div>
+                    <div class="ws-composer-foot">
+                        <select class="ws-select" name="lead_id" aria-label="@lang('workspace::app.leads.view.composer.opportunity')">
+                            <option value="">@lang('workspace::app.leads.view.composer.opportunity'): @lang('workspace::app.leads.view.composer.none')</option>
+                            @foreach ($opportunities as $opportunity)
+                                <option value="{{ $opportunity->id }}">{{ $opportunity->title }}</option>
+                            @endforeach
+                        </select>
+                        @if ($emailOptions->isEmpty())
+                            <span class="ws-muted" style="font-size: 12px;">@lang('workspace::app.leads.view.composer.no-email')</span>
+                        @endif
+                        <span class="ws-spacer"></span>
+                        @if ($wsAi)
+                            <div class="ws-menu">
+                                <button type="button" class="ws-btn is-ai is-sm" data-ws-menu-toggle>@include('workspace::partials.icon', ['name' => 'wand', 'size' => 13]) @lang('workspace::app.leads.view.composer.ai-rewrite')</button>
+                                <div class="ws-menu-list is-up" style="right: 0; left: auto;">
+                                    @foreach (trans('workspace::app.leads.view.composer.ai-modes') as $mode => $label)
+                                        @continue($mode === 'clean')
+                                        <button type="button" class="ws-menu-item" data-ws-ai-rewrite="{{ route('admin.workspace.ai.rewrite') }}" data-mode="{{ $mode }}">{{ $label }}</button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
+                        <button type="submit" class="ws-btn is-primary is-sm">@include('workspace::partials.icon', ['name' => 'send', 'size' => 13]) @lang('workspace::app.leads.view.composer.send')</button>
+                    </div>
+                </form>
+                </div>
             @endif
 
             <div class="ws-timeline">
@@ -209,8 +283,26 @@
             </div>
         </div>
 
-        {{-- Right: open tasks --}}
+        {{-- Right: AI brief and open tasks --}}
         <aside class="ws-record-side is-right">
+            @if ($wsAi)
+                <section class="ws-ai-card" style="margin-top: 0; margin-bottom: 16px;" data-ws-brief>
+                    <header class="ws-card-box-head">
+                        <span>@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 14]) @lang('workspace::app.ai.brief.title')</span>
+                        <button type="button" class="ws-btn is-ai is-sm" data-ws-ai-brief="{{ route('admin.workspace.ai.brief', $organization->id) }}">
+                            @include('workspace::partials.icon', ['name' => 'refresh', 'size' => 12]) {{ $brief ? trans('workspace::app.ai.brief.refresh') : trans('workspace::app.ai.brief.generate') }}
+                        </button>
+                    </header>
+                    <div class="ws-card-box-body" data-ws-brief-body>
+                        @include('workspace::leads._brief', [
+                            'brief' => $brief?->content,
+                            'generatedAt' => $brief?->updated_at,
+                            'generatedBy' => $brief?->generator?->name,
+                        ])
+                    </div>
+                </section>
+            @endif
+
             <section class="ws-card-box" style="margin-top: 0;">
                 <header class="ws-card-box-head">
                     <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>

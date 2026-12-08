@@ -7,7 +7,13 @@
         currency: @json(core()->currencySymbol(config('app.currency'))),
         searchUrl: @json(route('admin.workspace.search')),
         smartViewUrl: @json(route('admin.workspace.smart_views.store')),
+        notificationsUrl: @json(route('admin.workspace.notifications.index')),
+        notificationsCountUrl: @json(route('admin.workspace.notifications.count')),
+        notificationsReadAllUrl: @json(route('admin.workspace.notifications.read_all')),
         messages: {
+            noNotifications: @json(trans('workspace::app.notifications.empty')),
+            copied: @json(trans('workspace::app.common.copied')),
+            working: @json(trans('workspace::app.common.loading')),
             error: @json(trans('workspace::app.common.something-wrong')),
             noResults: @json(trans('workspace::app.common.no-results')),
             selected: @json(trans('workspace::app.common.selected', ['count' => '__COUNT__'])),
@@ -624,5 +630,365 @@
             });
         });
     });
+
+    /* ---------- Helpers ---------- */
+    ws.escape = function (value) {
+        const node = document.createElement('div');
+        node.textContent = value == null ? '' : String(value);
+        return node.innerHTML;
+    };
+
+    ws.icon = function (name) {
+        const template = document.querySelector('template[data-ws-icon="' + name + '"]') || document.querySelector('template[data-ws-icon="bell"]');
+        return template ? template.innerHTML : '';
+    };
+
+    ws.copy = async function (text) {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (e) {
+            const area = document.createElement('textarea');
+            area.value = text;
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand('copy');
+            area.remove();
+        }
+    };
+
+    /* Forms that ask before submitting. Runs in the capture phase, ahead of the ajax handler. */
+    document.addEventListener('submit', function (event) {
+        const form = event.target.closest('form[data-ws-confirm]');
+
+        if (form && ! window.confirm(form.dataset.wsConfirm)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+
+    /* Buttons that POST to a URL, then toast and reload. */
+    document.addEventListener('click', async function (event) {
+        const button = event.target.closest('[data-ws-post]');
+
+        if (! button) return;
+
+        event.preventDefault();
+
+        if (button.dataset.wsConfirm && ! window.confirm(button.dataset.wsConfirm)) return;
+
+        button.disabled = true;
+
+        try {
+            const data = await ws.request(button.dataset.wsMethod || 'POST', button.dataset.wsPost, button.dataset.wsBody ? JSON.parse(button.dataset.wsBody) : {});
+
+            if (data.url && button.hasAttribute('data-ws-copy-result')) {
+                await ws.copy(data.url);
+                ws.toast(data.message || config.messages.copied);
+                return;
+            }
+
+            if (button.dataset.wsReload === '0') {
+                ws.toast(data.message || '', data.warning);
+                return;
+            }
+
+            sessionStorage.setItem('ws-toast', data.message || '');
+            window.location.reload();
+        } catch (error) {
+            ws.toast(error.message, true);
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    /* Selects that save a single field on change. */
+    document.addEventListener('change', async function (event) {
+        const select = event.target.closest('[data-ws-field-url]');
+
+        if (! select) return;
+
+        const body = {};
+        body[select.name] = select.type === 'checkbox' ? (select.checked ? 1 : 0) : select.value;
+
+        try {
+            const data = await ws.request(select.dataset.wsMethod || 'PUT', select.dataset.wsFieldUrl, body);
+            ws.toast(data.message || '');
+
+            if (select.dataset.wsReload === '1') setTimeout(() => window.location.reload(), 400);
+        } catch (error) {
+            ws.toast(error.message, true);
+
+            if (select.dataset.wsOriginal !== undefined) select.value = select.dataset.wsOriginal;
+        }
+    });
+
+    /* ---------- Notifications bell ---------- */
+    const bell = document.querySelector('[data-ws-bell]');
+
+    if (bell) {
+        const panel = bell.querySelector('[data-ws-bell-panel]');
+        const list = bell.querySelector('[data-ws-bell-list]');
+        const counter = bell.querySelector('[data-ws-bell-count]');
+        let unread = parseInt(counter.textContent, 10) || 0;
+        let lastSeen = null;
+
+        const setCount = function (count) {
+            unread = count;
+            counter.hidden = count < 1;
+            counter.textContent = count > 99 ? '99+' : String(count);
+            document.title = document.title.replace(/^\(\d+\+?\) /, '');
+            if (count > 0) document.title = '(' + (count > 99 ? '99+' : count) + ') ' + document.title;
+        };
+
+        const render = function (items) {
+            if (! items.length) {
+                list.innerHTML = '<div class="ws-empty-line">' + ws.escape(config.messages.noNotifications) + '</div>';
+                return;
+            }
+
+            list.innerHTML = items.map(function (item) {
+                return '<a class="ws-bell-item' + (item.read ? '' : ' is-unread') + '" href="' + ws.escape(item.url) + '">'
+                    + '<span class="ws-bell-icon is-' + ws.escape(item.type) + '">' + ws.icon(item.icon) + '</span>'
+                    + '<span class="ws-bell-text"><span class="ws-bell-title">' + ws.escape(item.title) + '</span>'
+                    + (item.body ? '<span class="ws-bell-body">' + ws.escape(item.body) + '</span>' : '')
+                    + '</span><span class="ws-bell-time">' + ws.escape(item.time) + '</span></a>';
+            }).join('');
+        };
+
+        const load = async function () {
+            try {
+                const data = await ws.request('GET', config.notificationsUrl);
+                setCount(data.unread);
+                render(data.items);
+            } catch (error) {
+                list.innerHTML = '<div class="ws-empty-line">' + ws.escape(error.message) + '</div>';
+            }
+        };
+
+        bell.querySelector('[data-ws-bell-toggle]').addEventListener('click', function (event) {
+            event.stopPropagation();
+            panel.hidden = ! panel.hidden;
+            if (! panel.hidden) load();
+        });
+
+        document.addEventListener('click', function (event) {
+            if (! panel.hidden && ! event.target.closest('[data-ws-bell]')) panel.hidden = true;
+        });
+
+        bell.querySelector('[data-ws-bell-read-all]').addEventListener('click', async function () {
+            try {
+                await ws.request('POST', config.notificationsReadAllUrl);
+                setCount(0);
+                list.querySelectorAll('.is-unread').forEach((node) => node.classList.remove('is-unread'));
+            } catch (error) {
+                ws.toast(error.message, true);
+            }
+        });
+
+        const poll = async function () {
+            if (document.hidden) return;
+
+            try {
+                const data = await ws.request('GET', config.notificationsCountUrl);
+
+                if (data.latest && data.unread > unread && data.latest.id !== lastSeen) {
+                    lastSeen = data.latest.id;
+                    ws.toast(data.latest.title);
+
+                    if ('Notification' in window && Notification.permission === 'granted') {
+                        const desktop = new Notification(data.latest.title, { body: data.latest.body || '', tag: data.latest.id });
+                        desktop.onclick = function () { window.focus(); window.location.href = data.latest.url; };
+                    }
+                }
+
+                setCount(data.unread);
+            } catch (e) { /* offline or signed out */ }
+        };
+
+        setCount(unread);
+        setInterval(poll, 30000);
+        document.addEventListener('visibilitychange', () => { if (! document.hidden) poll(); });
+
+        document.querySelectorAll('[data-ws-desktop-alerts]').forEach(function (button) {
+            if (! ('Notification' in window) || Notification.permission !== 'default') {
+                button.hidden = true;
+                return;
+            }
+
+            button.addEventListener('click', async function () {
+                await Notification.requestPermission();
+                button.hidden = true;
+            });
+        });
+    }
+
+    /* ---------- Email composer ---------- */
+    document.querySelectorAll('[data-ws-composer]').forEach(function (composer) {
+        const activityForm = composer.querySelector('[data-ws-activity-form]');
+        const emailForm = composer.querySelector('[data-ws-email-form]');
+
+        if (! emailForm) return;
+
+        composer.querySelectorAll('[data-ws-composer-tab]').forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                const isEmail = tab.dataset.type === 'email';
+
+                activityForm.hidden = isEmail;
+                emailForm.hidden = ! isEmail;
+
+                if (isEmail) {
+                    composer.querySelectorAll('[data-ws-composer-tab]').forEach((other) => other.classList.toggle('is-active', other === tab));
+                    (emailForm.querySelector('[name=subject]').value ? emailForm.querySelector('textarea') : emailForm.querySelector('[name=subject]')).focus();
+                }
+            }, true);
+        });
+
+        const to = emailForm.querySelector('[name=to]');
+        const personInput = emailForm.querySelector('[name=person_id]');
+
+        const syncPerson = function () {
+            const option = Array.from(emailForm.querySelectorAll('datalist option')).find((node) => node.value.toLowerCase() === to.value.trim().toLowerCase());
+            personInput.value = option ? option.dataset.person : '';
+        };
+
+        to.addEventListener('change', syncPerson);
+        syncPerson();
+
+        const draftButton = emailForm.querySelector('[data-ws-ai-draft]');
+
+        if (draftButton) {
+            draftButton.addEventListener('click', async function () {
+                const label = draftButton.innerHTML;
+                draftButton.disabled = true;
+                draftButton.textContent = config.messages.working;
+
+                try {
+                    syncPerson();
+                    const data = await ws.request('POST', draftButton.dataset.wsAiDraft, {
+                        person_id: personInput.value || null,
+                        instruction: emailForm.querySelector('[data-ws-ai-instruction]').value,
+                    });
+
+                    emailForm.querySelector('[name=subject]').value = data.subject;
+                    emailForm.querySelector('textarea[name=body]').value = data.body;
+                } catch (error) {
+                    ws.toast(error.message, true);
+                } finally {
+                    draftButton.disabled = false;
+                    draftButton.innerHTML = label;
+                }
+            });
+        }
+    });
+
+    /* ---------- AI rewrite ("Polish") ---------- */
+    document.addEventListener('click', async function (event) {
+        const button = event.target.closest('[data-ws-ai-rewrite]');
+
+        if (! button) return;
+
+        const form = button.closest('form');
+        const textarea = form.querySelector('textarea');
+
+        if (! textarea.value.trim()) {
+            textarea.focus();
+            return;
+        }
+
+        const menu = button.closest('.ws-menu');
+        if (menu) menu.classList.remove('is-open');
+
+        textarea.disabled = true;
+
+        try {
+            const data = await ws.request('POST', button.dataset.wsAiRewrite, { text: textarea.value, mode: button.dataset.mode });
+            textarea.value = data.text;
+        } catch (error) {
+            ws.toast(error.message, true);
+        } finally {
+            textarea.disabled = false;
+            textarea.focus();
+        }
+    });
+
+    /* ---------- AI brief ---------- */
+    document.addEventListener('click', async function (event) {
+        const button = event.target.closest('[data-ws-ai-brief]');
+
+        if (! button) return;
+
+        const card = button.closest('[data-ws-brief]');
+        const body = card.querySelector('[data-ws-brief-body]');
+
+        button.disabled = true;
+        card.classList.add('is-loading');
+
+        try {
+            const data = await ws.request('POST', button.dataset.wsAiBrief);
+            body.innerHTML = data.html;
+        } catch (error) {
+            ws.toast(error.message, true);
+        } finally {
+            button.disabled = false;
+            card.classList.remove('is-loading');
+        }
+    });
+
+    /* ---------- Provider tabs (connect modal) ---------- */
+    document.querySelectorAll('[data-ws-provider-tabs]').forEach(function (holder) {
+        holder.querySelectorAll('[data-ws-provider-tab]').forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                holder.querySelectorAll('[data-ws-provider-tab]').forEach((other) => other.classList.toggle('is-active', other === tab));
+                holder.querySelectorAll('[data-ws-provider-form]').forEach((form) => form.hidden = form.dataset.wsProviderForm !== tab.dataset.wsProviderTab);
+            });
+        });
+    });
+
+    /* ---------- Sync progress ---------- */
+    const syncStatus = document.querySelector('[data-ws-sync-status-url]');
+
+    if (syncStatus) {
+        let wasBusy = document.querySelectorAll('[data-ws-integration][data-busy="1"]').length > 0;
+
+        const refresh = async function () {
+            try {
+                const data = await ws.request('GET', syncStatus.dataset.wsSyncStatusUrl);
+                let busy = false;
+
+                data.integrations.forEach(function (integration) {
+                    const card = document.querySelector('[data-ws-integration="' + integration.id + '"]');
+
+                    if (! card) return;
+
+                    busy = busy || integration.busy;
+
+                    const label = card.querySelector('[data-ws-integration-status]');
+                    if (label && label.dataset.labels) {
+                        const labels = JSON.parse(label.dataset.labels);
+                        label.textContent = labels[integration.status] || integration.status;
+                        label.className = 'ws-badge is-' + integration.status;
+                    }
+
+                    const progress = card.querySelector('[data-ws-integration-progress]');
+                    if (progress && integration.run && integration.busy) {
+                        progress.hidden = false;
+                        progress.textContent = progress.dataset.template
+                            .replace(':created', integration.run.created)
+                            .replace(':updated', integration.run.updated)
+                            .replace(':failed', integration.run.failed);
+                    }
+                });
+
+                if (wasBusy && ! busy) {
+                    window.location.reload();
+                    return;
+                }
+
+                wasBusy = busy;
+            } catch (e) { /* retry on next tick */ }
+        };
+
+        setInterval(refresh, 4000);
+    }
 })();
 </script>

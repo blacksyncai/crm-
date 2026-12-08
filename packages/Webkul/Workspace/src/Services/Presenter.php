@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\Services;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 
 /**
@@ -136,5 +137,27 @@ class Presenter
         }
 
         return '';
+    }
+
+    /**
+     * A short relative time: "just now", "5m", "3h", "2d", or a date.
+     */
+    public static function ago($date): string
+    {
+        if (! $date) {
+            return '';
+        }
+
+        $date = $date instanceof CarbonInterface ? $date : \Illuminate\Support\Carbon::parse($date);
+
+        $seconds = max(0, now()->getTimestamp() - $date->getTimestamp());
+
+        return match (true) {
+            $seconds < 60 => trans('workspace::app.common.just-now'),
+            $seconds < 3600 => intdiv($seconds, 60).'m',
+            $seconds < 86400 => intdiv($seconds, 3600).'h',
+            $seconds < 604800 => intdiv($seconds, 86400).'d',
+            default => $date->format('M j'),
+        };
     }
 }

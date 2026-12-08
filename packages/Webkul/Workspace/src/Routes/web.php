@@ -2,13 +2,20 @@
 
 use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
+use Webkul\Workspace\Http\Controllers\AiController;
 use Webkul\Workspace\Http\Controllers\ContactController;
 use Webkul\Workspace\Http\Controllers\ConversationController;
+use Webkul\Workspace\Http\Controllers\EmailController;
 use Webkul\Workspace\Http\Controllers\InboxController;
 use Webkul\Workspace\Http\Controllers\LeadController;
+use Webkul\Workspace\Http\Controllers\NotificationController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
+use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
+use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
+use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
+use Webkul\Workspace\Http\Controllers\Settings\TeamController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
 
 Route::get('', [InboxController::class, 'index'])->name('admin.workspace.inbox.index');
@@ -35,6 +42,16 @@ Route::controller(LeadController::class)->prefix('leads')->group(function () {
     Route::put('{id}/status', 'updateStatus')->name('admin.workspace.leads.status');
 });
 
+Route::post('leads/{id}/emails', [EmailController::class, 'send'])->name('admin.workspace.leads.email');
+
+Route::controller(AiController::class)->prefix('ai')->group(function () {
+    Route::post('leads/{id}/brief', 'brief')->name('admin.workspace.ai.brief');
+
+    Route::post('leads/{id}/draft-email', 'draftEmail')->name('admin.workspace.ai.draft');
+
+    Route::post('rewrite', 'rewrite')->name('admin.workspace.ai.rewrite');
+});
+
 Route::get('contacts', [ContactController::class, 'index'])->name('admin.workspace.contacts.index');
 
 Route::controller(ActivityController::class)->prefix('activities')->group(function () {
@@ -59,4 +76,56 @@ Route::controller(SmartViewController::class)->prefix('smart-views')->group(func
     Route::post('', 'store')->name('admin.workspace.smart_views.store');
 
     Route::delete('{id}', 'destroy')->name('admin.workspace.smart_views.delete');
+});
+
+Route::controller(NotificationController::class)->prefix('notifications')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.notifications.index');
+
+    Route::get('count', 'count')->name('admin.workspace.notifications.count');
+
+    Route::post('read-all', 'readAll')->name('admin.workspace.notifications.read_all');
+
+    Route::match(['get', 'post'], '{id}/read', 'read')->whereNumber('id')->name('admin.workspace.notifications.read');
+});
+
+Route::prefix('settings')->group(function () {
+    Route::get('', [SettingsController::class, 'index'])->name('admin.workspace.settings.index');
+
+    Route::get('general', [SettingsController::class, 'general'])->name('admin.workspace.settings.general');
+
+    Route::post('general/test-email', [SettingsController::class, 'testEmail'])->name('admin.workspace.settings.test_email');
+
+    Route::controller(IntegrationController::class)->prefix('integrations')->group(function () {
+        Route::get('', 'index')->name('admin.workspace.settings.integrations.index');
+
+        Route::get('status', 'status')->name('admin.workspace.settings.integrations.status');
+
+        Route::post('', 'store')->name('admin.workspace.settings.integrations.store');
+
+        Route::put('{id}', 'update')->name('admin.workspace.settings.integrations.update');
+
+        Route::delete('{id}', 'destroy')->name('admin.workspace.settings.integrations.delete');
+
+        Route::post('{id}/sync', 'sync')->name('admin.workspace.settings.integrations.sync');
+    });
+
+    Route::controller(TeamController::class)->prefix('team')->group(function () {
+        Route::get('', 'index')->name('admin.workspace.settings.team.index');
+
+        Route::post('invitations', 'invite')->name('admin.workspace.settings.team.invite');
+
+        Route::post('invitations/{id}/resend', 'resend')->name('admin.workspace.settings.team.resend');
+
+        Route::post('invitations/{id}/link', 'link')->name('admin.workspace.settings.team.link');
+
+        Route::delete('invitations/{id}', 'revoke')->name('admin.workspace.settings.team.revoke');
+
+        Route::put('members/{id}', 'update')->name('admin.workspace.settings.team.update');
+    });
+
+    Route::controller(NotificationSettingsController::class)->prefix('notifications')->group(function () {
+        Route::get('', 'edit')->name('admin.workspace.settings.notifications.edit');
+
+        Route::put('', 'update')->name('admin.workspace.settings.notifications.update');
+    });
 });

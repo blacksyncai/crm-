@@ -14,6 +14,16 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 * [feature] Added a Dockerfile and Railway config so the CRM can be deployed to Railway with a MySQL database; migrations and the first-run seed happen on start, and `ADMIN_EMAIL`/`ADMIN_PASSWORD` replace the default admin login.
 
+* [feature] Added CRM sync to the Sales Workspace: connect Close, HubSpot or Pipedrive under Settings → Integrations to import companies, contacts, opportunities with their pipelines and stages, notes, calls, meetings, tasks and emails, then keep them in step with scheduled incremental syncs.
+
+* [feature] Added team invitations to the Sales Workspace: invite teammates by email with a role and data scope (capped at the inviter's own access), share or revoke invite links, and change members' roles, scope and status.
+
+* [feature] Added workspace notifications for assigned leads, opportunities and tasks, won deals, replies from contacts, due tasks, accepted invitations and finished syncs, shown in the bell, the core notification list and by email, with per-user preferences.
+
+* [feature] Added Mistral-powered AI to the Sales Workspace lead page: account briefs, email drafts and rewrites (set `MISTRAL_API_KEY`), and sending email to contacts from the lead page through Resend (set `RESEND_API_KEY`).
+
+* [feature] The Railway container now runs the queue workers and scheduler alongside the web server.
+
 ## **v2.2.8 (5th of Nov 2026)**
 
 * [security] Fixed Sercurity issue.
