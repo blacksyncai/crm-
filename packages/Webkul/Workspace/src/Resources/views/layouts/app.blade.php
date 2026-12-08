@@ -13,9 +13,8 @@
     <title>@yield('title') · {{ config('app.name') }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    @if ($favicon = core()->getConfigData('general.general.admin_logo.favicon_image'))
-        <link type="image/x-icon" href="{{ Storage::url($favicon) }}" rel="shortcut icon">
-    @endif
+    <link rel="icon" type="image/svg+xml" href="{{ asset('branding/blacksync-icon.svg') }}">
+    <meta name="theme-color" content="#151a24">
     @include('workspace::partials.styles')
     @stack('styles')
     <script>if (localStorage.getItem('ws-collapsed') === '1') document.documentElement.classList.add('ws-pre-collapsed');</script>
@@ -28,8 +27,8 @@
     <aside class="ws-sidebar">
         <div class="ws-org">
             <div class="ws-org-name">
-                @include('workspace::partials.icon', ['name' => 'globe', 'size' => 16])
-                <span class="ws-hide-collapsed">{{ core()->getConfigData('general.general.admin_logo.name') ?: config('app.name') }}</span>
+                <img src="{{ asset('branding/blacksync-icon.svg') }}" width="22" height="22" alt="BlackSync">
+                <span class="ws-hide-collapsed">{{ config('app.name') }}</span>
             </div>
             <button type="button" class="ws-chrome-btn ws-hide-collapsed" data-ws-collapse title="Toggle sidebar">
                 @include('workspace::partials.icon', ['name' => 'panel'])
@@ -98,7 +97,7 @@
             @if (bouncer()->hasPermission('dashboard'))
                 <a href="{{ route('admin.dashboard.index') }}" class="ws-nav-item">
                     @include('workspace::partials.icon', ['name' => 'layers'])
-                    <span class="ws-hide-collapsed">@lang('workspace::app.common.classic')</span>
+                    <span class="ws-hide-collapsed">@lang('workspace::app.brand.advanced')</span>
                 </a>
             @endif
         </nav>
@@ -133,7 +132,7 @@
                     @include('workspace::partials.icon', ['name' => 'settings'])
                     <span class="ws-hide-collapsed">@lang('workspace::app.common.settings')</span>
                 </a>
-                <a href="https://krayincrm.com/docs" target="_blank" rel="noopener" class="ws-nav-item">
+                <a href="https://www.blacksync.ai" target="_blank" rel="noopener" class="ws-nav-item">
                     @include('workspace::partials.icon', ['name' => 'help'])
                     <span class="ws-hide-collapsed">@lang('workspace::app.common.help')</span>
                 </a>

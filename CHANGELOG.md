@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [enhancement] Applied BlackSync branding to sign-in, password recovery, workspace navigation, invitations, email layouts, page titles and favicons, with responsive authentication screens.
+
 * [fixed] Kept the installer locked after Railway redeployments when the container has no `.env` file or persistent installation marker.
 
 * [enhancement] Added a workspace setup overview for CRM connections, team invitations and provider readiness; prevented test emails from reporting success without configured delivery.

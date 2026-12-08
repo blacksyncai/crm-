@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex">
+    <link rel="icon" type="image/svg+xml" href="{{ asset('branding/blacksync-icon.svg') }}">
     <title>@lang('workspace::app.team.join.title', ['app' => config('app.name')])</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,7 +15,7 @@
     <div class="ws-auth">
         <div class="ws-auth-card">
             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 18px; color: var(--ws-muted); font-weight: 600;">
-                @include('workspace::partials.icon', ['name' => 'globe', 'size' => 18]) {{ config('app.name') }}
+                <img src="{{ asset('branding/blacksync-icon.svg') }}" width="28" height="28" alt="BlackSync"> {{ config('app.name') }}
             </div>
 
             @if ($valid)

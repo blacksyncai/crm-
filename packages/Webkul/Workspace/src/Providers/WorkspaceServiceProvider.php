@@ -22,6 +22,11 @@ class WorkspaceServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Keep product branding in this extension so upstream views remain upgradeable.
+        config(['app.name' => config('workspace.brand.name', 'BlackSync CRM')]);
+        $this->app->booted(function () {
+            View::prependNamespace('admin', __DIR__.'/../Resources/views/admin');
+        });
         Route::middleware(['web', 'admin_locale', 'user'])
             ->prefix(config('app.admin_path').'/workspace')
             ->group(__DIR__.'/../Routes/web.php');

@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'brand' => [
+        'name' => env('WORKSPACE_BRAND_NAME', 'BlackSync CRM'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | AI assistant

@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'brand' => ['advanced' => 'Advanced CRM'],
+
     'setup' => [
         'title' => 'Make this workspace yours',
         'intro' => 'Start with your data, then connect the tools your team uses every day.',
