@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [enhancement] Applied the Corbel design across CRM navigation, pipeline boards, lead drawers, inbox, settings and core forms, with shared palettes, dark mode and responsive navigation.
+
+* [fixed] Kept workspace assets available alongside core CRM assets and removed obsolete header offsets from quotes and contact pages.
+
 * [fixed] Deliver invitations, password resets and system notifications through Resend's HTTPS API so Railway SMTP restrictions do not block delivery.
 
 * [fixed] Restored the supplied 21st.dev Corbel dashboard design, including its floating dock, pill navigation, glass panels, original typography, palettes and chart styling, with real CRM metrics.

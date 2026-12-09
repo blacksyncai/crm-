@@ -78,7 +78,7 @@ it('renders every workspace page for an administrator', function (string $route)
     test()->actingAs(getDefaultAdmin(), 'user')
         ->get(route($route, $parameters))
         ->assertOk()
-        ->assertSee('ws-sidebar', false);
+        ->assertSee('cw-dock', false);
 })->with([
     'inbox' => 'admin.workspace.inbox.index',
     'pipeline' => 'admin.workspace.opportunities.index',

@@ -19,11 +19,15 @@
       "@/*": [
         "./*"
       ]
-    }
+    },
+    "types": [
+      "vite/client"
+    ]
   },
   "include": [
     "components/**/*.tsx",
     "lib/**/*.ts",
-    "resources/js/dashboard.tsx"
+    "resources/js/dashboard.tsx",
+    "resources/js/workspace-theme.ts"
   ]
 }

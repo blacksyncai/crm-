@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
     resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
     plugins: [
-        laravel({ input: ['resources/css/dashboard.css', 'resources/js/dashboard.tsx'], refresh: true }),
+        laravel({ input: ['resources/css/dashboard.css', 'resources/js/dashboard.tsx', 'resources/js/workspace-theme.ts'], refresh: true }),
         react(), tailwindcss(),
     ],
 });

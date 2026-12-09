@@ -77,7 +77,7 @@
                                     @if ($closeOverdue)
                                         <span class="ws-card-flag" title="@lang('workspace::app.opportunities.close.overdue')">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) @lang('workspace::app.opportunities.close.overdue')</span>
                                     @elseif ($rotten)
-                                        <span class="ws-card-flag" style="color: var(--ws-warn);" title="@lang('workspace::app.opportunities.rotten', ['days' => $lead->rotten_days])">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) {{ $lead->rotten_days }}d</span>
+                                        <span class="ws-card-flag" style="color: var(--ws-warn);" title="@lang('workspace::app.opportunities.rotten', ['days' => (int) floor($lead->rotten_days)])">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) {{ (int) floor($lead->rotten_days) }}d</span>
                                     @endif
                                 </div>
                                 <div class="ws-card-actions">

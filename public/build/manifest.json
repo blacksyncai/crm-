@@ -1,38 +1,38 @@
 {
-  "_measure-CpJbvvPp.js": {
-    "file": "assets/measure-CpJbvvPp.js",
+  "_measure-BPaj2nV4.js": {
+    "file": "assets/measure-BPaj2nV4.js",
     "name": "measure",
     "imports": [
       "resources/js/dashboard.tsx"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-WoHNOpa_.js",
+    "file": "assets/drag-measure-wuH1whqD.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-CpJbvvPp.js"
+      "_measure-BPaj2nV4.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-CIQLm2kl.js",
+    "file": "assets/layout-fetched-BLH_VPWv.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-CpJbvvPp.js"
+      "_measure-BPaj2nV4.js"
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-CZio4yp_.css",
+    "file": "assets/dashboard-B-3lx6OZ.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-BfDGq6u2.js",
+    "file": "assets/dashboard-zqsLz_np.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,
@@ -40,5 +40,11 @@
       "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
       "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs"
     ]
+  },
+  "resources/js/workspace-theme.ts": {
+    "file": "assets/workspace-theme-D_tWbiTo.js",
+    "name": "workspace-theme",
+    "src": "resources/js/workspace-theme.ts",
+    "isEntry": true
   }
 }
