@@ -9,7 +9,7 @@ const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHR
 const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(15000);
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto(origin+'/admin/login');
-await page.locator('[name=email]').fill('admin@example.com');await page.locator('[name=password]').fill('admin123');await page.getByRole('button',{name:'Sign In',exact:true}).click();await page.waitForURL('**/admin/dashboard');
+await page.locator('[name=email]').fill('admin@example.com');await page.locator('[name=password]').fill('admin123');await page.getByRole('button',{name:'Sign In',exact:true}).click();await page.waitForURL(url => ['/admin/dashboard', '/admin/workspace'].includes(url.pathname));
 await page.goto(origin+'/admin/workspace');
 const title='Browser follow-up '+Date.now();
 await page.getByRole('button',{name:'New follow-up',exact:true}).click();

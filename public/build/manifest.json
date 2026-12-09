@@ -1,14 +1,44 @@
 {
-  "resources/css/app.css": {
-    "file": "assets/app-l0sNRNKZ.js",
-    "name": "app",
-    "src": "resources/css/app.css",
+  "_measure-CQOywN-h.js": {
+    "file": "assets/measure-CQOywN-h.js",
+    "name": "measure",
+    "imports": [
+      "resources/js/dashboard.tsx"
+    ]
+  },
+  "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
+    "file": "assets/drag-measure-Urb2yPRC.js",
+    "name": "drag-measure",
+    "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/dashboard.tsx",
+      "_measure-CQOywN-h.js"
+    ]
+  },
+  "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
+    "file": "assets/layout-fetched-1_B_kpmv.js",
+    "name": "layout-fetched",
+    "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/dashboard.tsx",
+      "_measure-CQOywN-h.js"
+    ]
+  },
+  "resources/css/dashboard.css": {
+    "file": "assets/dashboard-HlKvp7wu.css",
+    "src": "resources/css/dashboard.css",
     "isEntry": true
   },
-  "resources/js/app.js": {
-    "file": "assets/app-DMsN-rLE.js",
-    "name": "app",
-    "src": "resources/js/app.js",
-    "isEntry": true
+  "resources/js/dashboard.tsx": {
+    "file": "assets/dashboard-BfG5af8L.js",
+    "name": "dashboard",
+    "src": "resources/js/dashboard.tsx",
+    "isEntry": true,
+    "dynamicImports": [
+      "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
+      "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs"
+    ]
   }
 }

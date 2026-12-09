@@ -1,0 +1,30 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "../../components";
+
+.bs-dashboard { --background: #f6f7f9; --foreground: #17202d; --card: #fff; --border: #e4e7ed; --primary: #171c25; font-family: Inter, system-ui, sans-serif; color: var(--foreground); background: var(--background); min-height: 100%; padding: clamp(18px, 2.3vw, 36px); }
+.bs-dashboard.dark { --background: #141923; --foreground: #edf0f5; --card: #1d2431; --border: #313b4d; color-scheme: dark; }
+.bs-dashboard h1, .bs-dashboard h2, .bs-dashboard p { margin: 0; }
+.bs-dashboard h1 { font-size: clamp(24px, 2.5vw, 34px); letter-spacing: -.045em; font-weight: 650; }
+.bs-dashboard h2 { font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
+.bs-dash-muted { color: #778194; font-size: 12px; }
+.bs-dash-head { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-bottom: 24px; flex-wrap: wrap; }
+.bs-dash-pills { display: flex; padding: 4px; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 32px; }
+.bs-dash-pills button { border: 0; border-radius: 24px; padding: 8px 14px; background: transparent; font-weight: 600; }
+.bs-dash-pills button[aria-pressed=true] { background: #202631; color: white; }
+.bs-dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 16px; }
+.bs-dash-card { background: var(--card); border: 1px solid var(--border); border-radius: 22px; padding: 22px; min-width: 0; }
+.bs-dash-kpi { grid-column: span 3; min-height: 158px; display: flex; flex-direction: column; justify-content: space-between; }
+.bs-dash-kpi strong { display: block; font-size: clamp(27px, 3vw, 38px); letter-spacing: -.055em; line-height: 1.3; font-weight: 650; }
+.bs-dash-chart { grid-column: span 8; }
+.bs-dash-side { grid-column: span 4; }
+.bs-dash-chart > svg { width: 100%; height: 210px; overflow: visible; }
+.bs-dash-row { display: flex; gap: 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.bs-dash-row:last-child { border: 0; }
+.bs-dash-row a { flex: 1; font-weight: 550; min-width: 0; overflow-wrap: anywhere; }
+.bs-dash-bar { height: 7px; border-radius: 5px; background: #edf0f4; overflow: hidden; margin-top: 7px; }
+.bs-dash-bar > div { height: 100%; border-radius: 5px; background: #e07955; }
+.bs-dash-action { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); padding: 8px 13px; border-radius: 24px; background: var(--card); font-size: 12px; font-weight: 600; }
+@media(max-width:1000px) { .bs-dash-kpi { grid-column: span 6; } .bs-dash-chart,.bs-dash-side { grid-column: span 12; } }
+@media(max-width:480px) { .bs-dashboard { padding: 16px; } .bs-dash-card { padding: 16px; border-radius: 16px; } .bs-dash-grid { gap: 10px; } .bs-dash-kpi { min-height: 132px; } }

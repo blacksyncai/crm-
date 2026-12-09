@@ -33,6 +33,7 @@
         @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif
         @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="direction" value="{{ $direction }}">@endif
 
+        <select class="ws-select" name="tag" aria-label="Filter by tag"><option value="">All tags</option>@foreach($labelOptions as $label)<option value="{{ $label }}" @selected(($filters['tag']??'')===$label)>{{ $label }}</option>@endforeach</select>
         <div class="ws-search-inline">
             @include('workspace::partials.icon', ['name' => 'search', 'size' => 14])
             <input class="ws-input" type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="@lang('workspace::app.common.search')">

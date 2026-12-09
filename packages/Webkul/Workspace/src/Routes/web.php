@@ -8,8 +8,11 @@ use Webkul\Workspace\Http\Controllers\ConversationController;
 use Webkul\Workspace\Http\Controllers\EmailController;
 use Webkul\Workspace\Http\Controllers\InboxController;
 use Webkul\Workspace\Http\Controllers\LeadController;
+use Webkul\Workspace\Http\Controllers\MailboxController;
+use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\NotificationController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
+use Webkul\Workspace\Http\Controllers\PlatformController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
@@ -17,6 +20,7 @@ use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\TeamController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
+use Webkul\Workspace\Http\Controllers\TelephonyController;
 
 Route::get('', [InboxController::class, 'index'])->name('admin.workspace.inbox.index');
 
@@ -129,3 +133,22 @@ Route::prefix('settings')->group(function () {
         Route::put('', 'update')->name('admin.workspace.settings.notifications.update');
     });
 });
+
+Route::get('records/{kind}', [PlatformController::class, 'index'])->name('admin.workspace.platform.index');
+Route::post('records/{kind}', [PlatformController::class, 'store'])->name('admin.workspace.platform.store');
+Route::put('record/{id}', [PlatformController::class, 'update'])->whereNumber('id')->name('admin.workspace.platform.update');
+Route::put('leads/{id}/labels', [PlatformController::class, 'labels'])->whereNumber('id')->name('admin.workspace.leads.labels');
+Route::post('workflows/{id}/enroll', [PlatformController::class, 'enroll'])->whereNumber('id')->name('admin.workspace.workflows.enroll');
+Route::post('leads/{id}/communicate', [TelephonyController::class, 'send'])->whereNumber('id')->name('admin.workspace.communications.send');
+Route::post('calls/{id}/transcript', [TelephonyController::class, 'transcript'])->whereNumber('id')->name('admin.workspace.communications.transcript');
+Route::get('settings/connections', [MailboxController::class, 'index'])->name('admin.workspace.mailboxes.index');
+Route::put('settings/providers/{provider}', [MailboxController::class, 'settings'])->name('admin.workspace.providers.update');
+Route::get('mailboxes/{provider}/connect', [MailboxController::class, 'connect'])->name('admin.workspace.mailboxes.connect');
+Route::get('mailboxes/{provider}/callback', [MailboxController::class, 'callback'])->name('admin.workspace.mailboxes.callback');
+Route::post('mailboxes/{id}/sync', [MailboxController::class, 'sync'])->whereNumber('id')->name('admin.workspace.mailboxes.sync');
+Route::delete('mailboxes/{id}', [MailboxController::class, 'destroy'])->whereNumber('id')->name('admin.workspace.mailboxes.delete');
+Route::get('settings/ai-connections', [McpController::class, 'index'])->name('admin.workspace.mcp.index');
+Route::post('settings/ai-connections', [McpController::class, 'createKey'])->name('admin.workspace.mcp.create');
+Route::delete('settings/ai-connections/{id}', [McpController::class, 'revoke'])->whereNumber('id')->name('admin.workspace.mcp.revoke');
+
+Route::post('leads/{id}/important', [PlatformController::class, 'important'])->whereNumber('id')->name('admin.workspace.leads.important');

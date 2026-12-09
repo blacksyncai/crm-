@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Unified the CRM under the BlackSync workspace, with a React sales dashboard using real pipeline metrics and a Close-style lead drawer.
+
+* [feature] Added lead tags, important notes, client tickets, internal workflows, custom objects, personal Google/Microsoft mailboxes, Plivo calling/SMS and call transcript analysis.
+
+* [feature] Added revocable MCP access for ChatGPT and Claude with OAuth PKCE, scoped tools and encrypted provider settings.
+
 * [feature] Added transactional connector snapshot imports with external ID verification, explicit pipeline and stage mapping, muted notifications and safe restart retries.
 
 * [enhancement] Applied BlackSync branding to sign-in, password recovery, workspace navigation, invitations, email layouts, page titles and favicons, with responsive authentication screens.

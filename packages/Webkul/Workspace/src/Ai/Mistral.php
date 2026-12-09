@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Ai;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Webkul\Workspace\Services\Connections;
 
 /**
  * A minimal client for Mistral's chat completions API.
@@ -15,7 +16,12 @@ class Mistral
      */
     public function configured(): bool
     {
-        return (bool) config('workspace.ai.key');
+        return (bool) $this->key();
+    }
+
+    protected function key(): ?string
+    {
+        return config('workspace.ai.key') ?: (app(Connections::class)->settings('ai')['api_key'] ?? null);
     }
 
     /**
@@ -29,7 +35,7 @@ class Mistral
 
         try {
             $response = Http::baseUrl(rtrim((string) config('workspace.ai.url'), '/').'/')
-                ->withToken((string) config('workspace.ai.key'))
+                ->withToken((string) $this->key())
                 ->acceptJson()
                 ->timeout((int) config('workspace.ai.timeout', 60))
                 ->retry(2, 1500, fn ($exception) => ! method_exists($exception, 'response') || ! $exception->response || $exception->response->status() === 429 || $exception->response->status() >= 500, throw: false)

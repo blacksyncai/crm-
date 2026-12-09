@@ -5,20 +5,36 @@
     "dev": "vite",
     "build": "vite build",
     "test:workspace-ui": "node tests/browser/workspace-usability.mjs",
-    "test:js": "node --experimental-strip-types --test tests/js/*.test.ts"
+    "test:js": "node --experimental-strip-types --test tests/js/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test:workspace-platform": "node tests/browser/workspace-platform.mjs"
   },
   "devDependencies": {
     "@fast-csv/format": "^5.0.7",
     "@playwright/test": "^1.64.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "axios": "^1.6.4",
     "dotenv": "^18.0.4",
     "fast-check": "^4.10.2",
     "fast-csv": "^5.0.7",
     "laravel-vite-plugin": "^1.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
     "vite": "^6.4.3"
   },
   "dependencies": {
+    "@radix-ui/react-slot": "^1.5.3",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "laravel-echo": "^2.6.1",
-    "pusher-js": "^8.6.0"
+    "lucide-react": "^1.89.0",
+    "motion": "^15.0.2",
+    "pusher-js": "^8.6.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3"
   }
 }

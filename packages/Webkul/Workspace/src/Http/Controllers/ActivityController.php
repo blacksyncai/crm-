@@ -5,9 +5,11 @@ namespace Webkul\Workspace\Http\Controllers;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\View\View;
 use Webkul\Activity\Repositories\ActivityRepository;
+use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\User\Repositories\UserRepository;
@@ -78,9 +80,15 @@ class ActivityController extends Controller
             'schedule_from' => 'nullable|date',
             'schedule_to' => 'nullable|date|after_or_equal:schedule_from',
             'is_done' => 'nullable|boolean',
+            'organization_id' => 'nullable|integer',
             'person_id' => 'nullable|integer',
             'lead_id' => 'nullable|integer',
         ]);
+
+        $organization = ! empty($data['organization_id']) ? app(OrganizationRepository::class)->findOrFail($data['organization_id']) : null;
+        if ($organization) {
+            $this->ensureOwnerVisible($organization->user_id);
+        }
 
         $person = ! empty($data['person_id']) ? $this->personRepository->findOrFail($data['person_id']) : null;
 
@@ -92,6 +100,10 @@ class ActivityController extends Controller
 
         if ($lead) {
             $this->ensureOwnerVisible($lead->user_id);
+        }
+
+        if ($organization && $person) {
+            abort_unless((int) $person->organization_id === (int) $organization->id, 422, 'Choose a contact from this company.');
         }
 
         $from = ! empty($data['schedule_from']) ? Carbon::parse($data['schedule_from']) : now();
@@ -118,6 +130,10 @@ class ActivityController extends Controller
 
         if ($lead) {
             $activity->leads()->attach($lead->id);
+        }
+
+        if ($organization) {
+            DB::table('workspace_organization_activities')->insertOrIgnore(['organization_id' => $organization->id, 'activity_id' => $activity->id]);
         }
 
         Event::dispatch('activity.create.after', $activity);

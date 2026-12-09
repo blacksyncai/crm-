@@ -8,10 +8,14 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Admin\Repositories\NotificationRepository;
+use Webkul\Email\Models\EmailProxy;
 use Webkul\Workspace\Ai\Assistant;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
+use Webkul\Workspace\Console\MailboxesCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\Http\Controllers\McpController;
+use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
@@ -44,11 +48,39 @@ class WorkspaceServiceProvider extends ServiceProvider
 
         $this->configureMail();
 
+        Route::get('/.well-known/oauth-protected-resource', [McpController::class, 'protectedResource']);
+        Route::get('/.well-known/oauth-protected-resource/mcp', [McpController::class, 'protectedResource']);
+        Route::get('/.well-known/oauth-authorization-server', [McpController::class, 'metadata']);
+        Route::post('/mcp', [McpController::class, 'handle'])->middleware('throttle:120,1');
+        Route::post('/workspace-mcp/oauth/register', [McpController::class, 'register'])->middleware('throttle:10,1');
+        Route::post('/workspace-mcp/oauth/token', [McpController::class, 'token'])->middleware('throttle:30,1');
+        Route::middleware(['web', 'user', 'admin_locale'])->group(function () {
+            Route::get('/workspace-mcp/oauth/authorize', [McpController::class, 'authorizeView'])->name('admin.workspace.mcp.authorize');
+            Route::post('/workspace-mcp/oauth/authorize', [McpController::class, 'authorizeAccept'])->name('admin.workspace.mcp.accept');
+        });
+        Route::match(['get', 'post'], '/workspace-telephony/calls/{id}/{event}', [TelephonyController::class, 'callbackEvent'])->whereNumber('id')->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.callback');
+        Route::match(['get', 'post'], '/workspace-telephony/inbound', [TelephonyController::class, 'incoming'])->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.inbound');
+
+        // Personal mailbox copies stay private even when opened through older mail routes.
+        $this->app->booted(function () {
+            EmailProxy::modelClass()::addGlobalScope('workspace_mailbox_owner', function ($query) {
+                $user = auth()->guard('user')->user() ?? auth()->user();
+                if (! $user) {
+                    return;
+                }
+                $query->whereNotExists(function ($links) use ($user) {
+                    $links->selectRaw('1')->from('workspace_mail_links')->join('workspace_connections', 'workspace_connections.id', '=', 'workspace_mail_links.connection_id')
+                        ->whereColumn('workspace_mail_links.email_id', 'emails.id')->where('workspace_connections.user_id', '!=', $user->id);
+                });
+            });
+        });
+
         // Model proxies resolve once every Concord module has booted.
         $this->app->booted(fn () => $this->app->make(EventSubscriber::class)->register());
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                MailboxesCommand::class,
                 SyncCommand::class,
                 ImportSnapshotCommand::class,
                 RemindCommand::class,
@@ -56,6 +88,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('workspace:mailboxes')->everyMinute()->withoutOverlapping();
+
             $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();

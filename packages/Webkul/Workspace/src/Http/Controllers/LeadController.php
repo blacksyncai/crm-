@@ -17,7 +17,10 @@ use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\Lead\Repositories\SourceRepository;
 use Webkul\Lead\Repositories\TypeRepository;
 use Webkul\Workspace\Models\AiBriefProxy;
+use Webkul\Workspace\Repositories\CommunicationRepository;
+use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
+use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
 
 /**
@@ -70,7 +73,9 @@ class LeadController extends Controller
             'statusMap' => $this->leadStatusRepository->statusMap($ids),
             'pipelineStats' => $this->pipelineStats($ids),
             'lastActivity' => $this->lastActivity($ids),
-            'filters' => request()->only(['q', 'status', 'owner']),
+            'filters' => request()->only(['q', 'status', 'owner', 'tag']),
+            'labelOptions' => DB::table('workspace_lead_labels')->whereIn('organization_id', $this->scopeOwned($this->organizationRepository->getModel()->newQuery())->select('id'))->distinct()->orderBy('label')->pluck('label'),
+            'tagsByOrganization' => DB::table('workspace_lead_labels')->whereIn('organization_id', $ids)->get()->groupBy('organization_id'),
             'sort' => $sort,
             'direction' => $direction,
             'smartView' => $this->smartViewRepository->findForUser((int) request('view'), $this->currentUser()->id),
@@ -97,9 +102,10 @@ class LeadController extends Controller
         $opportunityIds = $opportunities->pluck('id')->all();
 
         $activities = app(ActivityRepository::class)->getModel()->newQuery()
-            ->where(function ($query) use ($personIds, $opportunityIds) {
+            ->where(function ($query) use ($personIds, $opportunityIds, $id) {
                 $query->whereHas('persons', fn ($query) => $query->whereIn('persons.id', $personIds ?: [0]))
-                    ->orWhereHas('leads', fn ($query) => $query->whereIn('leads.id', $opportunityIds ?: [0]));
+                    ->orWhereHas('leads', fn ($query) => $query->whereIn('leads.id', $opportunityIds ?: [0]))
+                    ->orWhereIn('activities.id', DB::table('workspace_organization_activities')->where('organization_id', $id)->select('activity_id'));
             })
             ->with(['user'])
             ->latest()
@@ -121,17 +127,27 @@ class LeadController extends Controller
 
         $systemCount = $activities->where('type', 'system')->count();
 
+        $communications = app(CommunicationRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->limit(100)->get();
+
         $timeline = $activities
             ->filter(fn ($activity) => $activity->is_done || $activity->type === 'note')
             ->filter(fn ($activity) => $showUpdates || $activity->type !== 'system')
             ->map(fn ($activity) => ['kind' => 'activity', 'at' => $activity->created_at, 'record' => $activity])
             ->concat($emails->map(fn ($email) => ['kind' => 'email', 'at' => $email->created_at, 'record' => $email]))
+            ->concat($communications->map(fn ($message) => ['kind' => 'communication', 'at' => $message->created_at, 'record' => $message]))
             ->sortByDesc('at')
             ->values();
 
         $statusId = $this->leadStatusRepository->statusMap([$organization->id])[$organization->id] ?? null;
 
         return view('workspace::leads.view', [
+            'labels' => DB::table('workspace_lead_labels')->where('organization_id', $id)->pluck('label')->all(),
+            'relatedRecords' => app(RecordRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->get(),
+            'workflows' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'workflow')->where('status', 'active')->get(),
+            'schemas' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'object_schema')->get(),
+            'voiceAgents' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'voice_agent')->where('status', 'active')->get(),
+            'communications' => $communications,
+            'mailboxes' => app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'mailbox')->where('user_id', $this->currentUser()->id)->get(),
             'organization' => $organization,
             'opportunities' => $opportunities,
             'tasks' => $activities->where('is_done', 0)->where('type', '!=', 'note')->sortBy('schedule_from')->values(),
@@ -330,6 +346,10 @@ class LeadController extends Controller
                     ->whereColumn('workspace_organization_statuses.organization_id', 'organizations.id')
                     ->whereIn('workspace_organization_statuses.lead_status_id', $statusIds);
             });
+        }
+
+        if ($label = trim((string) request('tag'))) {
+            $query->whereIn('organizations.id', DB::table('workspace_lead_labels')->where('label', $label)->select('organization_id'));
         }
 
         return $query;

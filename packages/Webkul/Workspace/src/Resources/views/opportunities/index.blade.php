@@ -65,6 +65,7 @@
                                 @elseif ($lead->person)
                                     <div class="ws-card-sub">{{ $lead->person->name }}</div>
                                 @endif
+                                @if($organization)<div class="ws-labels">@foreach($tagsByOrganization->get($organization->id, collect()) as $tag)<span class="ws-label">{{ $tag->label }}</span>@endforeach</div>@endif
                                 <div class="ws-card-meta">
                                     <span class="ws-avatar is-sm is-outline" title="{{ $lead->user?->name }}">{{ $presenter::initials($lead->user?->name) }}</span>
                                     <div>

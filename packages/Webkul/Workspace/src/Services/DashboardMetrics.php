@@ -1,0 +1,42 @@
+<?php
+
+namespace Webkul\Workspace\Services;
+
+use Illuminate\Support\Facades\DB;
+use Webkul\Contact\Repositories\OrganizationRepository;
+use Webkul\Contact\Repositories\PersonRepository;
+use Webkul\Lead\Repositories\LeadRepository;
+
+class DashboardMetrics
+{
+    public function data(): array
+    {
+        $user = auth()->guard('user')->user();
+        $ids = bouncer()->getAuthorizedUserIds();
+        $leads = fn () => app(LeadRepository::class)->getModel()->newQuery()->when($ids !== null, fn ($query) => $query->whereIn('leads.user_id', $ids));
+        $open = $leads()->whereHas('stage', fn ($query) => $query->whereNotIn('code', ['won', 'lost']));
+        $won = $leads()->whereHas('stage', fn ($query) => $query->where('code', 'won'));
+        $lost = $leads()->whereHas('stage', fn ($query) => $query->where('code', 'lost'))->count();
+        $wonCount = (clone $won)->count();
+        $organizations = app(OrganizationRepository::class)->getModel()->newQuery()->when($ids !== null, fn ($query) => $query->whereIn('user_id', $ids));
+        $pipelines = $leads()->join('lead_pipelines', 'lead_pipelines.id', '=', 'leads.lead_pipeline_id')->groupBy('lead_pipelines.id', 'lead_pipelines.name')->selectRaw('lead_pipelines.id, lead_pipelines.name, count(*) as count, sum(leads.lead_value) as value')->get()->map(fn ($row) => ['id' => (int) $row->id, 'name' => $row->name, 'count' => (int) $row->count, 'value' => (float) $row->value])->values();
+        $months = [];
+        for ($i = 11; $i >= 0; $i--) {
+            $start = now()->startOfMonth()->subMonths($i);
+            $months[] = ['label' => $start->format('M'), 'value' => (float) $leads()->whereBetween('leads.created_at', [$start, $start->copy()->endOfMonth()])->sum('lead_value')];
+        }
+
+        return [
+            'owner' => $user->name, 'currency' => config('app.currency', 'USD'),
+            'leads' => (clone $organizations)->count(),
+            'contacts' => app(PersonRepository::class)->getModel()->newQuery()->when($ids !== null, fn ($query) => $query->whereIn('user_id', $ids))->count(),
+            'openCount' => (clone $open)->count(), 'openValue' => (float) (clone $open)->sum('lead_value'),
+            'wonCount' => $wonCount, 'wonValue' => (float) (clone $won)->sum('lead_value'), 'winRate' => $wonCount + $lost ? round($wonCount * 100 / ($wonCount + $lost), 1) : null,
+            'dueTasks' => DB::table('activities')->where('user_id', $user->id)->where('is_done', 0)->whereIn('type', ['call', 'meeting', 'lunch'])->where(fn ($query) => $query->whereNull('schedule_from')->orWhere('schedule_from', '<=', now()->endOfDay()))->count(),
+            'pipelines' => $pipelines, 'months' => $months,
+            'recent' => (clone $organizations)->with('user')->latest('updated_at')->limit(6)->get()->map(fn ($organization) => ['id' => $organization->id, 'name' => $organization->name, 'owner' => $organization->user?->name ?? '', 'url' => route('admin.workspace.leads.view', $organization->id)])->values(),
+            'links' => ['leads' => route('admin.workspace.leads.index'), 'opportunities' => route('admin.workspace.opportunities.index'), 'inbox' => route('admin.workspace.inbox.index'), 'workflows' => route('admin.workspace.platform.index', 'workflow'), 'reports' => route('admin.workspace.reports.index')],
+            'updated' => now()->toIso8601String(),
+        ];
+    }
+}

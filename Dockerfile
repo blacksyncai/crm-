@@ -1,4 +1,14 @@
 # Production image for Railway (or any container host).
+FROM node:22-alpine AS workspace-assets
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY components ./components
+COPY lib ./lib
+COPY resources ./resources
+COPY vite.config.js tsconfig.json ./
+RUN npm run build
+
 FROM php:8.3-apache
 
 RUN apt-get update \
@@ -25,6 +35,7 @@ COPY packages ./packages
 RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist
 
 COPY . .
+COPY --from=workspace-assets /build/public/build ./public/build
 RUN composer dump-autoload --optimize --no-dev \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache \

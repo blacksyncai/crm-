@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\View\View;
 use Webkul\Lead\Repositories\LeadRepository;
@@ -55,6 +56,7 @@ class OpportunityController extends Controller
 
         return view('workspace::opportunities.index', array_merge($this->sharedViewData($pipeline), [
             'columns' => $columns,
+            'tagsByOrganization' => DB::table('workspace_lead_labels')->whereIn('organization_id', $columns->flatMap(fn ($column) => $column['leads']->map(fn ($lead) => $lead->person?->organization_id))->filter()->unique()->values()->all())->get()->groupBy('organization_id'),
             'totals' => $this->totals($columns),
         ]));
     }

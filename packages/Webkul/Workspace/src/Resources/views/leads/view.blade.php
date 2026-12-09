@@ -113,10 +113,56 @@
                     @endforelse
                 </div>
             </section>
+            @include('workspace::leads._platform-side')
+            @if ($wsAi)
+                <section class="ws-ai-card" style="margin-top: 0; margin-bottom: 16px;" data-ws-brief>
+                    <header class="ws-card-box-head">
+                        <span>@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 14]) @lang('workspace::app.ai.brief.title')</span>
+                        <button type="button" class="ws-btn is-ai is-sm" data-ws-ai-brief="{{ route('admin.workspace.ai.brief', $organization->id) }}">
+                            @include('workspace::partials.icon', ['name' => 'refresh', 'size' => 12]) {{ $brief ? trans('workspace::app.ai.brief.refresh') : trans('workspace::app.ai.brief.generate') }}
+                        </button>
+                    </header>
+                    <div class="ws-card-box-body" data-ws-brief-body>
+                        @include('workspace::leads._brief', [
+                            'brief' => $brief?->content,
+                            'generatedAt' => $brief?->updated_at,
+                            'generatedBy' => $brief?->generator?->name,
+                        ])
+                    </div>
+                </section>
+            @endif
+
+            <section class="ws-card-box" style="margin-top: 0;">
+                <header class="ws-card-box-head">
+                    <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>
+                </header>
+                <div class="ws-card-box-body">
+                    @forelse ($tasks as $task)
+                        @php $overdue = $task->schedule_from && $task->schedule_from->isPast() && ! $task->schedule_from->isToday(); @endphp
+                        <div class="ws-task" data-ws-item>
+                            @if ($canEdit)
+                                <button type="button" class="ws-task-check" data-ws-done="{{ route('admin.workspace.activities.complete', $task->id) }}" title="@lang('workspace::app.inbox.mark-done')">@include('workspace::partials.icon', ['name' => 'check', 'size' => 11, 'stroke' => 3])</button>
+                            @endif
+                            <div style="min-width: 0;">
+                                <div class="ws-task-title">{{ $task->title }}</div>
+                                <div class="ws-task-meta">
+                                    @include('workspace::partials.icon', ['name' => $typeIcons[$task->type] ?? 'task', 'size' => 11])
+                                    @lang('workspace::app.types.'.$task->type) ·
+                                    <span class="ws-due {{ $overdue ? 'is-overdue' : ($task->schedule_from?->isToday() ? 'is-today' : '') }}">{{ $presenter::due($task->schedule_from) }}</span>
+                                    · {{ $task->user?->name }}
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-tasks')</div>
+                    @endforelse
+                </div>
+            </section>
         </aside>
 
         {{-- Center: composer and timeline --}}
         <div class="ws-record-main">
+            @include('workspace::leads._platform-actions')
             @if ($canEdit)
                 @php
                     $emailOptions = $organization->persons->flatMap(fn ($person) => collect($person->emails)->pluck('value')->filter()->map(fn ($email) => ['email' => $email, 'person' => $person]))->values();
@@ -132,6 +178,7 @@
 
                 <form method="POST" action="{{ route('admin.workspace.activities.store') }}" data-ws-ajax data-ws-activity-form>
                     @csrf
+                    <input type="hidden" name="organization_id" value="{{ $organization->id }}">
                     <input type="hidden" name="type" value="note">
                     <input type="hidden" name="is_done" value="1">
 
@@ -196,6 +243,7 @@
                         </div>
                         <div class="ws-email-field">
                             <label for="ws-email-subject">@lang('workspace::app.leads.view.composer.subject')</label>
+                            <select class="ws-select" name="mailbox_id" aria-label="Send from"><option value="">Workspace sender</option>@foreach($mailboxes as $mailbox)<option value="{{ $mailbox->id }}">{{ $mailbox->address }}</option>@endforeach</select>
                             <input id="ws-email-subject" name="subject" required maxlength="255">
                         </div>
                     </div>
@@ -231,6 +279,7 @@
             @endif
 
             <div class="ws-timeline">
+                <div class="ws-lead-actionbar"><select class="ws-select" data-ws-timeline-filter aria-label="Activity filter"><option value="all">All activity</option><option value="important">Important</option><option value="conversations">Conversations</option><option value="notes">Notes & summaries</option></select><input class="ws-input" type="search" data-ws-timeline-search placeholder="Search activity"></div>
                 <div style="display: flex; align-items: center; justify-content: space-between;">
                     <h2 class="ws-timeline-head">@lang('workspace::app.leads.view.activity')</h2>
                     @if ($systemCount)
@@ -242,7 +291,9 @@
                 </div>
 
                 @forelse ($timeline as $entry)
-                    @if ($entry['kind'] === 'email')
+                    @if ($entry['kind'] === 'communication')
+                        @include('workspace::leads._communication')
+                    @elseif ($entry['kind'] === 'email')
                         @php $email = $entry['record']; @endphp
                         <div class="ws-event">
                             <span class="ws-type-icon is-email">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14])</span>
@@ -256,8 +307,8 @@
                             </div>
                         </div>
                     @else
-                        @php $activity = $entry['record']; @endphp
-                        <div class="ws-event {{ $activity->type === 'system' ? 'is-system' : '' }}">
+                        @php $activity = $entry['record']; $isImportant = $relatedRecords->where('kind','important')->contains(fn($record)=>($record->data['activity_id']??null)==$activity->id); @endphp
+                        <div data-ws-timeline-kind="{{ $activity->type }}" data-important="{{ $isImportant ? '1':'0' }}" class="ws-event {{ $activity->type === 'system' ? 'is-system' : '' }}">
                             <span class="ws-type-icon is-{{ $activity->type }}">@include('workspace::partials.icon', ['name' => $typeIcons[$activity->type] ?? 'note', 'size' => 14])</span>
                             <div>
                                 <div class="ws-event-head">
@@ -268,8 +319,9 @@
                                     @if ($activity->persons->isNotEmpty())<span class="ws-tag">{{ $activity->persons->pluck('name')->implode(', ') }}</span>@endif
                                     <span class="ws-event-time">{{ ($activity->schedule_from ?? $activity->created_at)?->format('M j, Y g:ia') }}</span>
                                 </div>
+                                @if($canEdit)<form method="POST" action="{{ route('admin.workspace.leads.important',$organization->id) }}" data-ws-ajax>@csrf<input type="hidden" name="activity_id" value="{{ $activity->id }}"><button class="ws-btn is-ghost is-sm" type="submit">{{ $isImportant ? '★ Important' : '☆ Mark important' }}</button></form>@endif
                                 @if ($activity->comment)
-                                    <div class="ws-event-body">{{ $presenter::excerpt($activity->comment, 2000) }}</div>
+                                    <div class="ws-event-body">{{ strip_tags($activity->comment) }}</div>
                                 @endif
                             </div>
                         </div>
@@ -283,52 +335,7 @@
             </div>
         </div>
 
-        {{-- Right: AI brief and open tasks --}}
-        <aside class="ws-record-side is-right">
-            @if ($wsAi)
-                <section class="ws-ai-card" style="margin-top: 0; margin-bottom: 16px;" data-ws-brief>
-                    <header class="ws-card-box-head">
-                        <span>@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 14]) @lang('workspace::app.ai.brief.title')</span>
-                        <button type="button" class="ws-btn is-ai is-sm" data-ws-ai-brief="{{ route('admin.workspace.ai.brief', $organization->id) }}">
-                            @include('workspace::partials.icon', ['name' => 'refresh', 'size' => 12]) {{ $brief ? trans('workspace::app.ai.brief.refresh') : trans('workspace::app.ai.brief.generate') }}
-                        </button>
-                    </header>
-                    <div class="ws-card-box-body" data-ws-brief-body>
-                        @include('workspace::leads._brief', [
-                            'brief' => $brief?->content,
-                            'generatedAt' => $brief?->updated_at,
-                            'generatedBy' => $brief?->generator?->name,
-                        ])
-                    </div>
-                </section>
-            @endif
 
-            <section class="ws-card-box" style="margin-top: 0;">
-                <header class="ws-card-box-head">
-                    <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>
-                </header>
-                <div class="ws-card-box-body">
-                    @forelse ($tasks as $task)
-                        @php $overdue = $task->schedule_from && $task->schedule_from->isPast() && ! $task->schedule_from->isToday(); @endphp
-                        <div class="ws-task" data-ws-item>
-                            @if ($canEdit)
-                                <button type="button" class="ws-task-check" data-ws-done="{{ route('admin.workspace.activities.complete', $task->id) }}" title="@lang('workspace::app.inbox.mark-done')">@include('workspace::partials.icon', ['name' => 'check', 'size' => 11, 'stroke' => 3])</button>
-                            @endif
-                            <div style="min-width: 0;">
-                                <div class="ws-task-title">{{ $task->title }}</div>
-                                <div class="ws-task-meta">
-                                    @include('workspace::partials.icon', ['name' => $typeIcons[$task->type] ?? 'task', 'size' => 11])
-                                    @lang('workspace::app.types.'.$task->type) ·
-                                    <span class="ws-due {{ $overdue ? 'is-overdue' : ($task->schedule_from?->isToday() ? 'is-today' : '') }}">{{ $presenter::due($task->schedule_from) }}</span>
-                                    · {{ $task->user?->name }}
-                                </div>
-                            </div>
-                        </div>
-                    @empty
-                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-tasks')</div>
-                    @endforelse
-                </div>
-            </section>
-        </aside>
     </div>
+    @include('workspace::leads._platform-modals')
 @endsection

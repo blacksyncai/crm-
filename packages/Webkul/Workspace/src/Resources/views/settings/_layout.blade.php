@@ -3,6 +3,8 @@
 @section('content')
     <div class="ws-settings">
         <nav class="ws-settings-nav">
+            <a href="{{ route('admin.workspace.mailboxes.index') }}">Email & calling</a>
+            <a href="{{ route('admin.workspace.mcp.index') }}">ChatGPT & Claude</a>
             <h2>@lang('workspace::app.settings.title')</h2>
             @if (bouncer()->hasPermission('workspace.settings'))
                 <a href="{{ route('admin.workspace.settings.integrations.index') }}" class="{{ request()->routeIs('admin.workspace.settings.integrations.*') ? 'is-active' : '' }}">

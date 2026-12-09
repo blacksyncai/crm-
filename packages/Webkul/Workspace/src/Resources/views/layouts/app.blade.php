@@ -19,7 +19,7 @@
     @stack('styles')
     <script>if (localStorage.getItem('ws-collapsed') === '1') document.documentElement.classList.add('ws-pre-collapsed');</script>
 </head>
-<body class="ws">
+<body class="ws {{ request()->boolean('panel') ? 'ws-embedded' : '' }}">
 <script>if (document.documentElement.classList.contains('ws-pre-collapsed')) document.body.classList.add('ws-collapsed');</script>
 
 <div class="ws-shell">
@@ -36,6 +36,9 @@
         </div>
 
         <nav class="ws-nav">
+            @if (bouncer()->hasPermission('dashboard'))
+            <a href="{{ route('admin.dashboard.index') }}" class="ws-nav-item {{ $is('admin.dashboard.*') ? 'is-active' : '' }}">@include('workspace::partials.icon', ['name' => 'chart'])<span class="ws-hide-collapsed">Dashboard</span></a>
+            @endif
             <a href="{{ route('admin.workspace.inbox.index') }}" class="ws-nav-item {{ $is('admin.workspace.inbox.*') && ! in_array(request('bucket'), ['done', 'future']) ? 'is-active' : '' }}">
                 @include('workspace::partials.icon', ['name' => 'inbox'])
                 <span class="ws-hide-collapsed">@lang('workspace::app.nav.inbox')</span>
@@ -90,16 +93,20 @@
         </nav>
 
         <nav class="ws-nav">
+            @foreach (['ticket' => ['Client tickets', 'inbox'], 'workflow' => ['Workflows', 'layers'], 'voice_agent' => ['Voice agents', 'phone'], 'object' => ['Custom objects', 'building']] as $kind => $item)
+                <a class="ws-nav-item {{ request()->route('kind') === $kind ? 'is-active' : '' }}" href="{{ route('admin.workspace.platform.index', $kind) }}">@include('workspace::partials.icon', ['name' => $item[1]])<span class="ws-hide-collapsed">{{ $item[0] }}</span></a>
+            @endforeach
+            @if (bouncer()->hasPermission('quotes'))
+                <a class="ws-nav-item {{ $is('admin.quotes.*') ? 'is-active' : '' }}" href="{{ route('admin.quotes.index') }}">@include('workspace::partials.icon', ['name' => 'file'])<span class="ws-hide-collapsed">Quotes</span></a>
+            @endif
+            @if (bouncer()->hasPermission('products'))
+                <a class="ws-nav-item {{ $is('admin.products.*') ? 'is-active' : '' }}" href="{{ route('admin.products.index') }}">@include('workspace::partials.icon', ['name' => 'layers'])<span class="ws-hide-collapsed">Resources</span></a>
+            @endif
             <a href="{{ route('admin.workspace.reports.index') }}" class="ws-nav-item {{ $is('admin.workspace.reports.*') ? 'is-active' : '' }}">
                 @include('workspace::partials.icon', ['name' => 'chart'])
                 <span class="ws-hide-collapsed">@lang('workspace::app.nav.reports')</span>
             </a>
-            @if (bouncer()->hasPermission('dashboard'))
-                <a href="{{ route('admin.dashboard.index') }}" class="ws-nav-item">
-                    @include('workspace::partials.icon', ['name' => 'layers'])
-                    <span class="ws-hide-collapsed">@lang('workspace::app.brand.advanced')</span>
-                </a>
-            @endif
+
         </nav>
 
         <nav class="ws-nav ws-hide-collapsed">
@@ -204,6 +211,14 @@
             @yield('content')
         </main>
     </div>
+</div>
+
+<div class="ws-lead-overlay" id="ws-lead-overlay" hidden>
+    <div class="ws-lead-shade" data-ws-panel-close></div>
+    <aside class="ws-lead-panel" role="dialog" aria-modal="true" aria-label="Lead details">
+        <header><strong>Lead workspace</strong><a class="ws-btn is-sm" data-ws-panel-full href="#">Open full page</a><button type="button" class="ws-btn is-icon" data-ws-panel-close aria-label="Close lead details">×</button></header>
+        <iframe title="Lead details" id="ws-lead-frame"></iframe>
+    </aside>
 </div>
 
 {{-- Search palette --}}

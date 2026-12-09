@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -11,6 +12,9 @@ use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Workspace\Mail\OutboundEmail;
+use Webkul\Workspace\Repositories\ConnectionRepository;
+use Webkul\Workspace\Repositories\MailLinkRepository;
+use Webkul\Workspace\Services\Mailboxes;
 
 class EmailController extends Controller
 {
@@ -30,6 +34,7 @@ class EmailController extends Controller
         $this->ensureOwnerVisible($organization->user_id);
 
         $data = $this->validate(request(), [
+            'mailbox_id' => 'nullable|integer',
             'to' => 'required|email|max:255',
             'cc' => 'nullable|string|max:1000',
             'subject' => 'required|string|max:255',
@@ -57,24 +62,40 @@ class EmailController extends Controller
 
         $messageId = Str::uuid()->toString().'@'.(parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'crm.local');
 
+        $account = ! empty($data['mailbox_id'])
+            ? app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'mailbox')->where('user_id', $user->id)->findOrFail($data['mailbox_id'])
+            : null;
+
         Event::dispatch('email.create.before');
 
-        $email = $this->emailRepository->create([
-            'subject' => $data['subject'],
-            'reply' => nl2br(e($data['body'])),
-            'reply_to' => [$data['to']],
-            'cc' => $cc,
-            'name' => $user->name,
-            'unique_id' => $messageId,
-            'message_id' => $messageId,
-            'reference_ids' => [$messageId],
-            'person_id' => $person?->id,
-            'lead_id' => $leadId,
-            'is_read' => 1,
-        ]);
+        [$email, $link] = DB::transaction(function () use ($data, $cc, $user, $messageId, $person, $leadId, $account) {
+            $email = $this->emailRepository->create([
+                'subject' => $data['subject'],
+                'reply' => nl2br(e($data['body'])),
+                'reply_to' => [$data['to']],
+                'cc' => $cc,
+                'name' => $user->name,
+                'unique_id' => $messageId,
+                'message_id' => $messageId,
+                'reference_ids' => [$messageId],
+                'person_id' => $person?->id,
+                'lead_id' => $leadId,
+                'is_read' => 1,
+            ]);
+
+            $link = $account ? app(MailLinkRepository::class)->create(['connection_id' => $account->id, 'email_id' => $email->id, 'remote_id' => 'draft:'.$messageId]) : null;
+
+            return [$email, $link];
+        });
 
         try {
-            Mail::send(new OutboundEmail($email, $user->name, $user->email));
+            if ($account) {
+                $remote = app(Mailboxes::class)->send($account, $data['to'], $cc, $data['subject'], $data['body']);
+                $link->update(['remote_id' => $remote]);
+                $email->update(['from' => [$account->address], 'sender' => [$account->address]]);
+            } else {
+                Mail::send(new OutboundEmail($email, $user->name, $user->email));
+            }
 
             $email = $this->emailRepository->update(['folders' => ['sent']], $email->id);
         } catch (Throwable $exception) {
@@ -83,7 +104,7 @@ class EmailController extends Controller
             $this->emailRepository->update(['folders' => ['draft']], $email->id);
 
             return response()->json([
-                'message' => trans('workspace::app.leads.view.composer.email-failed', ['error' => mb_substr($exception->getMessage(), 0, 200)]),
+                'message' => trans('workspace::app.leads.view.composer.email-failed', ['error' => 'The provider could not confirm delivery. Check your account connection before retrying.']),
             ], 422);
         }
 
