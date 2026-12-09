@@ -10,12 +10,14 @@ use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Admin\Repositories\NotificationRepository;
 use Webkul\Email\Models\EmailProxy;
 use Webkul\Workspace\Ai\Assistant;
+use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
+use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
@@ -52,12 +54,16 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::get('/.well-known/oauth-protected-resource/mcp', [McpController::class, 'protectedResource']);
         Route::get('/.well-known/oauth-authorization-server', [McpController::class, 'metadata']);
         Route::post('/mcp', [McpController::class, 'handle'])->middleware('throttle:120,1');
+        Route::match(['get', 'delete'], '/mcp', [McpController::class, 'stream']);
         Route::post('/workspace-mcp/oauth/register', [McpController::class, 'register'])->middleware('throttle:10,1');
         Route::post('/workspace-mcp/oauth/token', [McpController::class, 'token'])->middleware('throttle:30,1');
-        Route::middleware(['web', 'user', 'admin_locale'])->group(function () {
-            Route::get('/workspace-mcp/oauth/authorize', [McpController::class, 'authorizeView'])->name('admin.workspace.mcp.authorize');
-            Route::post('/workspace-mcp/oauth/authorize', [McpController::class, 'authorizeAccept'])->name('admin.workspace.mcp.accept');
+        // The approval page asks guests to sign in, then ResumeMcpApproval brings them back.
+        Route::middleware(['web', 'admin_locale'])->prefix(config('app.admin_path').'/workspace/mcp')->group(function () {
+            Route::get('authorize', [McpController::class, 'authorizeView'])->name('admin.workspace.mcp.authorize');
+            Route::post('authorize', [McpController::class, 'authorizeAccept'])->middleware('user')->name('admin.workspace.mcp.accept');
         });
+        $this->app['router']->pushMiddlewareToGroup('web', ResumeMcpApproval::class);
+        Route::get('/workspace-mcp/oauth/authorize', fn () => redirect()->to(route('admin.workspace.mcp.authorize').'?'.request()->getQueryString()))->middleware('web');
         Route::match(['get', 'post'], '/workspace-telephony/calls/{id}/{event}', [TelephonyController::class, 'callbackEvent'])->whereNumber('id')->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.callback');
         Route::match(['get', 'post'], '/workspace-telephony/inbound', [TelephonyController::class, 'incoming'])->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.inbound');
 
@@ -84,6 +90,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 SyncCommand::class,
                 ImportSnapshotCommand::class,
                 RemindCommand::class,
+                BlacksyncScanCommand::class,
             ]);
         }
 
@@ -93,6 +100,8 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
+
+            $schedule->command('workspace:blacksync-scan')->hourly()->withoutOverlapping();
         });
 
         View::composer(['workspace::layouts.app', 'workspace::leads.view'], function ($view) {

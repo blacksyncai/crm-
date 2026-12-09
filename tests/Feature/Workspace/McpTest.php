@@ -1,0 +1,221 @@
+<?php
+
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Webkul\Activity\Models\Activity;
+use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
+use Webkul\Lead\Models\Lead;
+use Webkul\User\Models\Role;
+use Webkul\User\Models\User;
+use Webkul\Workspace\Models\BlacksyncFit;
+
+uses(DatabaseTransactions::class);
+
+function mcpUser(string $scope = 'global', bool $admin = true): User
+{
+    $role = Role::create(['name' => 'mcp-'.uniqid(), 'description' => 'test', 'permission_type' => $admin ? 'all' : 'custom', 'permissions' => $admin ? null : ['workspace', 'workspace.edit']]);
+
+    return User::create(['name' => 'MCP User '.uniqid(), 'email' => uniqid('mcp-').'@example.test', 'password' => Hash::make('a-strong-password'), 'status' => 1, 'view_permission' => $scope, 'role_id' => $role->id]);
+}
+
+function mcpKey(User $user, bool $write = true): string
+{
+    test()->actingAs($user, 'user')
+        ->postJson(route('admin.workspace.mcp.create'), ['name' => 'Test client', 'write' => $write ? 1 : 0])
+        ->assertOk();
+
+    $key = session('mcp_new_key');
+
+    auth()->guard('user')->logout();
+
+    return $key;
+}
+
+function mcp(string $key, string $method, array $params = [])
+{
+    return test()->withHeader('Authorization', 'Bearer '.$key)
+        ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params]);
+}
+
+function mcpTool(string $key, string $name, array $arguments = []): array
+{
+    $result = mcp($key, 'tools/call', ['name' => $name, 'arguments' => $arguments])->assertOk()->json('result');
+
+    return ['error' => $result['isError'] ?? false, 'data' => json_decode($result['content'][0]['text'], true) ?? $result['content'][0]['text'], 'structured' => $result['structuredContent'] ?? null];
+}
+
+function mcpCompany(User $owner): array
+{
+    $pipeline = securityTestPipeline();
+
+    $organization = Organization::create(['name' => 'Zephyr Roofing '.uniqid(), 'user_id' => $owner->id]);
+
+    $person = Person::create(['name' => 'Quinn Zephyr', 'emails' => [['value' => uniqid('quinn-').'@example.test', 'label' => 'work']], 'organization_id' => $organization->id, 'user_id' => $owner->id]);
+
+    $lead = Lead::create([
+        'title' => 'Zephyr roof deal '.uniqid(),
+        'lead_value' => 4200,
+        'user_id' => $owner->id,
+        'person_id' => $person->id,
+        'lead_pipeline_id' => $pipeline->id,
+        'lead_pipeline_stage_id' => $pipeline->stages()->whereNotIn('code', ['won', 'lost'])->value('id'),
+        'lead_source_id' => DB::table('lead_sources')->value('id'),
+        'lead_type_id' => DB::table('lead_types')->value('id'),
+    ]);
+
+    return [$organization, $person, $lead];
+}
+
+it('advertises itself to ChatGPT and Claude', function () {
+    $key = mcpKey(mcpUser());
+
+    mcp($key, 'initialize', ['protocolVersion' => '2025-06-18'])
+        ->assertOk()
+        ->assertJsonPath('result.protocolVersion', '2025-06-18')
+        ->assertJsonPath('result.serverInfo.name', 'BlackSync CRM');
+
+    $tools = collect(mcp($key, 'tools/list')->json('result.tools'))->keyBy('name');
+
+    expect($tools->keys())->toContain('search', 'fetch', 'blacksync_opportunities', 'list_my_tasks', 'create_lead', 'log_call', 'move_opportunity')
+        ->and($tools['search']['annotations']['readOnlyHint'])->toBeTrue()
+        ->and($tools['create_lead']['annotations']['readOnlyHint'])->toBeFalse();
+
+    test()->get('/mcp')->assertStatus(405);
+
+    test()->flushHeaders()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+        ->assertUnauthorized()
+        ->assertHeader('WWW-Authenticate');
+
+    test()->getJson('/.well-known/oauth-authorization-server')
+        ->assertOk()
+        ->assertJsonPath('authorization_endpoint', route('admin.workspace.mcp.authorize'));
+});
+
+it('searches and fetches records', function () {
+    $user = mcpUser();
+    [$organization, $person, $lead] = mcpCompany($user);
+    $key = mcpKey($user);
+
+    $results = collect(mcpTool($key, 'search', ['query' => 'Zephyr'])['structured']['results'])->pluck('id');
+
+    expect($results)->toContain('company:'.$organization->id, 'contact:'.$person->id, 'deal:'.$lead->id);
+
+    $company = mcpTool($key, 'fetch', ['id' => 'company:'.$organization->id])['data'];
+
+    expect($company['title'])->toBe($organization->name)
+        ->and($company['text'])->toContain($lead->title)
+        ->and($company['url'])->toBe(route('admin.workspace.leads.view', $organization->id));
+
+    expect(mcpTool($key, 'fetch', ['id' => 'deal:'.$lead->id])['data']['text'])->toContain('4200');
+
+    expect(mcpTool($key, 'fetch', ['id' => 'nonsense'])['error'])->toBeTrue();
+});
+
+it('creates leads, logs calls and tasks, and moves deals with write access', function () {
+    $user = mcpUser();
+    [$organization, , $lead] = mcpCompany($user);
+    $key = mcpKey($user);
+
+    $created = mcpTool($key, 'create_lead', ['company' => 'Brand New Co '.uniqid(), 'contact_name' => 'Sam New', 'email' => 'sam@brandnew.io', 'website' => 'brandnew.io']);
+
+    expect($created['error'])->toBeFalse()
+        ->and(Organization::find($created['data']['lead_id'])->persons()->value('name'))->toBe('Sam New')
+        ->and(BlacksyncFit::find($created['data']['lead_id'])->website)->toBe('brandnew.io');
+
+    expect(mcpTool($key, 'create_lead', ['company' => $organization->name])['error'])->toBeTrue();
+
+    $call = mcpTool($key, 'log_call', ['lead_id' => $organization->id, 'summary' => 'Talked pricing, wants a demo']);
+
+    expect(Activity::find($call['data']['activity_id']))->type->toBe('call')->is_done->toBe(1);
+
+    $task = mcpTool($key, 'create_task', ['lead_id' => $organization->id, 'title' => 'Send demo link', 'due_at' => now()->addDay()->toIso8601String()]);
+
+    expect(collect(mcpTool($key, 'list_my_tasks')['data'])->pluck('id'))->toContain($task['data']['activity_id']);
+
+    expect(mcpTool($key, 'move_opportunity', ['opportunity_id' => $lead->id, 'stage' => 'won'])['data']['stage'])->not->toBeEmpty()
+        ->and($lead->fresh()->stage->code)->toBe('won');
+
+    expect(mcpTool($key, 'move_opportunity', ['opportunity_id' => $lead->id, 'stage' => 'no-such-stage'])['error'])->toBeTrue();
+});
+
+it('lists BlackSync opportunities and re-runs the agent', function () {
+    config(['workspace.ai.key' => null, 'workspace.blacksync.scan_websites' => false]);
+    Http::fake();
+
+    $user = mcpUser();
+    [$organization] = mcpCompany($user);
+    $key = mcpKey($user);
+
+    $analysis = mcpTool($key, 'analyze_blacksync_fit', ['lead_id' => $organization->id]);
+
+    expect($analysis['error'])->toBeFalse()
+        ->and($analysis['data']['score'])->toBeInt();
+
+    $list = mcpTool($key, 'blacksync_opportunities', ['limit' => 50])['data'];
+
+    expect(collect($list['companies'])->pluck('lead_id'))->toContain($organization->id)
+        ->and($list['about_blacksync'])->toContain('AI phone agents');
+
+    expect(mcpTool($key, 'pipeline_summary')['data'])->toHaveKeys(['open_deals', 'by_stage']);
+});
+
+it('keeps read-only keys read-only and respects data scope', function () {
+    $owner = mcpUser();
+    [$organization] = mcpCompany($owner);
+
+    $readOnly = mcpKey($owner, false);
+
+    expect(collect(mcp($readOnly, 'tools/list')->json('result.tools'))->pluck('name'))->not->toContain('create_lead', 'add_note');
+
+    expect(mcpTool($readOnly, 'add_note', ['lead_id' => $organization->id, 'body' => 'x'])['error'])->toBeTrue();
+
+    $rep = mcpUser('individual', false);
+    $repKey = mcpKey($rep);
+
+    expect(mcpTool($repKey, 'get_lead', ['lead_id' => $organization->id])['error'])->toBeTrue()
+        ->and(mcpTool($repKey, 'fetch', ['id' => 'company:'.$organization->id])['error'])->toBeTrue()
+        ->and(mcpTool($repKey, 'search', ['query' => 'Zephyr'])['structured']['results'])->toBe([]);
+});
+
+it('sends a signed-out user back to the approval page after login', function () {
+    test()->withoutMiddleware(ThrottleRequests::class);
+
+    $user = mcpUser();
+
+    $client = test()->postJson('/workspace-mcp/oauth/register', ['client_name' => 'Claude', 'redirect_uris' => ['https://claude.ai/api/mcp/auth_callback']])->json('client_id');
+
+    $query = http_build_query(['client_id' => $client, 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback', 'response_type' => 'code', 'code_challenge' => str_repeat('A', 43), 'code_challenge_method' => 'S256', 'state' => 's']);
+
+    $authorize = Request::create(route('admin.workspace.mcp.authorize').'?'.$query)->fullUrl();
+
+    test()->get('/workspace-mcp/oauth/authorize?'.$query)->assertRedirectContains(route('admin.workspace.mcp.authorize').'?')->assertRedirectContains('state=s');
+
+    test()->get($authorize)
+        ->assertRedirect(route('admin.session.create'))
+        ->assertSessionHas('workspace.mcp.resume', $authorize);
+
+    // A browser carries the session to the login form; the test client needs it passed along.
+    test()->withSession(['workspace.mcp.resume' => $authorize])
+        ->post(route('admin.session.store'), ['email' => $user->email, 'password' => 'a-strong-password'])
+        ->assertRedirect($authorize);
+
+    auth()->guard('user')->logout();
+
+    test()->withSession(['workspace.mcp.resume' => 'https://evil.example/steal'])
+        ->post(route('admin.session.store'), ['email' => $user->email, 'password' => 'a-strong-password'])
+        ->assertRedirect()
+        ->assertRedirectContains('/admin');
+
+    test()->actingAs($user, 'user');
+
+    test()->get($authorize)->assertOk()->assertSee('Also allow changes');
+
+    $approval = test()->post(route('admin.workspace.mcp.accept'), ['client_id' => $client, 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback', 'response_type' => 'code', 'code_challenge' => str_repeat('A', 43), 'code_challenge_method' => 'S256', 'state' => 's', 'decision' => 'allow', 'grant_write' => 1]);
+
+    expect($approval->headers->get('Location'))->toStartWith('https://claude.ai/api/mcp/auth_callback?');
+});

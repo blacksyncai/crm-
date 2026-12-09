@@ -31,6 +31,7 @@ class Notifier
         'invite_accepted' => 'user',
         'sync_completed' => 'refresh',
         'sync_failed' => 'alert',
+        'blacksync_hot' => 'sparkles',
     ];
 
     /**

@@ -114,6 +114,7 @@
                 </div>
             </section>
             @include('workspace::leads._platform-side')
+            @include('workspace::blacksync._card', ['fit' => $blacksyncFit, 'organization' => $organization])
             @if ($wsAi)
                 <section class="ws-ai-card" style="margin-top: 0; margin-bottom: 16px;" data-ws-brief>
                     <header class="ws-card-box-head">

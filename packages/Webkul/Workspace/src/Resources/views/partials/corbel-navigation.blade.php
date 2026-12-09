@@ -5,6 +5,7 @@
         ['Leads', route('admin.workspace.leads.index'), 'users', $is('admin.workspace.leads.*'), 'workspace'],
         ['Pipeline', route('admin.workspace.opportunities.index'), 'columns', $is('admin.workspace.opportunities.*'), 'workspace'],
         ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace'],
+        ['BlackSync fit', route('admin.workspace.blacksync.index'), 'sparkles', $is('admin.workspace.blacksync.*'), 'workspace'],
         ['Workflows', route('admin.workspace.platform.index', 'workflow'), 'bolt', $cwKind === 'workflow', 'workspace'],
         ['Voice agents', route('admin.workspace.platform.index', 'voice_agent'), 'phone', $cwKind === 'voice_agent', 'workspace'],
         ['Connections', route('admin.workspace.mailboxes.index'), 'plug', $is('admin.workspace.mailboxes.*'), 'workspace'],

@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added the BlackSync opportunity agent: every company is scored 0-100 on how well BlackSync's AI phone agents fit it, from its CRM history and public website (CRM, chat, booking and ad tools, lead capture, industry), with use cases, integration points, an opening pitch and next step. Uses Mistral when `MISTRAL_API_KEY` is set and a rule-based score otherwise; runs hourly on unanalyzed or stale companies, shows on a ranked board and the lead page, and notifies owners of hot fits.
+
+* [feature] Expanded the ChatGPT/Claude MCP server with `search`/`fetch` (for ChatGPT deep research), BlackSync opportunities and analysis, pipeline summary, my tasks, creating leads, logging calls and moving deals, plus tool annotations and setup steps for both apps.
+
+* [fixed] Fixed signing in during a ChatGPT or Claude connection landing on the dashboard instead of returning to the approval page, and allowed granting write access on the approval page.
+
 * [enhancement] Applied the Corbel design across CRM navigation, pipeline boards, lead drawers, inbox, settings and core forms, with shared palettes, dark mode and responsive navigation.
 
 * [fixed] Kept workspace assets available alongside core CRM assets and removed obsolete header offsets from quotes and contact pages.

@@ -107,8 +107,8 @@ it('completes MCP OAuth with PKCE and rejects authorization code replay', functi
     $client = test()->postJson('/workspace-mcp/oauth/register', ['client_name' => 'Test AI', 'redirect_uris' => ['https://client.example/callback']])->assertCreated()->json('client_id');
     $verifier = str_repeat('a', 64);
     $params = ['client_id' => $client, 'redirect_uri' => 'https://client.example/callback', 'response_type' => 'code', 'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256', 'scope' => 'read', 'state' => 'test-state'];
-    test()->actingAs(getDefaultAdmin(), 'user')->get('/workspace-mcp/oauth/authorize?'.http_build_query($params))->assertOk()->assertSee('Test AI');
-    $approval = test()->post('/workspace-mcp/oauth/authorize', $params + ['decision' => 'allow'])->assertRedirect();
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.mcp.authorize').'?'.http_build_query($params))->assertOk()->assertSee('Test AI');
+    $approval = test()->post(route('admin.workspace.mcp.accept'), $params + ['decision' => 'allow', 'grant_write' => in_array('write', explode(' ', $params['scope'] ?? '')) ? 1 : 0])->assertRedirect();
     parse_str(parse_url($approval->headers->get('Location'), PHP_URL_QUERY), $callback);
     expect($callback['state'])->toBe('test-state');
     $exchange = ['grant_type' => 'authorization_code', 'code' => $callback['code'], 'client_id' => $client, 'redirect_uri' => $params['redirect_uri'], 'code_verifier' => $verifier];

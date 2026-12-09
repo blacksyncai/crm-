@@ -17,10 +17,12 @@ use Webkul\Lead\Models\SourceProxy;
 use Webkul\Lead\Models\StageProxy;
 use Webkul\Lead\Models\TypeProxy;
 use Webkul\User\Models\UserProxy;
+use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Models\Integration;
 use Webkul\Workspace\Models\SyncLinkProxy;
 use Webkul\Workspace\Models\SyncRun;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
+use Webkul\Workspace\Services\WebsiteScanner;
 
 /**
  * Writes normalized provider records into Krayin, idempotently.
@@ -206,6 +208,16 @@ class Importer
         $organization->save();
 
         $this->remember('company', $record['id'], 'organization', $organization->id);
+
+        // The company's website feeds the BlackSync opportunity agent.
+        if ($host = app(WebsiteScanner::class)->host($record['url'] ?? null)) {
+            $fit = BlacksyncFitProxy::modelClass()::query()->firstOrNew(['organization_id' => $organization->id]);
+
+            if (! $fit->website) {
+                $fit->website = $host;
+                $fit->save();
+            }
+        }
 
         if (! empty($record['status'])) {
             app(LeadStatusRepository::class)->assign([$organization->id], $this->statusId($record['status']));

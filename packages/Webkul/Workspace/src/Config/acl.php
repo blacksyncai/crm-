@@ -34,6 +34,8 @@ return [
             'admin.workspace.settings.notifications.edit',
             'admin.workspace.settings.notifications.update',
             'admin.workspace.ai.brief',
+            'admin.workspace.blacksync.index',
+            'admin.workspace.blacksync.analyze',
         ],
         'sort' => 1,
     ], [
@@ -57,6 +59,7 @@ return [
             'admin.workspace.leads.email',
             'admin.workspace.ai.draft',
             'admin.workspace.ai.rewrite',
+            'admin.workspace.blacksync.scan',
         ],
         'sort' => 1,
     ], [

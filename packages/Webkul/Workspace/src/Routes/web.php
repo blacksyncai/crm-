@@ -11,6 +11,7 @@ use Webkul\Workspace\Http\Controllers\LeadController;
 use Webkul\Workspace\Http\Controllers\MailboxController;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\NotificationController;
+use Webkul\Workspace\Http\Controllers\OpportunityAgentController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
 use Webkul\Workspace\Http\Controllers\ReportController;
@@ -152,3 +153,11 @@ Route::post('settings/ai-connections', [McpController::class, 'createKey'])->nam
 Route::delete('settings/ai-connections/{id}', [McpController::class, 'revoke'])->whereNumber('id')->name('admin.workspace.mcp.revoke');
 
 Route::post('leads/{id}/important', [PlatformController::class, 'important'])->whereNumber('id')->name('admin.workspace.leads.important');
+
+Route::controller(OpportunityAgentController::class)->prefix('blacksync')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.blacksync.index');
+
+    Route::post('scan', 'scan')->name('admin.workspace.blacksync.scan');
+
+    Route::post('{id}/analyze', 'analyze')->whereNumber('id')->name('admin.workspace.blacksync.analyze');
+});

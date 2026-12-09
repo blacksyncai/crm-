@@ -1107,3 +1107,36 @@
 <script>document.addEventListener('submit',async e=>{const form=e.target;if(!form.matches('[data-ws-enroll]'))return;e.preventDefault();const url=form.elements.workflow.value;if(!url)return;const button=form.querySelector('[type=submit]');button.disabled=true;try{const response=await fetch(url,{method:'POST',headers:{Accept:'application/json','X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content},body:new FormData(form)});const data=await response.json();if(!response.ok)throw new Error(data.message||'Could not enroll workflow');location.reload()}catch(error){ws.toast(error.message,true);button.disabled=false}});</script>
 
 <script>(()=>{function filter(){const type=document.querySelector('[data-ws-timeline-filter]')?.value||'all',q=(document.querySelector('[data-ws-timeline-search]')?.value||'').toLowerCase();document.querySelectorAll('.ws-timeline .ws-event').forEach(row=>{const kind=row.dataset.wsTimelineKind||'email';row.hidden=!(row.textContent.toLowerCase().includes(q)&&(type==='all'||(type==='important'&&row.dataset.important==='1')||(type==='conversations'&&['email','sms','call'].includes(kind))||(type==='notes'&&(kind==='note'||row.dataset.wsHasSummary==='1'))))})}document.addEventListener('input',e=>{if(e.target.matches('[data-ws-timeline-search]'))filter()});document.addEventListener('change',e=>{if(e.target.matches('[data-ws-timeline-filter]'))filter()})})();</script>
+
+<script>
+(() => {
+    /* BlackSync fit card: analyze in place. */
+    document.addEventListener('submit', async (event) => {
+        const form = event.target.closest('[data-ws-fit-form]');
+        if (! form) return;
+        event.preventDefault();
+        const card = form.closest('[data-ws-fit]');
+        const button = form.querySelector('[type=submit]');
+        button.disabled = true;
+        card.classList.add('is-loading');
+        try {
+            const body = {};
+            if (form.elements.website) body.website = form.elements.website.value;
+            const data = await ws.request('POST', form.action, body);
+            card.outerHTML = data.html;
+            ws.toast(data.message);
+        } catch (error) {
+            ws.toast(error.message, true);
+            button.disabled = false;
+            card.classList.remove('is-loading');
+        }
+    });
+
+    /* Copy a ready-made snippet. */
+    document.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-ws-copy-text]');
+        if (! button) return;
+        await ws.copy(button.dataset.wsCopyText);
+    });
+})();
+</script>

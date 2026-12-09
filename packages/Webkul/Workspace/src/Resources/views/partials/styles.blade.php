@@ -570,6 +570,16 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-temp.is-hot { background: #fde8e8; color: #c81e1e; }
 .ws-temp.is-warm { background: #fff3e0; color: #b45309; }
 .ws-temp.is-cold { background: #e0f2fe; color: #0369a1; }
+.ws-steps { margin: 0; padding-left: 20px; line-height: 1.6; }
+.ws-steps li { margin: 4px 0; }
+.ws-fit-score { display: inline-flex; align-items: baseline; justify-content: center; min-width: 42px; height: 26px; padding: 0 8px; border-radius: 13px; font-weight: 800; font-size: 13px; background: #f1f5f9; color: #475569; }
+.ws-fit-score small { font-weight: 600; font-size: 10px; opacity: .7; margin-left: 1px; }
+.ws-fit-score.is-hot { background: #fde8e8; color: #c81e1e; }
+.ws-fit-score.is-warm { background: #fff3e0; color: #b45309; }
+.ws-fit-score.is-cold { background: #e0f2fe; color: #0369a1; }
+.ws-fit-card.is-loading [data-ws-fit-body] { opacity: .45; }
+.ws-fit-form { display: flex; gap: 6px; margin-top: 12px; }
+.ws-fit-form .ws-input { flex: 1; min-width: 0; height: 30px; }
 .ws-btn.is-ai { border-color: #ddd6fe; color: #6d28d9; background: #faf7ff; }
 .ws-btn.is-ai:hover { background: #f3edff; border-color: #c4b5fd; }
 .ws-email-fields { display: flex; flex-direction: column; gap: 0; border-bottom: 1px solid var(--ws-border); }

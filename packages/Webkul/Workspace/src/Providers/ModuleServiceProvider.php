@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Providers;
 
 use Webkul\Core\Providers\BaseModuleServiceProvider;
 use Webkul\Workspace\Models\AiBrief;
+use Webkul\Workspace\Models\BlacksyncFit;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Models\Integration;
@@ -31,5 +32,6 @@ class ModuleServiceProvider extends BaseModuleServiceProvider
         Invitation::class,
         NotificationSetting::class,
         AiBrief::class,
+        BlacksyncFit::class,
     ];
 }

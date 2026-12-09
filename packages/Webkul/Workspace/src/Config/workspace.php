@@ -68,6 +68,40 @@ return [
         'reminder_minutes' => (int) env('WORKSPACE_REMINDER_MINUTES', 15),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | BlackSync opportunity agent
+    |--------------------------------------------------------------------------
+    |
+    | Scores every company on how well it fits BlackSync, works out where
+    | BlackSync would plug into its stack, and writes the pitch angle. Uses
+    | the company's CRM history, its website and Mistral (when configured).
+    |
+    */
+    'blacksync' => [
+        'website' => env('BLACKSYNC_WEBSITE', 'https://www.blacksync.ai'),
+
+        // What we sell, as the agent should understand it. Override to retune the scoring.
+        'profile' => env('BLACKSYNC_PROFILE', 'BlackSync AI (blacksync.ai) runs AI phone agents for businesses. '
+            .'The agents call new leads within seconds of an inquiry (speed to lead), answer inbound calls 24/7 so no call is missed, '
+            .'qualify callers, book appointments onto calendars, follow up and reactivate old or cold leads in bulk outbound campaigns, '
+            .'and log every call, transcript and outcome back into the CRM. Lead Finder finds owner phone numbers for property addresses; '
+            .'Radar watches a connected CRM and picks who to call right now. BlackSync connects to CRMs such as Close, HubSpot, '
+            .'GoHighLevel, Pipedrive, Salesforce and Follow Up Boss, and to calendars, web forms and phone numbers. '
+            .'Best customers: businesses that live on the phone and get a steady flow of inbound leads or have a large lead database: '
+            .'real estate teams and brokerages, mortgage, insurance, home services and contractors, solar, roofing, HVAC, legal intake, '
+            .'medical and dental clinics, med spas, auto dealers, property management and agencies that serve them.'),
+
+        // Days before a company is analyzed again by the scheduled scan.
+        'stale_days' => (int) env('BLACKSYNC_RESCAN_DAYS', 14),
+
+        // Companies the scheduled scan analyzes per run.
+        'batch' => (int) env('BLACKSYNC_SCAN_BATCH', 25),
+
+        // Fetch company websites for signals (forms, chat widgets, booking, CRM pixels).
+        'scan_websites' => (bool) env('BLACKSYNC_SCAN_WEBSITES', true),
+    ],
+
     'invitations' => [
         'expires_days' => 7,
     ],

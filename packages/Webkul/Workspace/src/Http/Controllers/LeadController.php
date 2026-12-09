@@ -17,6 +17,7 @@ use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\Lead\Repositories\SourceRepository;
 use Webkul\Lead\Repositories\TypeRepository;
 use Webkul\Workspace\Models\AiBriefProxy;
+use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
@@ -158,6 +159,7 @@ class LeadController extends Controller
             'statusId' => $statusId,
             'pipelines' => $this->pipelineRepository->getModel()->newQuery()->with('stages')->get(),
             'brief' => AiBriefProxy::modelClass()::query()->with('generator')->find($organization->id),
+            'blacksyncFit' => BlacksyncFitProxy::modelClass()::query()->find($organization->id),
         ]);
     }
 
