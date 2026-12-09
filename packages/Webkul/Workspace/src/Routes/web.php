@@ -118,7 +118,7 @@ Route::prefix('settings')->group(function () {
 
         Route::post('invitations', 'invite')->name('admin.workspace.settings.team.invite');
 
-        Route::post('invitations/{id}/resend', 'resend')->name('admin.workspace.settings.team.resend');
+        Route::post('invitations/{id}/resend', [TeamController::class, 'resend'])->name('admin.workspace.settings.team.resend');
 
         Route::post('invitations/{id}/link', 'link')->name('admin.workspace.settings.team.link');
 

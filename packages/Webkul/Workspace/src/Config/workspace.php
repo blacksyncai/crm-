@@ -26,8 +26,8 @@ return [
     | Email delivery
     |--------------------------------------------------------------------------
     |
-    | With RESEND_API_KEY set, all mail (notifications, invitations and
-    | emails sent from the CRM) goes out through Resend's SMTP relay.
+    | With RESEND_API_KEY set, system mail and the workspace sender use
+    | Resend's HTTPS API. Connected personal mailboxes use their provider.
     |
     */
     'resend' => [

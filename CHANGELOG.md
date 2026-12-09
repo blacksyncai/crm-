@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Deliver invitations, password resets and system notifications through Resend's HTTPS API so Railway SMTP restrictions do not block delivery.
+
 * [fixed] Restored the supplied 21st.dev Corbel dashboard design, including its floating dock, pill navigation, glass panels, original typography, palettes and chart styling, with real CRM metrics.
 
 * [feature] Unified the CRM under the BlackSync workspace, with a React sales dashboard using real pipeline metrics and a Close-style lead drawer.

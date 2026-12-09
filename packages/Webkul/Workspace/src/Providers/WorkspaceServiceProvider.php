@@ -126,7 +126,7 @@ class WorkspaceServiceProvider extends ServiceProvider
     }
 
     /**
-     * Send mail through Resend's SMTP relay when an API key is configured.
+     * Use Resend's HTTPS transport so delivery works on every Railway plan.
      */
     protected function configureMail(): void
     {
@@ -135,16 +135,11 @@ class WorkspaceServiceProvider extends ServiceProvider
         }
 
         config([
-            'mail.mailers.resend_smtp' => [
-                'transport' => 'smtp',
-                'scheme' => 'smtps',
-                'host' => config('workspace.resend.host'),
-                'port' => config('workspace.resend.port'),
-                'username' => 'resend',
-                'password' => $key,
-                'timeout' => 30,
+            'mail.mailers.resend_api' => [
+                'transport' => 'resend',
+                'key' => $key,
             ],
-            'mail.default' => 'resend_smtp',
+            'mail.default' => 'resend_api',
         ]);
     }
 }
