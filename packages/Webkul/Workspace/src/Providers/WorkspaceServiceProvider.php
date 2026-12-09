@@ -9,6 +9,7 @@ use Illuminate\Support\ServiceProvider;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Admin\Repositories\NotificationRepository;
 use Webkul\Workspace\Ai\Assistant;
+use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\Notifications\EventSubscriber;
@@ -49,6 +50,7 @@ class WorkspaceServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 SyncCommand::class,
+                ImportSnapshotCommand::class,
                 RemindCommand::class,
             ]);
         }

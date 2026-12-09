@@ -237,7 +237,7 @@ class Importer
 
         $result = 'updated';
 
-        if (! $person && $emails) {
+        if (! $person && $emails && $this->provider->matchContactsByEmail()) {
             $person = $model::query()->where('emails', 'like', '%"'.str_replace(['%', '_'], ['\%', '\_'], $emails[0]).'"%')->first();
         }
 

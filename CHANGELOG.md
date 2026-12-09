@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added transactional connector snapshot imports with external ID verification, explicit pipeline and stage mapping, muted notifications and safe restart retries.
+
 * [enhancement] Applied BlackSync branding to sign-in, password recovery, workspace navigation, invitations, email layouts, page titles and favicons, with responsive authentication screens.
 
 * [fixed] Kept the installer locked after Railway redeployments when the container has no `.env` file or persistent installation marker.

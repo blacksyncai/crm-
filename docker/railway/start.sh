@@ -47,6 +47,12 @@ else
 fi
 
 [ -L public/storage ] || php artisan storage:link
+# Optional one-time connector snapshot, supplied privately through deployment variables.
+# A database-backed digest makes retries and subsequent restarts idempotent.
+if [ "${WORKSPACE_IMPORT_CHUNKS:-0}" != "0" ]; then
+    php artisan workspace:import-snapshot
+fi
+
 php artisan config:cache
 php artisan route:cache || true
 php artisan view:cache

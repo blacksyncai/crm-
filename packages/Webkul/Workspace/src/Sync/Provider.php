@@ -72,6 +72,12 @@ abstract class Provider
         return [];
     }
 
+    /** Whether unmatched contacts may be merged using their first email address. */
+    public function matchContactsByEmail(): bool
+    {
+        return true;
+    }
+
     /**
      * A configured HTTP client for the provider's API.
      */
