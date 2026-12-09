@@ -329,6 +329,8 @@
     }
 
     document.addEventListener('keydown', function (event) {
+        if (document.querySelector('.cw-more-panel:not([hidden])')) return;
+
         if (event.key === 'Escape') {
             ws.closeModals();
             document.querySelectorAll('.ws-menu.is-open').forEach((menu) => menu.classList.remove('is-open'));

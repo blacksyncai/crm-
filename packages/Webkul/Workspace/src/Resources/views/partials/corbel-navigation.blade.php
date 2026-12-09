@@ -44,7 +44,7 @@
     <button class="cw-dock-button" type="button" data-corbel-theme aria-label="Use dark theme"><span data-corbel-theme-icon>☾</span><span>Theme</span></button>
 </nav>
 <div class="cw-more-shade" data-corbel-close hidden></div>
-<section class="cw-more-panel" id="cw-more-panel" role="dialog" aria-label="More pages and appearance" hidden>
+<section class="cw-more-panel" id="cw-more-panel" role="dialog" aria-modal="true" aria-label="More pages and appearance" hidden>
     <header><div><h2>Your workspace</h2><p>Everything in one place.</p></div><button class="cw-icon-button" type="button" data-corbel-close aria-label="Close appearance">@include('workspace::partials.icon',['name'=>'x','size'=>18])</button></header>
     <nav aria-label="All workspace pages">@foreach(array_merge($cwPrimary,$cwExtra) as [$label,$url,$icon,$active,$permission])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>15]){{ $label }}</a>@endif
     @endforeach</nav>
