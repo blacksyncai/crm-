@@ -303,7 +303,7 @@
                                     <span class="ws-muted">{{ $presenter::sender($email) }}</span>
                                     <span class="ws-event-time">{{ $email->created_at?->format('M j, Y g:ia') }}</span>
                                 </div>
-                                <div class="ws-event-body">{{ $presenter::excerpt($email->reply, 320) }}</div>
+                                <details><summary class="ws-link">Read email</summary><div class="ws-event-body">{{ strip_tags($email->reply) }}</div></details>
                             </div>
                         </div>
                     @else
