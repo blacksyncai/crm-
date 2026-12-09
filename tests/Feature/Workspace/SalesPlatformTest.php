@@ -5,6 +5,7 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Webkul\Activity\Models\Activity;
 use Webkul\Contact\Models\Organization;
 use Webkul\Email\Models\Email;
 use Webkul\User\Models\User;
@@ -13,6 +14,7 @@ use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Models\Record;
 use Webkul\Workspace\Services\Connections;
+use Webkul\Workspace\Services\DashboardMetrics;
 
 uses(DatabaseTransactions::class);
 
@@ -124,4 +126,15 @@ it('submits a Plivo message only once for a repeated request key', function () {
     test()->postJson(route('admin.workspace.communications.send', $company->id), $payload)->assertOk();
     Http::assertSentCount(1);
     expect(Communication::where('request_key', $payload['request_key'])->count())->toBe(1);
+});
+
+it('scopes the Corbel activity heatmap to the signed in users CRM access', function () {
+    $admin = getDefaultAdmin();
+    $rep = User::create(['name' => 'Dashboard rep', 'email' => uniqid().'@example.test', 'password' => bcrypt('password'), 'status' => 1, 'view_permission' => 'individual', 'role_id' => $admin->role_id]);
+    Activity::create(['title' => 'My dashboard task', 'type' => 'lunch', 'user_id' => $rep->id, 'is_done' => 0]);
+    Activity::create(['title' => 'Private other activity', 'type' => 'note', 'user_id' => $admin->id, 'is_done' => 1]);
+    test()->actingAs($rep, 'user');
+    $data = app(DashboardMetrics::class)->data();
+    expect($data['activity'])->toHaveCount(84);
+    expect(collect($data['activity'])->sum('count'))->toBe(1);
 });

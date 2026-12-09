@@ -1,5 +1,4 @@
 "use client";
-import BlackSyncLiveDashboard from "./blacksync-live-dashboard";
 /**
  * Corbel — Sales Analytics Dashboard, a free piece by Code and Chill.
  * Full Corbel app, every page: https://codeandchill.store/templates/corbel?utm_source=21st&utm_medium=code
@@ -728,8 +727,8 @@ function useSize<T extends HTMLElement>() {
 /* =========================================================================
    Dashboard
    ========================================================================= */
-function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMore, children }: {
-  i: number; tone: "sky" | "mint" | "lemon" | "coral"; label: string; tip: string; value: number; format: (n: number) => string; delta: number; points?: boolean; more: string; onMore: () => void; children: ReactNode;
+function KpiTile({ i, tone, label, tip, value, format, delta, note, points, more, onMore, children }: {
+  i: number; tone: "sky" | "mint" | "lemon" | "coral"; label: string; tip: string; value: number; format: (n: number) => string; delta?: number; note?: string; points?: boolean; more: string; onMore: () => void; children: ReactNode;
 }) {
   return (
     <motion.article
@@ -745,7 +744,7 @@ function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMo
           <p className="whitespace-nowrap text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] max-sm:text-[22px]">
             <Count value={value} format={format} duration={1.3} delay={0.45} />
           </p>
-          <p className="cb-faint flex flex-wrap items-center gap-1.5 text-[12.5px]"><Delta v={delta} points={points} /><span className="max-sm:hidden">vs last month</span></p>
+          <p className="cb-faint flex flex-wrap items-center gap-1.5 text-[12.5px]">{note ? <span>{note}</span> : <><Delta v={delta ?? 0} points={points} /><span className="max-sm:hidden">vs last month</span></>}</p>
         </div>
         <div className="flex h-11 w-[84px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">{children}</div>
       </div>
@@ -837,7 +836,7 @@ const TICK_LINES = Array.from({ length: TICKS }, (_, i) => {
 });
 
 /** One tweened value drives the arc, the knob, the ticks and the figure. */
-function Gauge({ score, scoreD }: { score: number; scoreD: number }) {
+function Gauge({ score, scoreD, caption = "of 100 points" }: { score: number; scoreD: number; caption?: string }) {
   const id = useId().replace(/:/g, "");
   const reduce = useReducedMotion();
   const v = useMotionValue(0);
@@ -851,7 +850,7 @@ function Gauge({ score, scoreD }: { score: number; scoreD: number }) {
   const len = useTransform(v, (x) => x / 100);
   const kx = useTransform(v, (x) => 120 + 90 * Math.cos(Math.PI - (x / 100) * Math.PI));
   const ky = useTransform(v, (x) => 125 - 90 * Math.sin(Math.PI - (x / 100) * Math.PI));
-  const txt = useTransform(v, (x) => String(Math.round(x)));
+  const txt = useTransform(v, (x) => caption === "win rate" ? x.toFixed(1)+"%" : String(Math.round(x)));
   const [lit, setLit] = useState(-1);
   useMotionValueEvent(v, "change", (x) => {
     const n = x > 0.5 ? Math.round((x / 100) * (TICKS - 1)) : -1;
@@ -859,7 +858,7 @@ function Gauge({ score, scoreD }: { score: number; scoreD: number }) {
   });
   return (
     <div className="relative mx-auto mt-0.5 w-full max-w-[290px]">
-      <svg viewBox="0 0 240 136" className="block h-auto w-full overflow-visible" role="img" aria-label={`Sales score ${score} of 100`}>
+      <svg viewBox="0 0 240 136" className="block h-auto w-full overflow-visible" role="img" aria-label={`${caption}: ${score}`}>
         <defs>
           <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" style={{ stopColor: "var(--cb-c2)" }} />
@@ -882,7 +881,7 @@ function Gauge({ score, scoreD }: { score: number; scoreD: number }) {
           <motion.b className="text-[34px] font-semibold leading-none tracking-[-0.035em]">{txt}</motion.b>
           <span className={`cb-delta ${scoreD < 0 ? "is-down" : ""}`}><ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />{scoreD >= 0 ? "+" : "−"}{Math.abs(scoreD)}</span>
         </p>
-        <small className="cb-faint text-xs">of 100 points</small>
+        <small className="cb-faint text-xs">{caption}</small>
       </div>
     </div>
   );
@@ -3146,4 +3145,65 @@ function CorbelDemoDashboard({
 
 export default function CorbelDashboard(props: CorbelDashboardProps) {
   return props.liveData ? <BlackSyncLiveDashboard data={props.liveData} /> : <CorbelDemoDashboard {...props} />;
+}
+
+function BlackSyncLiveDashboard({data}: {data: import('./blacksync-live-dashboard').LiveDashboardData}) {
+  const [theme, setTheme] = useState<CorbelTheme>(() => { try { return localStorage.getItem('blacksync-corbel-theme') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; } });
+  const [palette, setPalette] = useState<CorbelPalette>(() => { try { return (localStorage.getItem('blacksync-corbel-palette') as CorbelPalette) || 'mono'; } catch { return 'mono'; } });
+  const [mix, setMix] = useState<'count'|'value'>('count');
+  const [appearance, setAppearance] = useState(false);
+  const [exported, setExported] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => { try { localStorage.setItem('blacksync-corbel-theme', theme); localStorage.setItem('blacksync-corbel-palette', palette); } catch {} }, [theme, palette]);
+  useEffect(() => { if(!appearance)return; const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setAppearance(false)}; window.addEventListener('keydown',close); return ()=>window.removeEventListener('keydown',close); },[appearance]);
+  const currency=(value:number)=>new Intl.NumberFormat(undefined,{style:'currency',currency:data.currency,maximumFractionDigits:0}).format(value);
+  const go=(url:string)=>location.assign(url);
+  const base=data.links.inbox.replace(/\/workspace\/?$/, '/workspace');
+  const tabs=[['Dashboard','#'],['Leads',data.links.leads],['Pipeline',data.links.opportunities],['Inbox',data.links.inbox],['Workflows',data.links.workflows],['Voice agents',base+'/records/voice_agent'],['Connections',base+'/settings/connections']];
+  const dock=[{label:'Pipeline',url:data.links.opportunities,icon:Kanban},{label:'Leads',url:data.links.leads,icon:Users},{label:'Client tickets',url:base+'/records/ticket',icon:MessageSquareHeart},{label:'Custom objects',url:base+'/records/object',icon:Package},{label:'Reports',url:data.links.reports,icon:ChartColumn},{label:'Settings',url:base+'/settings',icon:Settings}];
+  const max=Math.max(1,...data.months.map(month=>month.value));
+  const total=data.pipelines.reduce((sum,pipeline)=>sum+(mix==='count'?pipeline.count:pipeline.value),0);
+  const tones=['var(--cb-c1)','var(--cb-c2)','var(--cb-c3)','var(--cb-c4)','var(--cb-c5)'];
+  const quote=(value:unknown)=>'"'+String(value).replaceAll('"','""')+'"';
+  const exportData=()=>{const csv=['Pipeline,Opportunities,Value',...data.pipelines.map(p=>[p.name,p.count,p.value].map(quote).join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='blacksync-pipeline.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setExported(true)};
+  const activity=data.activity||[];
+  const peak=Math.max(1,...activity.map(day=>day.count));
+  let offset=0;
+  return <MotionConfig reducedMotion="user"><div ref={root} data-theme={theme} data-palette={palette} className="cb cb-live relative isolate w-full min-w-0 overflow-x-clip lg:h-[100dvh] lg:overflow-hidden">
+    <style>{STYLE.replace("@layer components{", "").replace("}\n::view-transition-old", "::view-transition-old")}</style><div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden lg:absolute" aria-hidden="true"><i/><i/><i/></div>
+    <div className="relative mx-auto flex w-full max-w-[100rem] flex-col lg:h-full">
+      <div className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex justify-center lg:absolute lg:inset-x-auto lg:bottom-0 lg:left-5 lg:top-0 lg:items-center">
+        <motion.nav aria-label="Workspace and tools" className="relative flex gap-1 rounded-full bg-[var(--cb-dock)] p-1.5 text-[var(--cb-on-dock)] shadow-[0_20px_40px_-18px_rgba(10,20,30,.5)] lg:flex-col lg:p-2" initial={{opacity:0,scale:.9}} animate={{opacity:1,scale:1}} transition={{duration:.7,ease:EXPO}}>
+          {dock.map(item=><a href={item.url} key={item.label} className="cb-dock-btn" aria-label={item.label}><item.icon size={18}/><span className="cb-tipr">{item.label}</span></a>)}
+          <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto"/>
+          <button className="cb-dock-btn" aria-label="Change appearance" aria-expanded={appearance} onClick={()=>setAppearance(!appearance)}><LayoutGrid size={18}/><span className="cb-tipr">Appearance</span></button>
+          <button className="cb-dock-btn" aria-label={theme==='dark'?'Use light theme':'Use dark theme'} onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}<span className="cb-tipr">Theme</span></button>
+        </motion.nav>
+      </div>
+      <motion.header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-5 lg:pl-[104px] lg:pr-7 lg:pt-[22px]" initial={{opacity:0,y:-10}} animate={{opacity:1,y:0}} transition={{duration:.7,ease:EXPO}}>
+        <a href="#" className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left"><img src="/branding/blacksync-icon.svg" alt="BlackSync" className="h-10 w-10 flex-none rounded-[13px]"/><span className="grid min-w-0 leading-[1.2]"><b className="truncate text-[17px] font-bold tracking-[-0.02em]">BlackSync</b><small className="cb-muted whitespace-nowrap text-xs">Your sales workspace</small></span></a>
+        <nav aria-label="Primary" className="cb-live-tabs hidden min-w-0 justify-self-center lg:flex">{tabs.map(([name,url],i)=><a key={name} href={url} aria-current={i===0?'page':undefined}>{name}</a>)}</nav>
+        <a href={base+'/settings/team'} title={data.owner} className="cb-live-avatar" aria-label={'Signed in as '+data.owner}>{initialsOf(data.owner)}</a>
+      </motion.header>
+      <main className="cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-10 lg:pl-[104px] lg:pr-7">
+        <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-7 gap-y-3"><RiseTitle text="Dashboard"/><div className="cb-live-tabs cb-live-subtabs"><a href="#" aria-current="page">Overview</a><a href={data.links.opportunities+'?pipeline=2'}>SMB Sales</a><a href={data.links.opportunities+'?pipeline=3'}>Inbound / Front Desk AI</a></div><a href={data.links.leads} className="cb-live-count"><span className="cb-ping"/>{num(data.leads)} companies</a></div>
+        <motion.div className="mb-5 flex flex-wrap items-center justify-between gap-3" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} transition={{duration:.6}}><p className="cb-muted text-[13px]">Welcome back, {data.owner.split(' ')[0]}. Here’s how your business is doing.</p><div className="flex gap-2"><a className="cb-btn" href={data.links.opportunities}><Kanban size={16}/>Open pipeline</a><button className="cb-btn cb-btn-ink" onClick={exportData}>{exported?<Check size={16}/>:<Download size={16}/>}Export</button></div></motion.div>
+        <div className="@container"><div className="grid grid-cols-12 gap-4 max-sm:gap-3">
+          <section aria-label="Key figures" className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
+            <KpiTile i={0} tone="sky" label="Open pipeline" tip="Total value of open opportunities." value={data.openValue} format={currency} note={`${num(data.openCount)} open opportunities`} more="See pipeline" onMore={()=>go(data.links.opportunities)}><MiniBars values={data.months.slice(-3).map(month=>month.value)} delay={.45}/></KpiTile>
+            <KpiTile i={1} tone="mint" label="Won revenue" tip="Recorded value of won opportunities, all time." value={data.wonValue} format={currency} note={`${num(data.wonCount)} won opportunities`} more="See reports" onMore={()=>go(data.links.reports)}><MiniRing share={data.wonValue/Math.max(1,data.openValue+data.wonValue)} delay={.45}/></KpiTile>
+            <KpiTile i={2} tone="lemon" label="Companies" tip="Companies visible to your CRM account." value={data.leads} format={num} note={`${num(data.contacts)} contact records`} more="See leads" onMore={()=>go(data.links.leads)}><MiniBars values={data.pipelines.map(p=>p.count)} delay={.45}/></KpiTile>
+            <KpiTile i={3} tone="coral" label="Win rate" tip="Won opportunities divided by all closed opportunities." value={data.winRate||0} format={value=>data.winRate===null?'—':value.toFixed(1)+'%'} note="Across closed opportunities" more="See opportunities" onMore={()=>go(data.links.opportunities)}><Equaliser values={data.pipelines.map(p=>p.count/Math.max(1,...data.pipelines.map(x=>x.count)))} delay={.45}/></KpiTile>
+          </section>
+          <Land i={1} className="cb-ocean col-span-12 flex flex-col p-5 @[700px]:col-span-4" label="Win rate"><header className="mb-4"><h2 className="text-[15px] font-semibold">Sales performance</h2></header>{data.winRate===null?<div className="py-10 text-center"><p className="text-[34px]">—</p><span className="cb-faint">No closed opportunities yet</span></div>:<Gauge score={data.winRate} scoreD={0} caption="win rate"/>}<div className="mt-5"><h3 className="text-sm font-semibold">Every conversation counts.</h3><p className="cb-muted mt-1 text-[12.5px]">{data.winRate===null?'Close your first opportunity to start tracking your win rate.':`${data.wonCount} opportunities won across your pipelines.`}</p></div><a className="cb-btn mt-5 w-full" href={data.links.inbox}>{data.dueTasks} follow-ups due<ArrowRight size={15}/></a></Land>
+          <Land i={2} className="cb-pane col-span-12 p-5 @[700px]:col-span-8" label="Pipeline value created"><header className="flex items-center justify-between"><div><h2 className="text-[15px] font-semibold">Pipeline value created</h2><p className="cb-faint mt-1 text-xs">Actual opportunity creation dates · last 12 months</p></div><span className="cb-live-legend"><i/> {data.currency}</span></header><div className="cb-live-bars" role="img" aria-label="Monthly created pipeline value">{data.months.map((month,i)=><div className="cb-live-bar-column" key={month.label}><span className="cb-live-bar-label">{currency(month.value)}</span><motion.div className="cb-live-bar" initial={{height:0}} animate={{height:Math.max(month.value?3:0,month.value/max*168)}} transition={{duration:1.1,delay:.3+i*.035,ease:EXPO}} tabIndex={0} aria-label={`${month.label}: ${currency(month.value)}`} title={`${month.label}: ${currency(month.value)}`}/><span className="cb-faint text-[11px]">{month.label}</span></div>)}</div><footer className="cb-faint mt-3 flex justify-between border-t border-[var(--cb-line)] pt-3 text-xs"><span>Total created pipeline</span><b className="text-[var(--cb-text)]">{currency(data.months.reduce((sum,month)=>sum+month.value,0))}</b></footer></Land>
+          <Land i={3} className="cb-pane col-span-12 p-5 @[900px]:col-span-5" label="Pipeline mix"><header className="flex items-center justify-between"><h2 className="text-[15px] font-semibold">Pipeline mix</h2><div className="cb-live-tabs cb-live-subtabs"><button aria-pressed={mix==='count'} onClick={()=>setMix('count')}>Deals</button><button aria-pressed={mix==='value'} onClick={()=>setMix('value')}>Value</button></div></header><div className="cb-live-mix"><div className="cb-live-donut"><svg viewBox="0 0 160 160" aria-label="Distribution across pipelines"><circle cx="80" cy="80" r="58" fill="none" stroke="var(--cb-well)" strokeWidth="20"/>{data.pipelines.map((pipeline,i)=>{const share=(mix==='count'?pipeline.count:pipeline.value)/Math.max(1,total)*364.425;const start=offset;offset+=share;return <motion.circle key={pipeline.id} cx="80" cy="80" r="58" fill="none" stroke={tones[i%tones.length]} strokeWidth="20" strokeDasharray={`${share} ${364.425-share}`} strokeDashoffset={-start} transform="rotate(-90 80 80)" initial={{opacity:0}} animate={{opacity:1}} transition={{delay:.5+i*.1}}/>})}</svg><span><b>{mix==='count'?num(total):currency(total)}</b><small className="cb-faint">{mix==='count'?'opportunities':'pipeline value'}</small></span></div><div className="min-w-0 flex-1">{data.pipelines.map((pipeline,i)=><a className="cb-live-pipeline" href={data.links.opportunities+'?pipeline='+pipeline.id} key={pipeline.id}><i style={{background:tones[i%tones.length]}}/><span>{pipeline.name}</span><b>{mix==='count'?num(pipeline.count):currency(pipeline.value)}</b></a>)}</div></div></Land>
+          <Land i={4} className="cb-pane col-span-12 p-5 @[900px]:col-span-7" label="CRM activity"><header className="flex items-center justify-between"><div><h2 className="text-[15px] font-semibold">Activity over time</h2><p className="cb-faint mt-1 text-xs">Notes, calls and tasks created · last 12 weeks</p></div><a className="cb-btn cb-btn-sm" href={base+'/activities'}>View activity<ArrowRight size={14}/></a></header><div className="cb-live-heatmap" role="img" aria-label="Daily CRM activity">{activity.map(day=><div key={day.date} tabIndex={0} title={`${day.date}: ${day.count} activities`} aria-label={`${day.date}: ${day.count} activities`} style={{background:`var(--cb-heat-${day.count===0?0:Math.min(4,Math.ceil(day.count/peak*4))})`}}/>)}</div><footer className="cb-faint flex justify-between text-xs"><span>{num(activity.reduce((sum,day)=>sum+day.count,0))} activities recorded</span><span>Less <i className="cb-live-heat-key"/> More</span></footer></Land>
+          <Land i={5} className="cb-pane col-span-12 p-5" label="Recently updated leads"><header className="mb-4 flex items-center justify-between"><h2 className="text-[15px] font-semibold">Recently updated leads</h2><a className="cb-btn cb-btn-sm" href={data.links.leads}>View all<ArrowRight size={14}/></a></header><div className="cb-live-leads">{data.recent.map(lead=><a key={lead.id} href={lead.url} className="cb-live-lead"><span className="cb-live-avatar">{initialsOf(lead.name)}</span><span><b>{lead.name}</b><small className="cb-faint">{lead.owner}</small></span><ArrowRight size={15}/></a>)}</div></Land>
+        </div></div>
+        <p className="cb-faint mt-5 text-xs">Updated {new Date(data.updated).toLocaleString()} · {data.currency}</p>
+      </main>
+    </div>
+    {appearance&&<div className="cb-live-appearance cb-float" role="dialog" aria-label="Appearance"><header><b>Make it yours</b><button aria-label="Close appearance" onClick={()=>setAppearance(false)}><X size={16}/></button></header><nav className="cb-live-more-links" aria-label="More workspace pages">{tabs.slice(1).map(([label,url])=><a href={url} key={label}>{label}</a>)}<a href={base+'/settings/ai-connections'}>ChatGPT & Claude</a></nav><p className="cb-faint">Color palette</p><div>{(['mono','pastel','ocean','sage'] as const).map(value=><button className="cb-btn cb-btn-sm" aria-pressed={palette===value} onClick={()=>setPalette(value)} key={value}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div></div>}
+  </div></MotionConfig>;
 }

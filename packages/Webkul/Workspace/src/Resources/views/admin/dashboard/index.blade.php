@@ -6,5 +6,6 @@
     <script type="application/json" id="blacksync-dashboard-data">{!! json_encode($dashboardData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 @endsection
 @push('styles')
+    <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/dashboard.css', 'resources/js/dashboard.tsx'])
 @endpush

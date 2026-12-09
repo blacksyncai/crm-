@@ -26,7 +26,12 @@ class DashboardMetrics
             $months[] = ['label' => $start->format('M'), 'value' => (float) $leads()->whereBetween('leads.created_at', [$start, $start->copy()->endOfMonth()])->sum('lead_value')];
         }
 
+        $activityStart = now()->startOfDay()->subDays(83);
+        $activityCounts = DB::table('activities')->where('created_at', '>=', $activityStart)->when($ids !== null, fn ($query) => $query->whereIn('user_id', $ids))->selectRaw('DATE(created_at) as day, COUNT(*) as total')->groupBy('day')->pluck('total', 'day');
+        $activity = collect(range(0, 83))->map(fn ($day) => ['date' => $activityStart->copy()->addDays($day)->toDateString(), 'count' => (int) ($activityCounts[$activityStart->copy()->addDays($day)->toDateString()] ?? 0)])->all();
+
         return [
+            'activity' => $activity,
             'owner' => $user->name, 'currency' => config('app.currency', 'USD'),
             'leads' => (clone $organizations)->count(),
             'contacts' => app(PersonRepository::class)->getModel()->newQuery()->when($ids !== null, fn ($query) => $query->whereIn('user_id', $ids))->count(),
