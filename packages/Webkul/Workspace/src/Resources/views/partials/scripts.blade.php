@@ -4,6 +4,7 @@
 
     const config = {
         csrf: document.querySelector('meta[name="csrf-token"]').content,
+        loginUrl: @json(route('admin.session.create')),
         currency: @json(core()->currencySymbol(config('app.currency'))),
         searchUrl: @json(route('admin.workspace.search')),
         smartViewUrl: @json(route('admin.workspace.smart_views.store')),
@@ -11,6 +12,8 @@
         notificationsCountUrl: @json(route('admin.workspace.notifications.count')),
         notificationsReadAllUrl: @json(route('admin.workspace.notifications.read_all')),
         messages: {
+            sessionExpired: @json(trans('workspace::app.common.session-expired')),
+            signInAgain: @json(trans('workspace::app.common.sign-in-again')),
             bulkResult: @json(trans('workspace::app.focus.bulk-result', ['done' => '__DONE__', 'failed' => '__FAILED__'])),
             noNotifications: @json(trans('workspace::app.notifications.empty')),
             copied: @json(trans('workspace::app.common.copied')),
@@ -55,6 +58,12 @@
             body: body ? JSON.stringify(body) : undefined,
         });
 
+        if (response.redirected && new URL(response.url).pathname === new URL(config.loginUrl).pathname) {
+            const error = new Error(config.messages.sessionExpired);
+            error.data = { login_url: config.loginUrl };
+            throw error;
+        }
+
         let data = {};
 
         try { data = await response.json(); } catch (e) { /* empty body */ }
@@ -64,6 +73,7 @@
 
             const error = new Error(firstError || data.message || config.messages.error);
 
+            if (response.status === 419) { error.message = config.messages.sessionExpired; data.login_url = config.loginUrl; }
             error.data = data;
 
             throw error;
@@ -190,6 +200,19 @@
                         input.insertAdjacentElement('afterend', node);
                     }
                 });
+            }
+
+            if (error.data && error.data.login_url) {
+                const node = document.createElement('div');
+                node.className = 'ws-error';
+                node.setAttribute('role', 'alert');
+                node.textContent = error.message + ' ';
+                const link = document.createElement('a');
+                link.href = config.loginUrl;
+                link.className = 'ws-link';
+                link.textContent = config.messages.signInAgain;
+                node.append(link);
+                (form.querySelector('.ws-modal-body') || form).append(node);
             }
 
             ws.toast(error.message, true);
@@ -1140,3 +1163,5 @@
     });
 })();
 </script>
+
+<script>document.addEventListener('change',event=>{if(!event.target.matches('[data-ws-invite-role]'))return;const help=event.target.closest('form').querySelector('[data-ws-role-description]');if(help)help.textContent=event.target.selectedOptions[0]?.dataset.description||'';});</script>

@@ -49,6 +49,8 @@ return [
     ],
 
     'common' => [
+        'session-expired' => 'Your session expired. Sign in again, then retry. Nothing was sent.',
+        'sign-in-again' => 'Sign in again',
         'today' => 'Today',
         'tomorrow' => 'Tomorrow',
         'yesterday' => 'Yesterday',

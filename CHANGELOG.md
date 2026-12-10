@@ -9,6 +9,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 * [fixed] Attached synced mailbox messages to unassigned contacts (such as those imported from another CRM) and matched contact emails case-insensitively, so they appear on the lead timeline.
 
 * [fixed] Stopped Railway deploys from resetting the administrator's password to `ADMIN_PASSWORD`; it now only replaces the stock installer login, or any login when `ADMIN_PASSWORD_FORCE=1`.
+* [fixed] Return clear session-expiry responses for invitation requests instead of a generic 500, with a sign-in recovery link.
+
+* [feature] Added Manager, Sales Rep and Viewer team roles, permission-aware invite access choices and a least-privilege invitation default.
 
 * [feature] Added Clerk sign-in and account security, verified-email linking to existing members or invitations, server-side session verification and revocation, with encrypted setup and the existing login retained during migration.
 

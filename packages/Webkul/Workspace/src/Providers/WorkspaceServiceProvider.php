@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -15,6 +16,7 @@ use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\Exceptions\Handler;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
@@ -34,6 +36,7 @@ class WorkspaceServiceProvider extends ServiceProvider
         config(['app.name' => config('workspace.brand.name', 'BlackSync CRM')]);
         $this->app->booted(function () {
             View::prependNamespace('admin', __DIR__.'/../Resources/views/admin');
+            $this->app->bind(ExceptionHandler::class, Handler::class);
         });
         Route::middleware(['web', 'admin_locale', 'user'])
             ->prefix(config('app.admin_path').'/workspace')

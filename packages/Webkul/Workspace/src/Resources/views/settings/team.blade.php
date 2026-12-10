@@ -4,6 +4,7 @@
     $presenter = \Webkul\Workspace\Services\Presenter::class;
     $me = auth()->guard('user')->user();
     $scopes = trans('workspace::app.team.scopes');
+    $defaultInviteRole = $roles->firstWhere('name', 'Sales Rep') ?? $roles->first();
 @endphp
 
 @section('title', trans('workspace::app.team.title'))
@@ -15,6 +16,7 @@
             <p>@lang('workspace::app.team.intro')</p>
         </div>
         <div class="ws-page-actions">
+            @if(bouncer()->hasPermission('settings.user.roles'))<a class="ws-btn" href="{{ route('admin.settings.roles.index') }}">Manage roles</a>@endif
             <button type="button" class="ws-btn is-primary" data-ws-open="ws-invite">@include('workspace::partials.icon', ['name' => 'send', 'size' => 14]) @lang('workspace::app.team.invite')</button>
         </div>
     </header>
@@ -141,17 +143,18 @@
                 <div class="ws-field-row">
                     <div class="ws-field">
                         <label>@lang('workspace::app.team.role')</label>
-                        <select class="ws-select" name="role_id" required>
+                        <select class="ws-select" name="role_id" required data-ws-invite-role>
                             @foreach ($roles as $role)
-                                <option value="{{ $role->id }}">{{ $role->name }}</option>
+                                <option value="{{ $role->id }}" data-description="{{ $role->description }}" @selected($defaultInviteRole?->id === $role->id)>{{ $role->name }}</option>
                             @endforeach
                         </select>
+                        <small class="ws-help" data-ws-role-description>{{ $defaultInviteRole?->description }}</small>
                     </div>
                     <div class="ws-field">
                         <label>@lang('workspace::app.team.scope')</label>
                         <select class="ws-select" name="view_permission">
-                            @foreach ($scopes as $value => $label)
-                                <option value="{{ $value }}">{{ $label }}</option>
+                            @foreach ($inviteScopes as $value => $label)
+                                <option value="{{ $value }}" @selected($value === 'individual')>{{ $label }}</option>
                             @endforeach
                         </select>
                     </div>

@@ -55,6 +55,7 @@ class TeamController extends Controller
             'invitations' => $invitations,
             'roles' => $this->assignableRoles(),
             'allRoles' => $this->roleRepository->all(),
+            'inviteScopes' => array_filter(trans('workspace::app.team.scopes'), fn ($key) => $this->currentUser()->role?->permission_type === 'all' || (self::SCOPE_RANK[$key] ?? 0) <= (self::SCOPE_RANK[$this->currentUser()->view_permission] ?? 0), ARRAY_FILTER_USE_KEY),
             'canManage' => fn ($user) => $this->canManageUser($user),
         ]);
     }

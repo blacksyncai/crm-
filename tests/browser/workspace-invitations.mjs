@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {chromium} from '@playwright/test';
+const base=process.env.CRM_BASE_URL||'http://localhost:3000';
+assert.ok(['localhost','127.0.0.1'].includes(new URL(base).hostname),'Use a disposable local database and MAIL_MAILER=array.');
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
+const context=await browser.newContext({viewport:{width:1440,height:1000}});const page=await context.newPage();page.setDefaultTimeout(15000);
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+async function login(){await page.goto(base+'/admin/login');await page.locator('[name=email]').fill('admin@example.com');await page.locator('[name=password]').fill('admin123');await page.getByRole('button',{name:'Sign In',exact:true}).click();await page.waitForURL(/admin\/(dashboard|workspace)/)}
+await login();await page.goto(base+'/admin/workspace/settings/team');await page.locator('[data-ws-open=ws-invite]').click();
+const modal=page.locator('#ws-invite');const role=modal.locator('[name=role_id]');
+const names=await role.locator('option').allTextContents();for(const name of ['Manager','Sales Rep','Viewer'])assert.ok(names.includes(name));
+assert.equal(await role.locator('option:checked').innerText(),'Sales Rep');assert.equal(await modal.locator('[name=view_permission]').inputValue(),'individual');
+await modal.locator('[name=emails]').fill('expired-session@example.test');await context.clearCookies();
+const expired=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/team/invitations'));
+await modal.locator('[type=submit]').click();assert.equal((await expired).status(),419);await modal.locator('.ws-error a').waitFor();assert.ok((await modal.innerText()).includes('session expired'));assert.ok(!(await modal.innerText()).includes('500'));
+await login();await page.goto(base+'/admin/workspace/settings/team');await page.locator('[data-ws-open=ws-invite]').click();
+const email=`invite-browser-${Date.now()}@example.test`;await modal.locator('[name=emails]').fill(email);await modal.locator('[type=submit]').click();await page.waitForLoadState('networkidle');await page.getByText(email,{exact:true}).waitFor();
+const row=page.locator('tr').filter({has:page.getByText(email,{exact:true})});assert.ok((await row.innerText()).includes('Sales Rep'));
+const linkButton=row.locator('[data-ws-copy-result]');const linkEndpoint=await linkButton.getAttribute('data-ws-post');
+const invitationUrl=await page.evaluate(async endpoint=>{const response=await fetch(endpoint,{method:'POST',headers:{Accept:'application/json','X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content}});if(!response.ok)throw new Error('Could not copy invitation');return(await response.json()).url},linkEndpoint);
+const memberContext=await browser.newContext();const member=await memberContext.newPage();await member.goto(invitationUrl);await member.locator('[name=name]').fill('Invited Sales Rep');await member.locator('[name=password]').fill('LocalInvite123!');await member.locator('[name=password_confirmation]').fill('LocalInvite123!');await member.locator('button[type=submit]').click();await member.waitForURL(/admin\/(dashboard|workspace)/);assert.equal(await member.locator('body').getAttribute('data-theme'),'light');
+await page.locator('[data-ws-open=ws-invite]').click();await role.selectOption({label:'Viewer'});assert.ok((await modal.locator('[data-ws-role-description]').innerText()).includes('Cannot edit'));await page.screenshot({path:'/workspace/scratch/team-invite-fixed.png'});
+assert.deepEqual(errors,[]);console.log('PASS role choices/defaults, real expired-session recovery, invitation creation and link acceptance with Sales Rep access');await browser.close();
