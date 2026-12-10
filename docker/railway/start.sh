@@ -41,7 +41,9 @@ php artisan tinker --execute='if (! \Webkul\User\Models\User::query()->exists())
 
 
 if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then
-    php artisan tinker --execute='$u = \Webkul\User\Models\User::orderBy("id")->first(); if ($u) { $u->email = getenv("ADMIN_EMAIL"); $u->password = bcrypt(getenv("ADMIN_PASSWORD")); $u->save(); echo "Admin login updated\n"; }'
+    # Only replace the stock installer login. A password the admin changed (or reset)
+    # is kept across deploys; set ADMIN_PASSWORD_FORCE=1 for a one-off recovery reset.
+    php artisan tinker --execute='$u = \Webkul\User\Models\User::orderBy("id")->first(); if ($u && (getenv("ADMIN_PASSWORD_FORCE") === "1" || $u->email === "admin@example.com" || \Illuminate\Support\Facades\Hash::check("admin123", $u->password))) { $u->email = getenv("ADMIN_EMAIL"); $u->password = bcrypt(getenv("ADMIN_PASSWORD")); $u->save(); echo "Admin login updated\n"; } else { echo "Admin login left unchanged\n"; }'
 else
     echo "WARNING: ADMIN_EMAIL / ADMIN_PASSWORD are not set; the default admin@example.com / admin123 login is active." >&2
 fi

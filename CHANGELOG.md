@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Stopped Railway deploys from resetting the administrator's password to `ADMIN_PASSWORD`; it now only replaces the stock installer login, or any login when `ADMIN_PASSWORD_FORCE=1`.
+
 * [feature] Added Clerk sign-in and account security, verified-email linking to existing members or invitations, server-side session verification and revocation, with encrypted setup and the existing login retained during migration.
 
 * [fixed] Restricted automatic email alerts to newly created leads, kept fit scores and routine activity in-app, and suppressed previously queued non-lead alerts at delivery time.
