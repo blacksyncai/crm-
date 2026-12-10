@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'clerk' => [
+        'publishable_key' => env('CLERK_PUBLISHABLE_KEY'),
+        'secret_key' => env('CLERK_SECRET_KEY'),
+    ],
+
     'brand' => [
         'name' => env('WORKSPACE_BRAND_NAME', 'BlackSync CRM'),
     ],

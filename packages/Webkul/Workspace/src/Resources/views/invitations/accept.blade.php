@@ -19,6 +19,12 @@
             </div>
 
             @if ($valid)
+                @if(app(\Webkul\Workspace\Services\ClerkAuth::class)->configured())
+                    <p class="ws-muted">Join with the invited email address: <strong>{{ $invitation->email }}</strong>. Your assigned role will be applied after you verify it.</p>
+                    <a class="ws-btn is-primary" href="{{ route('admin.workspace.clerk.login',['signup'=>1]) }}" style="width:100%;justify-content:center;margin:16px 0">Accept with Clerk</a>
+                    <p class="ws-help">You can also use the existing account setup below during migration.</p>
+                @endif
+
                 <h1>@lang('workspace::app.team.join.title', ['app' => config('app.name')])</h1>
                 <p>@lang('workspace::app.team.join.intro', ['name' => $invitation->inviter?->name ?? config('app.name'), 'role' => $invitation->role?->name])</p>
 

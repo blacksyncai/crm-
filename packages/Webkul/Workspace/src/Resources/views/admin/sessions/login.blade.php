@@ -14,7 +14,10 @@
             <div class="box-shadow flex min-w-[300px] flex-col rounded-md bg-white dark:bg-gray-900">
                 {!! view_render_event('admin.sessions.login.form_controls.before') !!}
 
-                <!-- Login Form -->
+                @if(app(\Webkul\Workspace\Services\ClerkAuth::class)->configured())
+                <div style="padding:20px"><a href="{{ route('admin.workspace.clerk.login') }}" style="display:block;border-radius:999px;background:#14202a;color:white;text-align:center;padding:12px;font-weight:600">Continue with Clerk</a><p style="margin-top:10px;font-size:12px;color:#65707c;text-align:center">Google, Microsoft and your Clerk sign-in options</p></div>
+            @endif
+            <!-- Login Form -->
                 <x-admin::form :action="route('admin.session.store')">
                     <p class="p-4 text-xl font-bold text-gray-800 dark:text-white">
                         @lang('admin::app.users.login.title')

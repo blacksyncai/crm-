@@ -75,6 +75,7 @@ return [
         'name' => 'workspace::app.acl.settings',
         'route' => [
             'admin.workspace.providers.update',
+            'admin.workspace.clerk.settings',
             'admin.workspace.settings.general',
             'admin.workspace.settings.test_email',
             'admin.workspace.settings.integrations.index',

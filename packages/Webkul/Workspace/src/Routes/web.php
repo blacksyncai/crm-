@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AiController;
+use Webkul\Workspace\Http\Controllers\ClerkController;
 use Webkul\Workspace\Http\Controllers\ContactController;
 use Webkul\Workspace\Http\Controllers\ConversationController;
 use Webkul\Workspace\Http\Controllers\EmailController;
@@ -161,3 +162,5 @@ Route::controller(OpportunityAgentController::class)->prefix('blacksync')->group
 
     Route::post('{id}/analyze', 'analyze')->whereNumber('id')->name('admin.workspace.blacksync.analyze');
 });
+
+Route::get('settings/authentication', [ClerkController::class, 'settings'])->name('admin.workspace.clerk.settings');

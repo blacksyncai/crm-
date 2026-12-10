@@ -17,6 +17,7 @@ use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
+use Webkul\Workspace\Http\Middleware\ClerkSession;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
@@ -49,6 +50,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         $this->loadViewsFrom(__DIR__.'/../Resources/views', 'workspace');
 
         $this->configureMail();
+
+        app('router')->pushMiddlewareToGroup('web', ClerkSession::class);
 
         Route::get('/.well-known/oauth-protected-resource', [McpController::class, 'protectedResource']);
         Route::get('/.well-known/oauth-protected-resource/mcp', [McpController::class, 'protectedResource']);

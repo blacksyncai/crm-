@@ -28,6 +28,7 @@
     "components/**/*.tsx",
     "lib/**/*.ts",
     "resources/js/dashboard.tsx",
-    "resources/js/workspace-theme.ts"
+    "resources/js/workspace-theme.ts",
+    "resources/js/clerk-auth.ts"
   ]
 }

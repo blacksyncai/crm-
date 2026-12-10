@@ -27,8 +27,14 @@
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-B-3lx6OZ.css",
+    "file": "assets/dashboard-DUUZ3Xlf.css",
     "src": "resources/css/dashboard.css",
+    "isEntry": true
+  },
+  "resources/js/clerk-auth.ts": {
+    "file": "assets/clerk-auth-CVoZXKey.js",
+    "name": "clerk-auth",
+    "src": "resources/js/clerk-auth.ts",
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {

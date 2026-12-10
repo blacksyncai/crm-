@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added Clerk sign-in and account security, verified-email linking to existing members or invitations, server-side session verification and revocation, with encrypted setup and the existing login retained during migration.
+
 * [fixed] Restricted automatic email alerts to newly created leads, kept fit scores and routine activity in-app, and suppressed previously queued non-lead alerts at delivery time.
 
 * [feature] Added the BlackSync opportunity agent: every company is scored 0-100 on how well BlackSync's AI phone agents fit it, from its CRM history and public website (CRM, chat, booking and ad tools, lead capture, industry), with use cases, integration points, an opening pitch and next step. Uses Mistral when `MISTRAL_API_KEY` is set and a rule-based score otherwise; runs hourly on unanalyzed or stale companies, shows on a ranked board and the lead page, and notifies owners of hot fits.

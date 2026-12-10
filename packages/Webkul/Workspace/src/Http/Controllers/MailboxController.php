@@ -5,9 +5,11 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Webkul\Workspace\Jobs\SyncMailbox;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Services\ClerkAuth;
 use Webkul\Workspace\Services\Connections;
 
 class MailboxController extends Controller
@@ -32,14 +34,23 @@ class MailboxController extends Controller
     public function settings(string $provider)
     {
         abort_unless(bouncer()->hasPermission('workspace.settings'), 403);
-        abort_unless(in_array($provider, ['google', 'microsoft', 'plivo', 'ai']), 404);
+        abort_unless(in_array($provider, ['google', 'microsoft', 'plivo', 'ai', 'clerk']), 404);
         $data = request()->validate([
+            'publishable_key' => ['nullable', 'string', 'max:1000', 'regex:/^pk_(test|live)_[A-Za-z0-9_+\/=\-]+$/'],
+            'secret_key' => ['nullable', 'string', 'max:1000', 'regex:/^sk_(test|live)_[A-Za-z0-9_\-]+$/'],
             'client_id' => 'nullable|string|max:500', 'client_secret' => 'nullable|string|max:4000',
             'auth_id' => 'nullable|alpha_num|max:100', 'auth_token' => 'nullable|string|max:500',
             'api_key' => 'nullable|string|max:4000', 'model' => 'nullable|string|max:100', 'voice_agent_id' => 'nullable|integer',
             'forward_number' => ['nullable', 'regex:/^\+[1-9][0-9]{7,14}$/'],
             'from_number' => ['nullable', 'regex:/^\+[1-9][0-9]{7,14}$/'],
         ]);
+        if ($provider === 'clerk' && ! empty($data['publishable_key'])) {
+            try {
+                app(ClerkAuth::class)->issuer($data['publishable_key']);
+            } catch (\RuntimeException $exception) {
+                throw ValidationException::withMessages(['publishable_key' => $exception->getMessage()]);
+            }
+        }
         $this->settings->saveSettings($provider, $data);
 
         return response()->json(['message' => 'Provider settings saved.']);
