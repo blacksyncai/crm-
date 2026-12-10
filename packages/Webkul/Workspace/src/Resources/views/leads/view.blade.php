@@ -40,6 +40,8 @@
                 @endif
             </div>
 
+            <section class="ws-card-box" style="margin-top:16px"><header class="ws-card-box-head">Industry</header><div class="ws-card-box-body"><a class="ws-link" href="{{ route('admin.workspace.industries.show',$industry?->id ?? 'unclassified') }}">{{ $industry?->name ?? 'Unclassified' }}</a>
+            @if($canEdit)<details style="margin-top:10px"><summary>Assign industry</summary><form method="POST" action="{{ route('admin.workspace.industries.bulk') }}">@csrf<input type="hidden" name="records[]" value="organization:{{ $organization->id }}"><input type="hidden" name="set_industry" value="1"><select class="ws-select" name="industry_id" aria-label="Industry"><option value="">Unclassified</option>@foreach($industries as $option)<option value="{{ $option->id }}" @selected($industry?->id===$option->id)>{{ $option->name }}</option>@endforeach</select><button class="ws-btn is-sm" type="submit">Save industry</button></form></details>@endif</div></section>
             <dl class="ws-kv">
                 <dt>@lang('workspace::app.leads.view.owner')</dt>
                 <dd>{{ $organization->user?->name ?? trans('workspace::app.common.unassigned') }}</dd>

@@ -10,6 +10,7 @@ use Illuminate\View\View;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\User\Repositories\UserRepository;
+use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Services\Presenter;
 
 class OpportunityController extends Controller
@@ -158,6 +159,7 @@ class OpportunityController extends Controller
             ->where('leads.lead_pipeline_id', $pipelineId);
 
         $this->applyOwnerFilter($query, request('owner'));
+        app(IndustryRepository::class)->filterRelated($query, 'lead', request('industry'));
 
         if ($search = trim((string) request('q'))) {
             $query->where(function ($query) use ($search) {

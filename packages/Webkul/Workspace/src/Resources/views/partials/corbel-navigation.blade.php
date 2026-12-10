@@ -10,6 +10,7 @@
         ['Voice agents', route('admin.workspace.platform.index', 'voice_agent'), 'phone', $cwKind === 'voice_agent', 'workspace'],
         ['Connections', route('admin.workspace.mailboxes.index'), 'plug', $is('admin.workspace.mailboxes.*'), 'workspace'],
     ];
+    $cwPrimary[] = ['Industries', route('admin.workspace.industries.index'), 'layers', $is('admin.workspace.industries.*'), 'workspace'];
     $cwExtra = [
         ['Contacts', route('admin.workspace.contacts.index'), 'user', $is('admin.workspace.contacts.*'), 'workspace'],
         ['Activities', route('admin.workspace.activities.index'), 'calendar', $is('admin.workspace.activities.*'), 'workspace'],
@@ -24,7 +25,7 @@
         ['Notifications', route('admin.workspace.notifications.index'), 'bell', $is('admin.workspace.notifications.*'), 'workspace'],
         ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'],
     ];
-    $cwDock = [$cwPrimary[2], $cwPrimary[1], $cwExtra[3], $cwExtra[4], $cwExtra[7], $cwExtra[11]];
+    $cwDock = [$cwPrimary[8], $cwPrimary[2], $cwPrimary[1], $cwExtra[3], $cwExtra[4], $cwExtra[7], $cwExtra[11]];
 @endphp
 <header class="cw-header">
     <a href="{{ bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index') }}" class="cw-brand"><img src="{{ asset('branding/blacksync-icon.svg') }}" width="40" height="40" alt="BlackSync"><span><b>BlackSync</b><small>Your sales workspace</small></span></a>

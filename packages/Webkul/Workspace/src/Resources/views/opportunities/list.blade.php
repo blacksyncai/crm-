@@ -51,7 +51,7 @@
                 @forelse ($leads as $lead)
                     @php $organization = $lead->person?->organization; @endphp
                     <tr>
-                        <td style="padding-left: 24px;" class="ws-cell-truncate"><a class="ws-link" href="{{ route('admin.leads.view', $lead->id) }}">{{ $lead->title }}</a></td>
+                        <td style="padding-left: 24px;" class="ws-cell-truncate"><a class="ws-link" href="{{ route('admin.leads.view', $lead->id) }}">{{ $lead->title }}</a><br>@include('workspace::industries.badge', ['lead'=>$lead])</td>
                         <td class="ws-cell-truncate">
                             @if ($organization)
                                 <a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a>

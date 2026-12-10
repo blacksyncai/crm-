@@ -101,6 +101,7 @@ return [
     ],
 
     'nav' => [
+        'industries' => 'Industries',
         'inbox' => 'Inbox',
         'done' => 'Done',
         'future' => 'Future',

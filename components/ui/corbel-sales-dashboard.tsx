@@ -2974,8 +2974,8 @@ function BlackSyncLiveDashboard({data}: {data: import('./blacksync-live-dashboar
   const currency=(value:number)=>new Intl.NumberFormat(undefined,{style:'currency',currency:data.currency,maximumFractionDigits:0}).format(value);
   const go=(url:string)=>location.assign(url);
   const base=data.links.inbox.replace(/\/workspace\/?$/, '/workspace');
-  const tabs=[['Dashboard','#'],['Leads',data.links.leads],['Pipeline',data.links.opportunities],['Inbox',data.links.inbox],['Workflows',data.links.workflows],['Voice agents',base+'/records/voice_agent'],['Connections',base+'/settings/connections']];
-  const dock=[{label:'Pipeline',url:data.links.opportunities,icon:Kanban},{label:'Leads',url:data.links.leads,icon:Users},{label:'Client tickets',url:base+'/records/ticket',icon:MessageSquareHeart},{label:'Custom objects',url:base+'/records/object',icon:Package},{label:'Reports',url:data.links.reports,icon:ChartColumn},{label:'Settings',url:base+'/settings',icon:Settings}];
+  const tabs=[['Dashboard','#'],['Leads',data.links.leads],['Pipeline',data.links.opportunities],['Inbox',data.links.inbox],['Workflows',data.links.workflows],['Voice agents',base+'/records/voice_agent'],['Connections',base+'/settings/connections'],['Industries',base+'/industries']];
+  const dock=[{label:'Industries',url:base+'/industries',icon:Package},{label:'Pipeline',url:data.links.opportunities,icon:Kanban},{label:'Leads',url:data.links.leads,icon:Users},{label:'Client tickets',url:base+'/records/ticket',icon:MessageSquareHeart},{label:'Custom objects',url:base+'/records/object',icon:Package},{label:'Reports',url:data.links.reports,icon:ChartColumn},{label:'Settings',url:base+'/settings',icon:Settings}];
   const max=Math.max(1,...data.months.map(month=>month.value));
   const total=data.pipelines.reduce((sum,pipeline)=>sum+(mix==='count'?pipeline.count:pipeline.value),0);
   const tones=['var(--cb-c1)','var(--cb-c2)','var(--cb-c3)','var(--cb-c4)','var(--cb-c5)'];

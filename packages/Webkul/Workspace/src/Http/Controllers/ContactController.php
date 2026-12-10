@@ -5,6 +5,7 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Webkul\Contact\Repositories\PersonRepository;
+use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
 
 class ContactController extends Controller
@@ -27,6 +28,7 @@ class ContactController extends Controller
             ->with(['organization', 'user']);
 
         $this->applyOwnerFilter($query, request('owner'));
+        app(IndustryRepository::class)->filterRelated($query, 'person', request('industry'));
 
         if ($search = trim((string) request('q'))) {
             $query->where(function ($query) use ($search) {

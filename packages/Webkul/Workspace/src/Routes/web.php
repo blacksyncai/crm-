@@ -8,6 +8,7 @@ use Webkul\Workspace\Http\Controllers\ContactController;
 use Webkul\Workspace\Http\Controllers\ConversationController;
 use Webkul\Workspace\Http\Controllers\EmailController;
 use Webkul\Workspace\Http\Controllers\InboxController;
+use Webkul\Workspace\Http\Controllers\IndustryController;
 use Webkul\Workspace\Http\Controllers\LeadController;
 use Webkul\Workspace\Http\Controllers\MailboxController;
 use Webkul\Workspace\Http\Controllers\McpController;
@@ -164,3 +165,12 @@ Route::controller(OpportunityAgentController::class)->prefix('blacksync')->group
 });
 
 Route::get('settings/authentication', [ClerkController::class, 'settings'])->name('admin.workspace.clerk.settings');
+
+Route::controller(IndustryController::class)->prefix('industries')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.industries.index');
+    Route::post('', 'store')->name('admin.workspace.industries.store');
+    Route::post('bulk', 'bulk')->name('admin.workspace.industries.bulk');
+    Route::post('classify', 'classify')->name('admin.workspace.industries.classify');
+    Route::get('{id}', 'show')->where('id', '[0-9]+|unclassified')->name('admin.workspace.industries.show');
+    Route::put('{id}', 'update')->whereNumber('id')->name('admin.workspace.industries.update');
+});

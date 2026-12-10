@@ -20,6 +20,7 @@ use Webkul\Workspace\Models\AiBriefProxy;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
+use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
@@ -69,6 +70,8 @@ class LeadController extends Controller
         $ids = $organizations->pluck('id')->all();
 
         return view('workspace::leads.index', [
+            'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
+            'industryMap' => app(IndustryRepository::class)->companyMap($ids),
             'organizations' => $organizations,
             'statuses' => $this->leadStatusRepository->ordered()->keyBy('id'),
             'statusMap' => $this->leadStatusRepository->statusMap($ids),
@@ -142,6 +145,8 @@ class LeadController extends Controller
         $statusId = $this->leadStatusRepository->statusMap([$organization->id])[$organization->id] ?? null;
 
         return view('workspace::leads.view', [
+            'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
+            'industry' => app(IndustryRepository::class)->companyMap([$id])->get($id),
             'labels' => DB::table('workspace_lead_labels')->where('organization_id', $id)->pluck('label')->all(),
             'relatedRecords' => app(RecordRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->get(),
             'workflows' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'workflow')->where('status', 'active')->get(),
@@ -319,6 +324,7 @@ class LeadController extends Controller
         $query = $this->organizationRepository->getModel()->newQuery()->select('organizations.*');
 
         $this->applyOwnerFilter($query, request('owner'));
+        app(IndustryRepository::class)->filterCompanies($query, request('industry'));
 
         if ($search = trim((string) request('q'))) {
             $query->where(function ($query) use ($search) {

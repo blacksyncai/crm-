@@ -1,4 +1,5 @@
 <form method="GET" class="ws-toolbar" data-ws-autosubmit>
+<select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
     @if (! empty($keep))
         @foreach ($keep as $key => $value)
             <input type="hidden" name="{{ $key }}" value="{{ $value }}">

@@ -25,6 +25,7 @@ return [
             'admin.workspace.activities.index',
             'admin.workspace.conversations.index',
             'admin.workspace.reports.index',
+            'admin.workspace.industries.index', 'admin.workspace.industries.show',
             'admin.workspace.search',
             'admin.workspace.notifications.index',
             'admin.workspace.notifications.count',
@@ -42,6 +43,7 @@ return [
         'key' => 'workspace.edit',
         'name' => 'workspace::app.acl.edit',
         'route' => [
+            'admin.workspace.industries.store', 'admin.workspace.industries.update', 'admin.workspace.industries.bulk', 'admin.workspace.industries.classify',
             'admin.workspace.platform.store',
             'admin.workspace.platform.update',
             'admin.workspace.leads.labels', 'admin.workspace.leads.important',

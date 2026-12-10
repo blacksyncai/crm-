@@ -30,6 +30,7 @@
     </div>
 
     <form method="GET" class="ws-toolbar" data-ws-autosubmit>
+        <select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
         @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif
         @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="direction" value="{{ $direction }}">@endif
 
@@ -120,7 +121,7 @@
                             <td class="is-check"><input type="checkbox" class="ws-checkbox" data-ws-check value="{{ $organization->id }}"></td>
                         @endif
                         <td class="ws-cell-truncate" @if (! $canEdit) style="padding-left: 24px;" @endif>
-                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($organization->name) }}; margin-right: 8px;">{{ $presenter::initials($organization->name) }}</span><a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a>
+                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($organization->name) }}; margin-right: 8px;">{{ $presenter::initials($organization->name) }}</span><a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a><br><a class="ws-muted" href="{{ route('admin.workspace.industries.show', $industryMap->get($organization->id)?->id ?? 'unclassified') }}">{{ $industryMap->get($organization->id)?->name ?? 'Unclassified' }}</a>
                         </td>
                         <td class="ws-nowrap">
                             @if ($phone)<a href="tel:{{ $phone }}" class="ws-btn is-ghost is-sm is-icon" title="{{ $phone }}">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14])</a>@endif

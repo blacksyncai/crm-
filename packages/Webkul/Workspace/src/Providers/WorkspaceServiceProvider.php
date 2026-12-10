@@ -13,6 +13,7 @@ use Webkul\Email\Models\EmailProxy;
 use Webkul\Workspace\Ai\Assistant;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
+use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
@@ -22,6 +23,7 @@ use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Notifications\EventSubscriber;
+use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
 
@@ -92,6 +94,7 @@ class WorkspaceServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                IndustriesCommand::class,
                 MailboxesCommand::class,
                 SyncCommand::class,
                 ImportSnapshotCommand::class,
@@ -101,6 +104,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('workspace:industries')->everyFifteenMinutes()->withoutOverlapping();
+
             $schedule->command('workspace:mailboxes')->everyMinute()->withoutOverlapping();
 
             $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
@@ -108,6 +113,11 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
 
             $schedule->command('workspace:blacksync-scan')->hourly()->withoutOverlapping();
+        });
+
+        View::composer(['workspace::contacts.index', 'workspace::opportunities.index', 'workspace::opportunities.list'], function ($view) {
+            $repository = app(IndustryRepository::class);
+            $view->with(['industries' => $repository->all()->sortBy('name'), 'industryAssignments' => $repository->assignmentMap()]);
         });
 
         View::composer(['workspace::layouts.app', 'workspace::leads.view'], function ($view) {

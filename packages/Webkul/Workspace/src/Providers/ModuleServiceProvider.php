@@ -7,6 +7,7 @@ use Webkul\Workspace\Models\AiBrief;
 use Webkul\Workspace\Models\BlacksyncFit;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Models\Industry;
 use Webkul\Workspace\Models\Integration;
 use Webkul\Workspace\Models\Invitation;
 use Webkul\Workspace\Models\LeadStatus;
@@ -20,6 +21,7 @@ use Webkul\Workspace\Models\SyncRun;
 class ModuleServiceProvider extends BaseModuleServiceProvider
 {
     protected $models = [
+        Industry::class,
         Record::class,
         Connection::class,
         Communication::class,

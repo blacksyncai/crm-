@@ -28,6 +28,7 @@
     </div>
 
     <form method="GET" class="ws-toolbar" data-ws-autosubmit>
+<select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
         @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif
         <div class="ws-search-inline">
             @include('workspace::partials.icon', ['name' => 'search', 'size' => 14])
@@ -76,7 +77,7 @@
                     @endphp
                     <tr>
                         <td style="padding-left: 24px;" class="ws-cell-truncate">
-                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($person->name) }}; margin-right: 8px;">{{ $presenter::initials($person->name) }}</span><a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a>
+                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($person->name) }}; margin-right: 8px;">{{ $presenter::initials($person->name) }}</span><a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a><br>@include('workspace::industries.badge', ['person'=>$person])
                         </td>
                         <td class="ws-muted ws-cell-truncate">{{ $person->job_title }}</td>
                         <td class="ws-cell-truncate">
