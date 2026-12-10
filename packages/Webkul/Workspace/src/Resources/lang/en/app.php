@@ -485,7 +485,7 @@ return [
             'email-policy' => 'Automatic emails are limited to new leads. Hot-fit scores, reminders, sync results and routine updates stay inside the CRM. Invitations and password resets still send when requested.',
             'title' => 'Notification preferences',
             'intro' => 'Choose what you want to hear about. Notifications appear under the bell; email copies go to :email.',
-            'email' => 'Also send me an email for each notification',
+            'email' => 'Email me when a new lead arrives',
             'email-off' => 'Email delivery is not set up on this server yet (add RESEND_API_KEY), so only in-app notifications are sent.',
             'in-app' => 'Notify me when',
             'saved' => 'Notification preferences saved.',
