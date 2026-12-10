@@ -6,6 +6,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Webkul\Workspace\Models\NotificationSettingProxy;
 
 /**
  * The email copy of a workspace notification. The in-app copy is stored by the Notifier.
@@ -26,6 +27,20 @@ class WorkspaceNotification extends Notification implements ShouldQueue
     public function via(object $notifiable): array
     {
         return $this->channels;
+    }
+
+    /** Recheck at delivery time so old queued score/reminder emails are discarded. */
+    public function shouldSend(object $notifiable, string $channel): bool
+    {
+        if ($channel !== 'mail') {
+            return true;
+        }
+        $settings = NotificationSettingProxy::modelClass()::query()->find($notifiable->id);
+
+        return (bool) $notifiable->status && Notifier::mailEnabled()
+            && in_array($this->type, Notifier::EMAIL_TYPES, true)
+            && ($settings?->email_enabled ?? true)
+            && ! in_array($this->type, $settings?->muted_types ?? [], true);
     }
 
     public function toMail(object $notifiable): MailMessage

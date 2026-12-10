@@ -48,7 +48,7 @@ class EventSubscriber
             return;
         }
 
-        $this->notifier->send($organization->user_id, 'lead_assigned', [
+        $this->notifier->send($organization->user_id, $created ? 'lead_created' : 'lead_assigned', [
             'name' => $organization->name,
         ], route('admin.workspace.leads.view', $organization->id));
     }

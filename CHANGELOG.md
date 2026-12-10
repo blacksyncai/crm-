@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Restricted automatic email alerts to newly created leads, kept fit scores and routine activity in-app, and suppressed previously queued non-lead alerts at delivery time.
+
 * [feature] Added the BlackSync opportunity agent: every company is scored 0-100 on how well BlackSync's AI phone agents fit it, from its CRM history and public website (CRM, chat, booking and ad tools, lead capture, industry), with use cases, integration points, an opening pitch and next step. Uses Mistral when `MISTRAL_API_KEY` is set and a rule-based score otherwise; runs hourly on unanalyzed or stale companies, shows on a ranked board and the lead page, and notifies owners of hot fits.
 
 * [feature] Expanded the ChatGPT/Claude MCP server with `search`/`fetch` (for ChatGPT deep research), BlackSync opportunities and analysis, pipeline summary, my tasks, creating leads, logging calls and moving deals, plus tool annotations and setup steps for both apps.

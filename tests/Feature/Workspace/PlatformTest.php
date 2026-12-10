@@ -97,9 +97,9 @@ it('notifies a teammate when a company and opportunity are assigned to them, but
 
     [$organization, , $lead] = platformCompany($rep);
 
-    expect(notificationsFor($rep, 'lead_assigned')->pluck('description')->all())->toBe([null])
-        ->and(notificationsFor($rep, 'lead_assigned')->first()->title)->toContain($organization->name)
-        ->and(notificationsFor($rep, 'lead_assigned')->first()->route)->toBe(route('admin.workspace.leads.view', $organization->id))
+    expect(notificationsFor($rep, 'lead_created')->pluck('description')->all())->toBe([null])
+        ->and(notificationsFor($rep, 'lead_created')->first()->title)->toContain($organization->name)
+        ->and(notificationsFor($rep, 'lead_created')->first()->route)->toBe(route('admin.workspace.leads.view', $organization->id))
         ->and(notificationsFor($rep, 'opportunity_assigned')->first()->title)->toContain($lead->title)
         ->and(notificationsFor($rep)->first()->causer_id)->toBe(getDefaultAdmin()->id);
 
@@ -148,13 +148,13 @@ it('emails notifications when email is configured and the member has not opted o
 
     test()->actingAs(getDefaultAdmin(), 'user');
 
-    app(Notifier::class)->send($rep, 'lead_assigned', ['name' => 'Acme']);
-    app(Notifier::class)->send($quiet, 'lead_assigned', ['name' => 'Acme']);
+    app(Notifier::class)->send($rep, 'lead_created', ['name' => 'Acme']);
+    app(Notifier::class)->send($quiet, 'lead_created', ['name' => 'Acme']);
 
     Notification::assertSentTo($rep, WorkspaceNotification::class);
     Notification::assertNotSentTo($quiet, WorkspaceNotification::class);
 
-    expect(notificationsFor($quiet, 'lead_assigned')->count())->toBe(1);
+    expect(notificationsFor($quiet, 'lead_created')->count())->toBe(1);
 });
 
 it('serves the bell feed and marks notifications read', function () {

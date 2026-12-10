@@ -32,6 +32,7 @@
 
         <section class="ws-section">
             <header><h2>@lang('workspace::app.leads.view.composer.email')</h2></header>
+            <p class="ws-help" style="margin:16px 18px">@lang('workspace::app.settings.notifications.email-policy')</p>
             <div class="ws-section-body">
                 <div class="ws-check-row">
                     <input type="hidden" name="email_enabled" value="0">

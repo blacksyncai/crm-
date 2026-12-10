@@ -413,6 +413,10 @@ return [
         'preferences' => 'Preferences',
         'enable-desktop' => 'Enable desktop alerts',
         'types' => [
+            'lead_created' => [
+                'label' => 'A new lead arrives',
+                'title' => 'New lead: :name',
+            ],
             'lead_assigned' => [
                 'label' => 'A lead is assigned to me',
                 'title' => 'You were assigned the lead :name',
@@ -478,6 +482,7 @@ return [
             'classic' => 'Advanced settings',
         ],
         'notifications' => [
+            'email-policy' => 'Automatic emails are limited to new leads. Hot-fit scores, reminders, sync results and routine updates stay inside the CRM. Invitations and password resets still send when requested.',
             'title' => 'Notification preferences',
             'intro' => 'Choose what you want to hear about. Notifications appear under the bell; email copies go to :email.',
             'email' => 'Also send me an email for each notification',

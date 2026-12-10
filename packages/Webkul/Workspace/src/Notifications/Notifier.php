@@ -21,7 +21,10 @@ class Notifier
     /**
      * Notification types and their icons, in the order the settings page lists them.
      */
+    public const EMAIL_TYPES = ['lead_created'];
+
     public const TYPES = [
+        'lead_created' => 'building',
         'lead_assigned' => 'building',
         'opportunity_assigned' => 'trophy',
         'deal_won' => 'trophy',
@@ -155,7 +158,7 @@ class Notifier
             report($exception);
         }
 
-        if (($settings?->email_enabled ?? true) && static::mailEnabled()) {
+        if (in_array($type, static::EMAIL_TYPES, true) && ($settings?->email_enabled ?? true) && static::mailEnabled()) {
             try {
                 $user->notify(new WorkspaceNotification($type, $title, $body, $url, $actorId ?: null));
             } catch (Throwable $exception) {
