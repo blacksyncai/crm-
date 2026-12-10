@@ -144,7 +144,12 @@ class Mailboxes
         DB::transaction(function () use ($account, $remote, $message) {
             $link = $this->links->getModel()->newQuery()->where('connection_id', $account->id)->where('remote_id', $remote)->first();
             $address = $message['folder'] === 'sent' ? ($message['to'][0] ?? '') : $message['from'];
-            $person = $address ? PersonProxy::modelClass()::query()->where('user_id', $account->user_id)->where('emails', 'like', '%"'.addcslashes(strtolower($address), '%_\\').'"%')->first() : null;
+            // Match the mailbox owner's contacts first, then unassigned ones (e.g. imported from another CRM).
+            $person = $address ? PersonProxy::modelClass()::query()
+                ->where(fn ($query) => $query->where('user_id', $account->user_id)->orWhereNull('user_id'))
+                ->whereRaw('LOWER(emails) like ?', ['%"'.addcslashes(strtolower($address), '%_\\').'"%'])
+                ->orderByRaw('user_id is null')
+                ->first() : null;
             $values = ['subject' => mb_substr($message['subject'], 0, 255), 'name' => mb_substr($message['name'], 0, 255), 'from' => [$message['from']], 'sender' => [$message['from']], 'reply_to' => $message['to'], 'cc' => $message['cc'], 'folders' => [$message['folder']], 'is_read' => (int) $message['read'], 'reply' => nl2br(e($message['body'])), 'person_id' => $person?->id, 'source' => $account->provider, 'created_at' => $message['at']];
             if ($link) {
                 $this->emails->update($values, $link->email_id);

@@ -6,6 +6,21 @@ return [
         'secret_key' => env('CLERK_SECRET_KEY'),
     ],
 
+    /*
+    | Google (Gmail) and Microsoft (Outlook) OAuth apps for mailbox connections.
+    | When set, these take precedence over keys saved in Settings → Connections.
+    */
+    'mailboxes' => [
+        'google' => [
+            'client_id' => env('GOOGLE_CLIENT_ID'),
+            'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+        ],
+        'microsoft' => [
+            'client_id' => env('MICROSOFT_CLIENT_ID'),
+            'client_secret' => env('MICROSOFT_CLIENT_SECRET'),
+        ],
+    ],
+
     'brand' => [
         'name' => env('WORKSPACE_BRAND_NAME', 'BlackSync CRM'),
     ],

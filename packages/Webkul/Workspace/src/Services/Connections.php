@@ -11,7 +11,10 @@ class Connections
 
     public function settings(string $provider): array
     {
-        return $this->repository->getModel()->newQuery()->where('kind', 'settings')->where('provider', $provider)->first()?->credentials ?? [];
+        $stored = $this->repository->getModel()->newQuery()->where('kind', 'settings')->where('provider', $provider)->first()?->credentials ?? [];
+
+        // Deployment variables (e.g. GOOGLE_CLIENT_ID) win over keys saved in the UI.
+        return array_merge($stored, array_filter((array) config('workspace.mailboxes.'.$provider, []), fn ($value) => is_string($value) && $value !== ''));
     }
 
     public function saveSettings(string $provider, array $values): Connection
