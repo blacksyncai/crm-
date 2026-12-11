@@ -11,6 +11,7 @@ use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Jobs\AnalyzeCall;
 use Webkul\Workspace\Repositories\CommunicationRepository;
+use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\Connections;
 
@@ -70,6 +71,9 @@ class TelephonyController extends Controller
                 return response()->json(['message' => 'Plivo rejected the request. Check the configured number and account permissions.'], 422);
             }
             $message->update(['remote_id' => $remote, 'status' => 'queued']);
+            if (! $agent && ! empty($data['agent_number'])) {
+                $this->rememberAgentNumber($data['agent_number']);
+            }
         } catch (\Throwable $exception) {
             $message->update(['status' => 'unconfirmed']);
             report($exception);
@@ -78,6 +82,19 @@ class TelephonyController extends Controller
         }
 
         return response()->json(['message' => $data['kind'] === 'sms' ? 'Message submitted to Plivo.' : ($agent ? 'Voice-agent call submitted.' : 'Calling your phone first. Answer to connect to the contact.'), 'id' => $message->id]);
+    }
+
+    /** The rep's own phone, remembered so click-to-call doesn't ask every time. */
+    public static function agentNumber(int $userId): ?string
+    {
+        return app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'agent_phone')->where('user_id', $userId)->first()?->credentials['number'] ?? null;
+    }
+
+    protected function rememberAgentNumber(string $number): void
+    {
+        $setting = app(ConnectionRepository::class)->getModel()->newQuery()->firstOrNew(['kind' => 'settings', 'provider' => 'agent_phone', 'user_id' => $this->currentUser()->id, 'address' => '']);
+        $setting->credentials = ['number' => $number];
+        $setting->save();
     }
 
     protected function callback(int $id, string $event, array $extra = []): string

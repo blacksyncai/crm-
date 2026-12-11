@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added Settings → Phone numbers: pick the caller ID for calls and texts from the Plivo account's numbers, or search available numbers by area code and rent one after confirming its price; rented numbers route inbound calls and texts to the CRM. Plivo can be configured with `PLIVO_AUTH_ID`/`PLIVO_AUTH_TOKEN`, and click-to-call remembers each rep's own phone number.
+
 * [fixed] Kept the mobile pipeline board readable below wrapped filters, with page scrolling, independently scrollable stages and space above the bottom navigation.
 
 * [feature] Added Industry Explorer with shared evidence-based classification, manual industry management, live industry metrics, scoped record filters and bulk editing that preserves CRM history.

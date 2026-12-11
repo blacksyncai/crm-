@@ -20,6 +20,7 @@ use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
 use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
+use Webkul\Workspace\Http\Controllers\Settings\PhoneNumberController;
 use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\TeamController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
@@ -144,6 +145,9 @@ Route::put('leads/{id}/labels', [PlatformController::class, 'labels'])->whereNum
 Route::post('workflows/{id}/enroll', [PlatformController::class, 'enroll'])->whereNumber('id')->name('admin.workspace.workflows.enroll');
 Route::post('leads/{id}/communicate', [TelephonyController::class, 'send'])->whereNumber('id')->name('admin.workspace.communications.send');
 Route::post('calls/{id}/transcript', [TelephonyController::class, 'transcript'])->whereNumber('id')->name('admin.workspace.communications.transcript');
+Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->name('admin.workspace.phone_numbers.index');
+Route::post('settings/phone-numbers/select', [PhoneNumberController::class, 'select'])->name('admin.workspace.phone_numbers.select');
+Route::post('settings/phone-numbers/buy', [PhoneNumberController::class, 'buy'])->middleware('throttle:10,1')->name('admin.workspace.phone_numbers.buy');
 Route::get('settings/connections', [MailboxController::class, 'index'])->name('admin.workspace.mailboxes.index');
 Route::put('settings/providers/{provider}', [MailboxController::class, 'settings'])->name('admin.workspace.providers.update');
 Route::get('mailboxes/{provider}/connect', [MailboxController::class, 'connect'])->name('admin.workspace.mailboxes.connect');

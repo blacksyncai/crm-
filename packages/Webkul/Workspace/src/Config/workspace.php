@@ -7,10 +7,15 @@ return [
     ],
 
     /*
-    | Google (Gmail) and Microsoft (Outlook) OAuth apps for mailbox connections.
-    | When set, these take precedence over keys saved in Settings → Connections.
+    | Provider credentials from deployment variables: Google (Gmail) and Microsoft
+    | (Outlook) OAuth apps and the Plivo account. When set, these take precedence
+    | over keys saved in Settings. The Plivo caller ID is chosen in the CRM.
     */
     'mailboxes' => [
+        'plivo' => [
+            'auth_id' => env('PLIVO_AUTH_ID'),
+            'auth_token' => env('PLIVO_AUTH_TOKEN'),
+        ],
         'google' => [
             'client_id' => env('GOOGLE_CLIENT_ID'),
             'client_secret' => env('GOOGLE_CLIENT_SECRET'),

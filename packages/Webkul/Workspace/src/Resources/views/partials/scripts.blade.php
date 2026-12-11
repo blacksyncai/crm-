@@ -164,6 +164,8 @@
 
         event.preventDefault();
 
+        if (form.dataset.wsConfirm && ! window.confirm(form.dataset.wsConfirm)) return;
+
         const button = form.querySelector('[type=submit]');
 
         if (button) button.disabled = true;
