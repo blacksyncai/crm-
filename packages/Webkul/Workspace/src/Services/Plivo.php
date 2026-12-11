@@ -5,7 +5,9 @@ namespace Webkul\Workspace\Services;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Webkul\Workspace\Repositories\ConnectionRepository;
 
 /**
  * Plivo account access for picking the workspace caller ID: list owned numbers,
@@ -14,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 class Plivo
 {
     public const APP_NAME = 'BlackSync CRM';
+
+    public const BROWSER_APP_NAME = 'BlackSync CRM Browser Phone';
 
     public function __construct(protected Connections $settings) {}
 
@@ -44,8 +48,8 @@ class Plivo
     public function ownedNumbers(int $max = 500): array
     {
         $numbers = [];
-        for ($offset = 0; $offset < $max; $offset += 100) {
-            $response = $this->client()->get('Number/', ['limit' => 100, 'offset' => $offset]);
+        for ($offset = 0; $offset < $max; $offset += 20) {
+            $response = $this->client()->get('Number/', ['limit' => 20, 'offset' => $offset]);
             if (! $response->successful()) {
                 throw ValidationException::withMessages(['number' => 'Plivo did not return your numbers. Check the Auth ID and token.']);
             }
@@ -103,21 +107,91 @@ class Plivo
     /** The Plivo application that sends inbound calls/SMS on CRM-rented numbers to the CRM. */
     public function applicationId(): ?string
     {
-        $inbound = URL::signedRoute('workspace.telephony.inbound');
-        $existing = $this->client()->get('Application/', ['limit' => 100]);
+        return $this->ensureApplication(self::APP_NAME, URL::signedRoute('workspace.telephony.inbound'), true);
+    }
+
+    /** The Plivo application that browser (softphone) calls are answered by. */
+    public function browserApplicationId(): ?string
+    {
+        return $this->ensureApplication(self::BROWSER_APP_NAME, URL::signedRoute('workspace.telephony.browser'), false);
+    }
+
+    protected function ensureApplication(string $name, string $url, bool $messages): ?string
+    {
+        $values = ['answer_url' => $url, 'answer_method' => 'POST'] + ($messages ? ['message_url' => $url, 'message_method' => 'POST'] : []);
+        $existing = $this->client()->get('Application/', ['limit' => 20]);
         if ($existing->successful()) {
             foreach ($existing->json('objects', []) as $app) {
-                if (($app['app_name'] ?? '') === self::APP_NAME) {
-                    if (($app['answer_url'] ?? '') !== $inbound) {
-                        $this->client()->post('Application/'.$app['app_id'].'/', ['answer_url' => $inbound, 'answer_method' => 'POST', 'message_url' => $inbound, 'message_method' => 'POST']);
+                if (($app['app_name'] ?? '') === $name) {
+                    if (($app['answer_url'] ?? '') !== $url) {
+                        $this->client()->post('Application/'.$app['app_id'].'/', $values);
                     }
 
                     return (string) $app['app_id'];
                 }
             }
         }
-        $created = $this->client()->post('Application/', ['app_name' => self::APP_NAME, 'answer_url' => $inbound, 'answer_method' => 'POST', 'message_url' => $inbound, 'message_method' => 'POST']);
+        $created = $this->client()->post('Application/', ['app_name' => $name] + $values);
 
         return $created->successful() ? (string) $created->json('app_id') : null;
+    }
+
+    /**
+     * The rep's Plivo SIP endpoint used by the browser phone, created on first use.
+     *
+     * @return array{username: string, password: string}
+     */
+    public function endpointFor(int $userId, string $name): array
+    {
+        $repository = app(ConnectionRepository::class);
+        $record = $repository->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'phone_endpoint')->where('user_id', $userId)->first();
+        if ($record && ! empty($record->credentials['username'])) {
+            return ['username' => $record->credentials['username'], 'password' => $record->credentials['password']];
+        }
+        $appId = $this->browserApplicationId();
+        abort_unless($appId, 422, 'Plivo could not set up browser calling. Check the account permissions.');
+        $password = Str::password(24, symbols: false);
+        $response = $this->client()->post('Endpoint/', ['username' => 'bscrm'.$userId, 'password' => $password, 'alias' => mb_substr('BlackSync CRM '.$name, 0, 60), 'app_id' => $appId]);
+        abort_unless($response->successful() && $response->json('username'), 422, 'Plivo could not create your browser phone. Try again.');
+        $record ??= $repository->getModel()->newInstance(['kind' => 'settings', 'provider' => 'phone_endpoint', 'user_id' => $userId]);
+        $record->address = (string) $response->json('username');
+        $record->credentials = ['username' => (string) $response->json('username'), 'password' => $password, 'endpoint_id' => (string) $response->json('endpoint_id')];
+        $record->save();
+
+        return ['username' => $record->credentials['username'], 'password' => $password];
+    }
+
+    /** The CRM user behind a Plivo endpoint username (from a SIP address). */
+    public function userForEndpoint(string $from): ?int
+    {
+        if (! preg_match('/^(?:sip:)?([A-Za-z0-9_.-]+)@/', $from, $matches) && ! preg_match('/^([A-Za-z0-9_.-]+)$/', $from, $matches)) {
+            return null;
+        }
+
+        $id = app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'phone_endpoint')->where('address', $matches[1])->value('user_id');
+
+        return $id ? (int) $id : null;
+    }
+
+    /** The rep's phone preferences: caller ID, auto-record, how calls are placed, their own phone. */
+    public function preferences(int $userId): array
+    {
+        $stored = app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'phone')->where('user_id', $userId)->first()?->credentials ?? [];
+
+        return [
+            'caller_id' => $stored['caller_id'] ?? ($this->credentials()['from_number'] ?? null),
+            'record' => (bool) ($stored['record'] ?? false),
+            'mode' => in_array($stored['mode'] ?? null, ['browser', 'bridge'], true) ? $stored['mode'] : 'browser',
+            'my_number' => $stored['my_number'] ?? null,
+        ];
+    }
+
+    public function savePreferences(int $userId, array $values): array
+    {
+        $record = app(ConnectionRepository::class)->getModel()->newQuery()->firstOrNew(['kind' => 'settings', 'provider' => 'phone', 'user_id' => $userId, 'address' => '']);
+        $record->credentials = array_merge($record->credentials ?? [], $values);
+        $record->save();
+
+        return $this->preferences($userId);
     }
 }

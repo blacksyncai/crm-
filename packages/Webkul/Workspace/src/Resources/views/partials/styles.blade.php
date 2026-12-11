@@ -633,4 +633,50 @@ input, select, textarea { font: inherit; color: inherit; }
 <style>
 .ws-record{grid-template-columns:320px minmax(0,1fr)}.ws-lead-actionbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.ws-lead-overlay{position:fixed;inset:0;z-index:1200}.ws-lead-overlay[hidden]{display:none}.ws-lead-shade{position:absolute;inset:0;background:#11182766}.ws-lead-panel{position:absolute;right:0;top:0;bottom:0;width:max(55vw,760px);max-width:100%;background:#fff;box-shadow:-12px 0 40px #0003;display:flex;flex-direction:column}.ws-lead-panel>header{display:flex;gap:12px;align-items:center;padding:12px 18px;border-bottom:1px solid #ddd}.ws-lead-panel>header strong{margin-right:auto}.ws-lead-panel iframe{border:0;flex:1;width:100%}.ws-embedded .ws-sidebar,.ws-embedded .ws-topbar{display:none}.ws-embedded .ws-shell{padding:0;margin:0;grid-template-columns:1fr}.ws-embedded .ws-main{margin:0;width:100%}.ws-embedded .ws-record{grid-template-columns:260px minmax(0,1fr)}.ws-call-analysis{background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:12px}.ws-event-body{white-space:pre-wrap}@media(max-width:700px){.ws-record,.ws-embedded .ws-record{display:block}.ws-lead-panel{width:100%}}
 </style>
-<style>.ws-labels{display:flex;gap:5px;flex-wrap:wrap}.ws-label{font-size:11px;border-radius:5px;background:#fff0e5;color:#9a3412;padding:3px 7px}.ws-client-record{padding:10px 0;border-bottom:1px solid var(--ws-border)}.ws-client-record small{display:block;margin-top:5px}.ws-module-row{display:flex;gap:20px;align-items:flex-start;padding:20px;border:1px solid var(--ws-border);border-radius:10px;margin-top:12px}.ws-module-row h2{font-size:15px;margin:0 0 6px}.ws-event[hidden]{display:none}@media(max-width:650px){.ws-module-row{display:block}.ws-module-row form{margin-top:12px}}</style>
+<style>.ws-labels{display:flex;gap:5px;flex-wrap:wrap}.ws-label{font-size:11px;border-radius:5px;background:#fff0e5;color:#9a3412;padding:3px 7px}.ws-client-record{padding:10px 0;border-bottom:1px solid var(--ws-border)}.ws-client-record small{display:block;margin-top:5px}.ws-module-row{display:flex;gap:20px;align-items:flex-start;padding:20px;border:1px solid var(--ws-border);border-radius:10px;margin-top:12px}.ws-module-row h2{font-size:15px;margin:0 0 6px}.ws-event[hidden]{display:none}@media(max-width:650px){.ws-module-row{display:block}.ws-module-row form{margin-top:12px}}
+/* ---------- Phone panel (top bar) ---------- */
+.ws-phone [hidden] { display: none !important; }
+.ws-phone { position: relative; }
+.ws-phone-toggle { position: relative; }
+.ws-phone-toggle.is-live { color: #fff; background: var(--ws-success); }
+.ws-phone-live { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--ws-success); box-shadow: 0 0 0 2px var(--ws-chrome); }
+.ws-phone-panel { position: absolute; right: 0; top: calc(100% + 10px); width: 380px; max-width: calc(100vw - 24px); z-index: 70; background: var(--ws-bg); color: var(--ws-text); border: 1px solid var(--ws-border); border-radius: 16px; box-shadow: var(--ws-shadow-lg); overflow: hidden; animation: ws-in .15s ease; }
+.ws-phone-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--ws-border); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ws-muted); }
+.ws-phone-icon-link { color: var(--ws-muted); display: inline-flex; }
+.ws-phone-icon-link:hover { color: var(--ws-text); }
+.ws-phone-setup { padding: 18px; display: grid; gap: 10px; justify-items: start; }
+[data-ws-phone-body] { padding: 6px 18px 12px; max-height: 60vh; overflow: auto; }
+.ws-phone-row { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--ws-border); }
+.ws-phone-row.is-inline { grid-template-columns: 1fr auto; align-items: center; }
+.ws-phone-label { font-weight: 600; font-size: 14px; }
+.ws-phone-segment { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--ws-border-strong); border-radius: 10px; overflow: hidden; }
+.ws-phone-segment button { padding: 8px; background: transparent; border: 0; font: inherit; color: var(--ws-muted); cursor: pointer; }
+.ws-phone-segment button[aria-checked="true"] { background: var(--ws-text); color: var(--ws-bg); }
+.ws-switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+.ws-switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
+.ws-switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--ws-border-strong); transition: background .15s; }
+.ws-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: var(--ws-shadow); transition: transform .15s; }
+.ws-switch input:checked + span { background: #2563eb; }
+.ws-switch input:checked + span::after { transform: translateX(20px); }
+.ws-switch input:focus-visible + span { outline: 2px solid #2563eb; outline-offset: 2px; }
+.ws-phone-subhead { font-size: 14px; margin: 14px 0 6px; }
+.ws-phone-device { display: grid; grid-template-columns: 92px 1fr 28px; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; color: var(--ws-muted); }
+.ws-phone-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--ws-border-strong); background: transparent; color: var(--ws-text); font-size: 10px; cursor: pointer; }
+.ws-phone-meter { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: 6px 0 2px 100px; margin-right: 36px; }
+.ws-phone-meter i { height: 5px; border-radius: 2px; background: var(--ws-border-strong); }
+.ws-phone-meter i.is-on { background: var(--ws-success); }
+.ws-phone-dialer { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--ws-border); background: var(--ws-surface); }
+.ws-phone-dial { width: 46px; height: 42px; border: 0; border-radius: 12px; background: #2563eb; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ws-phone-dial:disabled { opacity: .5; cursor: default; }
+.ws-phone-call { text-align: center; padding: 16px 0 12px; border-bottom: 1px solid var(--ws-border); }
+.ws-phone-call-who { display: grid; gap: 2px; }
+.ws-phone-call-who strong { font-size: 20px; }
+.ws-phone-call-who span { color: var(--ws-muted); font-size: 13px; }
+.ws-phone-call-time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ws-muted); margin: 6px 0 10px; }
+.ws-phone-call-actions { display: flex; gap: 8px; justify-content: center; }
+.ws-btn.is-danger { background: var(--ws-danger); border-color: var(--ws-danger); color: #fff; }
+.ws-btn.is-active { background: var(--ws-text); color: var(--ws-bg); }
+.ws-phone-keypad { display: grid; grid-template-columns: repeat(3, 56px); gap: 8px; justify-content: center; margin: 4px 0 12px; }
+.ws-phone-keypad button { height: 44px; border-radius: 12px; border: 1px solid var(--ws-border); background: var(--ws-surface); font: inherit; font-size: 18px; cursor: pointer; }
+@media (max-width: 520px) { .ws-phone-panel { position: fixed; left: 12px; right: 12px; top: 64px; width: auto; } }
+</style>

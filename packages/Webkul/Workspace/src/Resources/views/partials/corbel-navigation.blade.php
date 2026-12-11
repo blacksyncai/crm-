@@ -33,6 +33,7 @@
     @endforeach</nav>
     <div class="cw-header-actions">
         <button type="button" class="cw-icon-button" data-ws-search aria-label="Search CRM">@include('workspace::partials.icon',['name'=>'search','size'=>17])</button>
+        @include('workspace::partials.corbel-phone')
         @include('workspace::partials.corbel-bell')
         @if(bouncer()->hasPermission('workspace.edit'))<button class="cw-icon-button" type="button" data-ws-open="ws-new-lead" aria-label="New lead">@include('workspace::partials.icon',['name'=>'plus','size'=>18])</button>@endif
         <div class="ws-menu"><button class="cw-avatar" type="button" data-ws-menu-toggle aria-label="Your account">{{ $presenter::initials($wsUser->name) }}</button><div class="ws-menu-list is-right"><div class="cw-account-name"><strong>{{ $wsUser->name }}</strong><small>{{ $wsUser->email }}</small></div><a class="ws-menu-item" href="{{ route('admin.workspace.settings.index') }}">Settings</a>@if(session('clerk.session_id'))<a class="ws-menu-item" href="{{ route('admin.workspace.clerk.account') }}">Sign-in & MFA</a>@endif

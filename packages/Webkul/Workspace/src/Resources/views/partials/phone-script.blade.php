@@ -1,0 +1,425 @@
+<script>
+(function () {
+    'use strict';
+
+    const root = document.querySelector('[data-ws-phone]');
+    if (! root || ! window.ws) return;
+
+    const ws = window.ws;
+    const urls = JSON.parse(root.dataset.urls);
+    const $ = (selector) => root.querySelector(selector);
+    const toggle = $('[data-ws-phone-toggle]');
+    const panel = $('[data-ws-phone-panel]');
+    const body = $('[data-ws-phone-body]');
+    const errorBox = $('[data-ws-phone-error]');
+    const callerSelect = $('[data-ws-phone-caller]');
+    const recordBox = $('[data-ws-phone-record]');
+    const mine = $('[data-ws-phone-mine]');
+    const numberInput = $('[data-ws-phone-number]');
+    const dialButton = $('.ws-phone-dial');
+    const callView = $('[data-ws-phone-call]');
+    const settingsView = $('[data-ws-phone-settings-body]');
+    const SDK_URL = 'https://cdn.plivo.com/sdk/browser/v2/plivo.min.js';
+    const DEVICE_KEY = 'ws-phone-devices';
+
+    let state = null;
+    let client = null;
+    let loginPromise = null;
+    let activeCall = null;
+    let timer = null;
+    let meter = null;
+
+    /* ---------- helpers ---------- */
+    function showError(message) {
+        errorBox.textContent = message || '';
+        errorBox.hidden = ! message;
+    }
+
+    function pretty(number) {
+        const match = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(number || '');
+        return match ? '+1 ' + match[1] + '-' + match[2] + '-' + match[3] : (number || '');
+    }
+
+    function normalize(raw) {
+        const value = String(raw || '').trim();
+        const digits = value.replace(/\D/g, '');
+        if (! digits) return null;
+        if (value.startsWith('+')) return /^[1-9]\d{7,14}$/.test(digits) ? '+' + digits : null;
+        if (digits.length === 10) return '+1' + digits;
+        if (digits.length === 11 && digits.startsWith('1')) return '+' + digits;
+        return /^[1-9]\d{7,14}$/.test(digits) ? '+' + digits : null;
+    }
+
+    function savedDevices() {
+        try { return JSON.parse(localStorage.getItem(DEVICE_KEY) || '{}'); } catch (e) { return {}; }
+    }
+
+    async function savePreference(values) {
+        try {
+            const data = await ws.request('POST', urls.preferences, values);
+            state.preferences = data.preferences;
+            showError('');
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
+    /* ---------- state & rendering ---------- */
+    async function load() {
+        try {
+            state = await ws.request('GET', urls.state);
+        } catch (error) {
+            showError(error.message);
+            return;
+        }
+        $('[data-ws-phone-setup]').hidden = state.configured;
+        body.hidden = ! state.configured;
+        $('[data-ws-phone-dialer]').hidden = ! state.configured;
+        if (! state.configured) return;
+
+        const prefs = state.preferences;
+        callerSelect.innerHTML = '';
+        if (! prefs.caller_id) callerSelect.append(new Option('Choose a number…', ''));
+        state.numbers.forEach(function (number) {
+            const option = new Option(pretty(number.number) + (number.alias ? ' · ' + number.alias : (number.region ? ' · ' + number.region.replace(/, UNITED STATES$/, '') : '')), number.number);
+            option.selected = number.number === prefs.caller_id;
+            callerSelect.append(option);
+        });
+        recordBox.checked = !! prefs.record;
+        mine.value = prefs.my_number || '';
+        renderMode(prefs.mode);
+    }
+
+    function renderMode(mode) {
+        root.querySelectorAll('[data-ws-phone-mode]').forEach(function (button) {
+            button.setAttribute('aria-checked', String(button.dataset.wsPhoneMode === mode));
+        });
+        $('[data-ws-phone-bridge]').hidden = mode !== 'bridge';
+        $('[data-ws-phone-audio]').hidden = mode !== 'browser';
+        if (mode === 'browser' && ! panel.hidden) startDevices();
+        else stopMeter();
+    }
+
+    /* ---------- audio devices & mic meter ---------- */
+    async function startDevices() {
+        root.querySelectorAll('[data-ws-phone-device]').forEach(function (select) {
+            if (! select.options.length) select.append(new Option('System default', 'default'));
+        });
+        if (! navigator.mediaDevices || ! navigator.mediaDevices.enumerateDevices) return;
+        let devices = await navigator.mediaDevices.enumerateDevices();
+        if (! devices.some((device) => device.label)) {
+            try {
+                const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+                probe.getTracks().forEach((track) => track.stop());
+                devices = await navigator.mediaDevices.enumerateDevices();
+            } catch (e) {
+                showError('Allow microphone access in your browser to call from here.');
+                return;
+            }
+        }
+        const chosen = savedDevices();
+        root.querySelectorAll('[data-ws-phone-device]').forEach(function (select) {
+            const kind = select.dataset.wsPhoneDevice;
+            const list = devices.filter((device) => device.kind === (kind === 'microphone' ? 'audioinput' : 'audiooutput'));
+            select.innerHTML = '';
+            select.append(new Option('System default', 'default'));
+            list.filter((device) => device.deviceId !== 'default').forEach(function (device, index) {
+                select.append(new Option(device.label || (kind === 'microphone' ? 'Microphone ' : 'Speaker ') + (index + 1), device.deviceId));
+            });
+            select.value = chosen[kind] && [...select.options].some((option) => option.value === chosen[kind]) ? chosen[kind] : 'default';
+            select.disabled = kind !== 'microphone' && list.length === 0;
+        });
+        startMeter();
+    }
+
+    async function startMeter() {
+        stopMeter();
+        try {
+            const deviceId = $('[data-ws-phone-device="microphone"]').value;
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : true });
+            const context = new (window.AudioContext || window.webkitAudioContext)();
+            const analyser = context.createAnalyser();
+            analyser.fftSize = 256;
+            context.createMediaStreamSource(stream).connect(analyser);
+            const samples = new Uint8Array(analyser.frequencyBinCount);
+            const bars = root.querySelectorAll('[data-ws-phone-meter] i');
+            const tick = function () {
+                analyser.getByteTimeDomainData(samples);
+                let peak = 0;
+                samples.forEach((value) => { peak = Math.max(peak, Math.abs(value - 128)); });
+                const lit = Math.min(bars.length, Math.round((peak / 64) * bars.length));
+                bars.forEach((bar, index) => bar.classList.toggle('is-on', index < lit));
+                meter.frame = requestAnimationFrame(tick);
+            };
+            meter = { stream: stream, context: context, frame: requestAnimationFrame(tick) };
+        } catch (e) { /* permission prompt pending or denied */ }
+    }
+
+    function stopMeter() {
+        if (! meter) return;
+        cancelAnimationFrame(meter.frame);
+        meter.stream.getTracks().forEach((track) => track.stop());
+        meter.context.close();
+        meter = null;
+        root.querySelectorAll('[data-ws-phone-meter] i').forEach((bar) => bar.classList.remove('is-on'));
+    }
+
+    async function testTone(kind) {
+        const context = new (window.AudioContext || window.webkitAudioContext)();
+        const deviceId = $('[data-ws-phone-device="' + kind + '"]').value;
+        if (deviceId !== 'default' && context.setSinkId) {
+            try { await context.setSinkId(deviceId); } catch (e) { /* unsupported */ }
+        }
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.frequency.value = kind === 'ringtone' ? 480 : 660;
+        gain.gain.value = 0.15;
+        oscillator.connect(gain).connect(context.destination);
+        oscillator.start();
+        setTimeout(() => { oscillator.stop(); context.close(); }, 700);
+    }
+
+    function applyDevices() {
+        if (! client || ! client.audio) return;
+        const chosen = savedDevices();
+        try {
+            if (chosen.microphone) client.audio.microphoneDevices.set(chosen.microphone);
+            if (chosen.speaker) client.audio.speakerDevices.set(chosen.speaker);
+            if (chosen.ringtone) client.audio.ringtoneDevices.set(chosen.ringtone);
+        } catch (e) { /* device gone; SDK falls back to default */ }
+    }
+
+    /* ---------- browser calling (Plivo SDK) ---------- */
+    function loadSdk() {
+        if (window.Plivo) return Promise.resolve();
+        return new Promise(function (resolve, reject) {
+            const script = document.createElement('script');
+            script.src = SDK_URL;
+            script.async = true;
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('The calling library could not load. Check your connection and try again.'));
+            document.head.append(script);
+        });
+    }
+
+    function login() {
+        if (loginPromise) return loginPromise;
+        loginPromise = (async function () {
+            await loadSdk();
+            const credentials = await ws.request('POST', urls.token);
+            const sdk = new window.Plivo({ debug: 'ERROR', permOnClick: true, enableTracking: true, closeProtection: true, codecs: ['OPUS', 'PCMU'] });
+            client = sdk.client;
+            bindEvents();
+            await new Promise(function (resolve, reject) {
+                const timeout = setTimeout(() => reject(new Error('Signing in to the phone service timed out. Try again.')), 15000);
+                client.on('onLogin', function () { clearTimeout(timeout); resolve(); });
+                client.on('onLoginFailed', function (cause) { clearTimeout(timeout); reject(new Error('The phone service refused the sign-in' + (cause ? ' (' + cause + ')' : '') + '.')); });
+                client.login(credentials.username, credentials.password);
+            });
+            applyDevices();
+        })().catch(function (error) {
+            loginPromise = null;
+            client = null;
+            throw error;
+        });
+        return loginPromise;
+    }
+
+    function bindEvents() {
+        client.on('onCalling', () => setCallStatus('Calling…'));
+        client.on('onCallRemoteRinging', () => setCallStatus('Ringing…'));
+        client.on('onCallAnswered', function () {
+            setCallStatus('Connected');
+            const started = Date.now();
+            clearInterval(timer);
+            timer = setInterval(function () {
+                const seconds = Math.floor((Date.now() - started) / 1000);
+                $('[data-ws-phone-call-time]').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+            }, 1000);
+        });
+        client.on('onCallTerminated', () => endCall('Call ended'));
+        client.on('onCallFailed', (cause) => endCall(cause ? 'Call failed: ' + cause : 'Call failed'));
+        client.on('onMediaPermission', function (event) {
+            if (event && event.status === 'failure') endCall('Allow microphone access to call from the browser.');
+        });
+    }
+
+    function setCallStatus(text) {
+        $('[data-ws-phone-call-status]').textContent = text;
+    }
+
+    function showCall(number) {
+        activeCall = { number: number };
+        $('[data-ws-phone-call-number]').textContent = pretty(number);
+        $('[data-ws-phone-call-time]').textContent = '0:00';
+        $('[data-ws-phone-keypad]').hidden = true;
+        $('[data-ws-phone-mute]').textContent = 'Mute';
+        $('[data-ws-phone-mute]').classList.remove('is-active');
+        callView.hidden = false;
+        settingsView.hidden = true;
+        dialButton.disabled = true;
+        toggle.classList.add('is-live');
+        $('[data-ws-phone-live]').hidden = false;
+        stopMeter();
+    }
+
+    function endCall(message) {
+        clearInterval(timer);
+        const wasActive = !! activeCall;
+        activeCall = null;
+        callView.hidden = true;
+        settingsView.hidden = false;
+        dialButton.disabled = false;
+        toggle.classList.remove('is-live');
+        $('[data-ws-phone-live]').hidden = true;
+        if (wasActive && message) ws.toast(message, /failed|Allow/.test(message));
+        if (! panel.hidden && state && state.preferences.mode === 'browser') startMeter();
+    }
+
+    async function dial(raw, organizationId) {
+        showError('');
+        const number = normalize(raw);
+        if (! number) {
+            showError('Enter a full phone number, like +1 415 555 1234.');
+            return;
+        }
+        if (! state) await load();
+        if (! state || ! state.configured) return;
+        if (! state.preferences.caller_id) {
+            showError('Choose a caller ID first.');
+            return;
+        }
+        if (activeCall) return;
+
+        if (state.preferences.mode === 'bridge') {
+            try {
+                const data = await ws.request('POST', urls.dial, { to_number: number, organization_id: organizationId || null });
+                ws.toast(data.message || 'Calling your phone first.');
+            } catch (error) {
+                showError(error.message);
+            }
+            return;
+        }
+
+        showCall(number);
+        setCallStatus('Connecting…');
+        try {
+            await login();
+            const headers = { 'X-PH-Dest': number.replace('+', ''), 'X-PH-Lead': String(organizationId || 0) };
+            if (! client.call(number.replace('+', ''), headers)) throw new Error('The call could not start. Check your microphone and try again.');
+        } catch (error) {
+            endCall();
+            showError(error.message);
+        }
+    }
+
+    window.wsPhone = {
+        dial: function (number, organizationId) {
+            openPanel();
+            numberInput.value = number || '';
+            return dial(number, organizationId);
+        },
+    };
+
+    /* ---------- events ---------- */
+    function openPanel() {
+        panel.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        load();
+    }
+
+    function closePanel() {
+        panel.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        stopMeter();
+    }
+
+    toggle.addEventListener('click', function (event) {
+        event.stopPropagation();
+        panel.hidden ? openPanel() : closePanel();
+    });
+
+    document.addEventListener('click', function (event) {
+        if (! panel.hidden && ! activeCall && ! event.target.closest('[data-ws-phone]')) closePanel();
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && ! panel.hidden && ! activeCall) closePanel();
+    });
+
+    callerSelect.addEventListener('change', function () {
+        if (callerSelect.value) savePreference({ caller_id: callerSelect.value });
+    });
+
+    recordBox.addEventListener('change', () => savePreference({ record: recordBox.checked }));
+
+    mine.addEventListener('change', function () {
+        const number = normalize(mine.value);
+        if (mine.value && ! number) {
+            showError('Enter your phone with country code, like +1 415 555 1234.');
+            return;
+        }
+        if (number) mine.value = number;
+        savePreference({ my_number: number });
+    });
+
+    root.querySelectorAll('[data-ws-phone-mode]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            renderMode(button.dataset.wsPhoneMode);
+            savePreference({ mode: button.dataset.wsPhoneMode });
+        });
+    });
+
+    root.querySelectorAll('[data-ws-phone-device]').forEach(function (select) {
+        select.addEventListener('change', function () {
+            const chosen = savedDevices();
+            chosen[select.dataset.wsPhoneDevice] = select.value;
+            localStorage.setItem(DEVICE_KEY, JSON.stringify(chosen));
+            applyDevices();
+            if (select.dataset.wsPhoneDevice === 'microphone') startMeter();
+        });
+    });
+
+    root.querySelectorAll('[data-ws-phone-test]').forEach(function (button) {
+        button.addEventListener('click', () => testTone(button.dataset.wsPhoneTest));
+    });
+
+    $('[data-ws-phone-dialer]').addEventListener('submit', function (event) {
+        event.preventDefault();
+        dial(numberInput.value);
+    });
+
+    $('[data-ws-phone-hangup]').addEventListener('click', function () {
+        if (client) client.hangup();
+        endCall('Call ended');
+    });
+
+    $('[data-ws-phone-mute]').addEventListener('click', function () {
+        if (! client) return;
+        const button = $('[data-ws-phone-mute]');
+        const muted = button.classList.toggle('is-active');
+        muted ? client.mute() : client.unmute();
+        button.textContent = muted ? 'Unmute' : 'Mute';
+    });
+
+    $('[data-ws-phone-keys]').addEventListener('click', function () {
+        const keypad = $('[data-ws-phone-keypad]');
+        keypad.hidden = ! keypad.hidden;
+    });
+
+    root.querySelectorAll('[data-ws-phone-dtmf]').forEach(function (button) {
+        button.addEventListener('click', () => client && client.sendDtmf(button.dataset.wsPhoneDtmf));
+    });
+
+    /* "Call from browser" buttons elsewhere (e.g. the lead call dialog). */
+    document.addEventListener('click', function (event) {
+        const trigger = event.target.closest('[data-ws-phone-dial]');
+        if (! trigger) return;
+        event.preventDefault();
+        const form = trigger.closest('form');
+        const input = form ? form.querySelector('[name=to_number]') : null;
+        if (ws.closeModals) ws.closeModals();
+        window.wsPhone.dial(trigger.dataset.number || (input ? input.value : ''), trigger.dataset.wsPhoneDial);
+    });
+})();
+</script>

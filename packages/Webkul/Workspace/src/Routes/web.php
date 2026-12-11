@@ -15,6 +15,7 @@ use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\NotificationController;
 use Webkul\Workspace\Http\Controllers\OpportunityAgentController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
+use Webkul\Workspace\Http\Controllers\PhoneController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
@@ -143,6 +144,12 @@ Route::post('records/{kind}', [PlatformController::class, 'store'])->name('admin
 Route::put('record/{id}', [PlatformController::class, 'update'])->whereNumber('id')->name('admin.workspace.platform.update');
 Route::put('leads/{id}/labels', [PlatformController::class, 'labels'])->whereNumber('id')->name('admin.workspace.leads.labels');
 Route::post('workflows/{id}/enroll', [PlatformController::class, 'enroll'])->whereNumber('id')->name('admin.workspace.workflows.enroll');
+Route::controller(PhoneController::class)->prefix('phone')->group(function () {
+    Route::get('state', 'state')->name('admin.workspace.phone.state');
+    Route::post('preferences', 'preferences')->name('admin.workspace.phone.preferences');
+    Route::post('token', 'token')->middleware('throttle:20,1')->name('admin.workspace.phone.token');
+    Route::post('dial', 'dial')->middleware('throttle:30,1')->name('admin.workspace.phone.dial');
+});
 Route::post('leads/{id}/communicate', [TelephonyController::class, 'send'])->whereNumber('id')->name('admin.workspace.communications.send');
 Route::post('calls/{id}/transcript', [TelephonyController::class, 'transcript'])->whereNumber('id')->name('admin.workspace.communications.transcript');
 Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->name('admin.workspace.phone_numbers.index');

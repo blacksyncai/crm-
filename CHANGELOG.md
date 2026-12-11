@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added a phone panel to the top bar: each rep picks their caller ID from the Plivo account's numbers, turns auto-recording on or off, chooses output, ringing and microphone devices with a live mic level, and dials from the browser (Plivo browser SDK, with mute, keypad and hang up) or by ringing their own phone first. Browser calls are logged on the matching lead's timeline with status, duration and recordings, and leads gain a "Call from browser" button.
+
+* [fixed] Listed all of a Plivo account's numbers instead of only the first 20.
+
 * [feature] Added Settings → Phone numbers: pick the caller ID for calls and texts from the Plivo account's numbers, or search available numbers by area code and rent one after confirming its price; rented numbers route inbound calls and texts to the CRM. Plivo can be configured with `PLIVO_AUTH_ID`/`PLIVO_AUTH_TOKEN`, and click-to-call remembers each rep's own phone number.
 
 * [fixed] Kept the mobile pipeline board readable below wrapped filters, with page scrolling, independently scrollable stages and space above the bottom navigation.

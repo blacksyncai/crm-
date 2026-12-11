@@ -127,6 +127,7 @@
 @endforeach
 
 @include('workspace::partials.scripts')
+@include('workspace::partials.phone-script')
 
 @if (session('success') || session('error') || session('warning'))
     <script>ws.toast(@json(session('success') ?? session('error') ?? session('warning')), {{ session('error') ? 'true' : 'false' }});</script>

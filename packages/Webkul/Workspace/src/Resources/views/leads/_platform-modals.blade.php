@@ -5,7 +5,7 @@
 @else
 <label class="ws-field">Who handles this call?<select class="ws-select" name="voice_agent_id"><option value="">Me — ring my phone first</option>@foreach($voiceAgents as $agent)<option value="{{ $agent->id }}">{{ $agent->title }} — AI agent</option>@endforeach</select></label><label class="ws-field">Your phone number<input class="ws-input" type="tel" name="agent_number" placeholder="+14155551234" value="{{ \Webkul\Workspace\Http\Controllers\TelephonyController::agentNumber(auth()->guard('user')->id()) }}"></label><p class="ws-help">For personal calls, answer your phone and Plivo connects the contact. AI agents connect directly and need a configured AI provider.</p><label style="display:flex;gap:8px;margin-top:12px"><input type="checkbox" name="record" value="1"> Record and transcribe personal calls. The contact hears a notice and presses 1 to accept.</label>
 @endif
-</div><div class="ws-modal-foot"><button class="ws-btn" type="button" data-ws-close>Cancel</button><button class="ws-btn is-primary" type="submit">{{ $kind==='call'?'Start call':'Send SMS' }}</button></div></form></div>
+</div><div class="ws-modal-foot"><button class="ws-btn" type="button" data-ws-close>Cancel</button>@if($kind==='call')<button class="ws-btn" type="button" data-ws-phone-dial="{{ $organization->id }}">Call from browser</button>@endif<button class="ws-btn is-primary" type="submit">{{ $kind==='call'?'Start call':'Send SMS' }}</button></div></form></div>
 @endforeach
 <datalist id="ws-contact-phones">@foreach($organization->persons as $person)@foreach($person->contact_numbers??[] as $phone)<option value="{{ $phone['value']??'' }}">{{ $person->name }}</option>@endforeach
 @endforeach</datalist>

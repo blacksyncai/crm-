@@ -11,9 +11,9 @@ use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Jobs\AnalyzeCall;
 use Webkul\Workspace\Repositories\CommunicationRepository;
-use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\Connections;
+use Webkul\Workspace\Services\Plivo;
 
 class TelephonyController extends Controller
 {
@@ -22,7 +22,7 @@ class TelephonyController extends Controller
     protected function api()
     {
         $credentials = $this->settings->settings('plivo');
-        abort_unless(! empty($credentials['auth_id']) && ! empty($credentials['auth_token']) && ! empty($credentials['from_number']), 422, 'Connect Plivo and a phone number in Connections first.');
+        abort_unless(! empty($credentials['auth_id']) && ! empty($credentials['auth_token']) && $this->callerId(), 422, 'Connect Plivo and pick a phone number in Settings → Phone numbers first.');
 
         return Http::baseUrl('https://api.plivo.com/v1/Account/'.$credentials['auth_id'].'/')->withBasicAuth($credentials['auth_id'], $credentials['auth_token'])->acceptJson()->timeout(25);
     }
@@ -40,8 +40,8 @@ class TelephonyController extends Controller
 
             return response()->json(['message' => 'This request has already been submitted.', 'id' => $existing->id]);
         }
-        $credentials = $this->settings->settings('plivo');
         $api = $this->api();
+        $callerId = $this->callerId();
         $agent = null;
         if ($data['kind'] === 'call') {
             if (! empty($data['voice_agent_id'])) {
@@ -53,16 +53,16 @@ class TelephonyController extends Controller
         }
         $message = $this->messages->create([
             'kind' => $data['kind'], 'organization_id' => $organization->id, 'user_id' => $this->currentUser()->id,
-            'request_key' => $data['request_key'], 'from_number' => $credentials['from_number'], 'to_number' => $data['to_number'],
+            'request_key' => $data['request_key'], 'from_number' => $callerId, 'to_number' => $data['to_number'],
             'body' => $data['kind'] === 'sms' ? $data['body'] : '', 'status' => 'submitting',
             'data' => ['agent_number' => $data['agent_number'] ?? null, 'voice_agent_id' => $agent?->id, 'record' => request()->boolean('record')],
         ]);
         try {
             if ($data['kind'] === 'sms') {
-                $response = $api->post('Message/', ['src' => $credentials['from_number'], 'dst' => $data['to_number'], 'text' => $data['body'], 'url' => $this->callback($message->id, 'status'), 'method' => 'POST']);
+                $response = $api->post('Message/', ['src' => $callerId, 'dst' => $data['to_number'], 'text' => $data['body'], 'url' => $this->callback($message->id, 'status'), 'method' => 'POST']);
                 $remote = $response->json('message_uuid.0');
             } else {
-                $response = $api->post('Call/', ['from' => $credentials['from_number'], 'to' => $agent ? $data['to_number'] : $data['agent_number'], 'answer_url' => $this->callback($message->id, 'bridge'), 'answer_method' => 'POST', 'hangup_url' => $this->callback($message->id, 'status'), 'hangup_method' => 'POST']);
+                $response = $api->post('Call/', ['from' => $callerId, 'to' => $agent ? $data['to_number'] : $data['agent_number'], 'answer_url' => $this->callback($message->id, 'bridge'), 'answer_method' => 'POST', 'hangup_url' => $this->callback($message->id, 'status'), 'hangup_method' => 'POST']);
                 $remote = $response->json('request_uuid');
             }
             if (! $response->successful()) {
@@ -85,16 +85,72 @@ class TelephonyController extends Controller
     }
 
     /** The rep's own phone, remembered so click-to-call doesn't ask every time. */
-    public static function agentNumber(int $userId): ?string
+    public static function agentNumber(?int $userId): ?string
     {
-        return app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'agent_phone')->where('user_id', $userId)->first()?->credentials['number'] ?? null;
+        return $userId ? app(Plivo::class)->preferences($userId)['my_number'] : null;
     }
 
     protected function rememberAgentNumber(string $number): void
     {
-        $setting = app(ConnectionRepository::class)->getModel()->newQuery()->firstOrNew(['kind' => 'settings', 'provider' => 'agent_phone', 'user_id' => $this->currentUser()->id, 'address' => '']);
-        $setting->credentials = ['number' => $number];
-        $setting->save();
+        app(Plivo::class)->savePreferences($this->currentUser()->id, ['my_number' => $number]);
+    }
+
+    /** The number leads see: the rep's chosen caller ID, else the workspace number. */
+    protected function callerId(?int $userId = null): ?string
+    {
+        $userId ??= auth()->guard('user')->id();
+
+        return $userId ? app(Plivo::class)->preferences($userId)['caller_id'] : ($this->settings->settings('plivo')['from_number'] ?? null);
+    }
+
+    /**
+     * Answer URL for calls placed from the browser phone: dial the lead from the
+     * rep's caller ID, optionally recording, and log it on the lead's timeline.
+     */
+    public function browser()
+    {
+        $plivo = app(Plivo::class);
+        $userId = $plivo->userForEndpoint((string) request('From'));
+        abort_unless($userId, 403);
+        $digits = preg_replace('/\D/', '', (string) (request('X-PH-Dest') ?: preg_replace('/@.*/', '', (string) request('To'))));
+        $to = '+'.$digits;
+        abort_unless(preg_match('/^\+[1-9][0-9]{7,14}$/', $to), 422);
+        $remote = (string) request('CallUUID');
+        abort_unless(preg_match('/^[A-Za-z0-9_-]{10,100}$/', $remote), 422);
+        $preferences = $plivo->preferences($userId);
+        abort_unless(! empty($preferences['caller_id']), 422);
+
+        $message = $this->messages->getModel()->newQuery()->where('request_key', 'browser:'.$remote)->first();
+        if (! $message) {
+            $organizationId = $this->organizationForNumber($to, $userId, (int) request('X-PH-Lead'));
+            $message = $this->messages->create([
+                'request_key' => 'browser:'.$remote, 'remote_id' => $remote, 'kind' => 'call', 'direction' => 'outgoing', 'status' => 'in-progress',
+                'organization_id' => $organizationId, 'user_id' => $userId, 'from_number' => $preferences['caller_id'], 'to_number' => $to, 'body' => '',
+                'data' => ['record' => $preferences['record'], 'via' => 'browser'],
+            ]);
+        }
+
+        $record = '';
+        if ($message->data['record'] ?? false) {
+            $record = '<Record recordSession="true" startOnDialAnswer="true" redirect="false" maxLength="3600" callbackUrl="'.$this->escape($this->callback($message->id, 'recording')).'" transcriptionType="auto" transcriptionUrl="'.$this->escape($this->callback($message->id, 'transcript')).'" />';
+        }
+
+        return $this->xml($record.'<Dial callerId="'.$this->escape($message->from_number).'" timeout="45" action="'.$this->escape($this->callback($message->id, 'dialed')).'" method="POST"><Number>'.$this->escape($to).'</Number></Dial>');
+    }
+
+    /** The lead a dialed number belongs to: the one the call was started from, else a contact with that number. */
+    protected function organizationForNumber(string $number, int $userId, int $hint = 0): int
+    {
+        $organizations = app(OrganizationRepository::class)->getModel()->newQuery();
+        if ($hint && (clone $organizations)->whereKey($hint)->exists()) {
+            return $hint;
+        }
+        $people = app(PersonRepository::class)->getModel()->newQuery()->where('contact_numbers', 'like', '%"'.addcslashes($number, '%_\\').'"%')->whereNotNull('organization_id')->limit(10)->get();
+        if ($people->pluck('organization_id')->unique()->count() === 1) {
+            return (int) $people->first()->organization_id;
+        }
+
+        return (int) $organizations->firstOrCreate(['name' => 'Call to '.$number], ['user_id' => $userId])->id;
     }
 
     protected function callback(int $id, string $event, array $extra = []): string
@@ -127,6 +183,14 @@ class TelephonyController extends Controller
             }
 
             return $this->xml($record.'<Speak>Connecting your BlackSync call.</Speak><Dial'.$attributes.'><Number>'.$this->escape($message->to_number).'</Number></Dial>');
+        }
+        if ($event === 'dialed') {
+            $status = ['completed' => 'completed', 'busy' => 'busy', 'failed' => 'failed', 'timeout' => 'no-answer', 'no-answer' => 'no-answer', 'cancel' => 'canceled'][request('DialStatus')] ?? null;
+            if ($status) {
+                $message->update(['status' => $status, 'data' => array_merge($message->data ?? [], ['duration_seconds' => (int) request('DialBLegDuration', request('DialALegDuration', 0))])]);
+            }
+
+            return $this->xml('');
         }
         if ($event === 'notice') {
             return $this->xml('<Speak>This call will be recorded and transcribed. Press 1 to accept and connect.</Speak>');

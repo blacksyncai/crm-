@@ -1,0 +1,86 @@
+<?php
+
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\URL;
+use Webkul\Contact\Models\Organization;
+use Webkul\Workspace\Models\Communication;
+use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Services\Plivo;
+
+beforeEach(function () {
+    config(['workspace.mailboxes.plivo' => ['auth_id' => 'MATESTACCOUNT', 'auth_token' => 'test-token']]);
+    Connection::query()->where('kind', 'settings')->whereIn('provider', ['plivo', 'phone', 'phone_endpoint'])->delete();
+    Cache::forget('workspace-plivo-numbers');
+});
+
+afterEach(function () {
+    Connection::query()->where('kind', 'settings')->whereIn('provider', ['plivo', 'phone', 'phone_endpoint'])->delete();
+    Cache::forget('workspace-plivo-numbers');
+});
+
+function fakePlivoPhone(): void
+{
+    Http::fake(function ($request) {
+        $path = parse_url($request->url(), PHP_URL_PATH);
+
+        return match (true) {
+            str_ends_with($path, '/Number/') => Http::response(['meta' => ['next' => null], 'objects' => [['number' => '14157075948', 'region' => 'California, UNITED STATES', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => 'Personal Number']]]),
+            str_ends_with($path, '/Application/') && $request->method() === 'GET' => Http::response(['objects' => []]),
+            str_ends_with($path, '/Application/') => Http::response(['app_id' => '777', 'message' => 'created'], 201),
+            str_ends_with($path, '/Endpoint/') => Http::response(['username' => 'bscrm1260101', 'endpoint_id' => '999', 'alias' => 'x'], 201),
+            default => Http::response([], 404),
+        };
+    });
+}
+
+it('shows the phone panel in the top bar', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.inbox.index'))->assertOk()->assertSee('data-ws-phone', false)->assertSee('Dial a number');
+});
+
+it('returns numbers and saves caller id, recording and call mode per rep', function () {
+    fakePlivoPhone();
+    $admin = getDefaultAdmin();
+
+    test()->actingAs($admin, 'user')->getJson(route('admin.workspace.phone.state'))
+        ->assertOk()->assertJsonPath('configured', true)->assertJsonPath('numbers.0.number', '+14157075948')->assertJsonPath('numbers.0.alias', 'Personal Number');
+
+    test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone.preferences'), ['caller_id' => '+14157075948', 'record' => true, 'mode' => 'browser'])
+        ->assertOk()->assertJsonPath('preferences.caller_id', '+14157075948')->assertJsonPath('preferences.record', true);
+
+    test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone.preferences'), ['caller_id' => '+19995550000'])->assertUnprocessable();
+});
+
+it('creates one browser phone per rep and answers its calls from the chosen caller id', function () {
+    fakePlivoPhone();
+    $admin = getDefaultAdmin();
+    app(Plivo::class)->savePreferences($admin->id, ['caller_id' => '+14157075948', 'record' => true]);
+
+    $first = test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone.token'))->assertOk()->json();
+    $again = test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone.token'))->assertOk()->json();
+    expect($first['username'])->toBe('bscrm1260101')->and($again)->toBe($first);
+    Http::assertSentCount(3); // list apps, create app, create endpoint; the second request reuses it
+
+    $organization = Organization::create(['name' => 'Browser call lead '.uniqid(), 'user_id' => $admin->id]);
+    $response = test()->post(URL::signedRoute('workspace.telephony.browser'), [
+        'From' => 'sip:bscrm1260101@phone.plivo.com', 'To' => 'sip:14155550123@phone.plivo.com',
+        'CallUUID' => 'abc-123-def-456', 'X-PH-Dest' => '14155550123', 'X-PH-Lead' => (string) $organization->id,
+    ])->assertOk();
+
+    expect($response->getContent())
+        ->toContain('callerId="+14157075948"')
+        ->toContain('<Number>+14155550123</Number>')
+        ->toContain('<Record');
+    $call = Communication::query()->where('request_key', 'browser:abc-123-def-456')->firstOrFail();
+    expect($call->organization_id)->toBe($organization->id)->and($call->user_id)->toBe($admin->id)->and($call->to_number)->toBe('+14155550123');
+
+    test()->post(URL::temporarySignedRoute('workspace.telephony.callback', now()->addDay(), ['id' => $call->id, 'event' => 'dialed']), ['DialStatus' => 'completed', 'DialBLegDuration' => '42'])->assertOk();
+    expect($call->fresh()->status)->toBe('completed')->and($call->fresh()->data['duration_seconds'])->toBe(42);
+
+    $call->delete();
+    $organization->delete();
+});
+
+it('rejects browser calls from unknown endpoints or unsigned urls', function () {
+    test()->post(URL::signedRoute('workspace.telephony.browser'), ['From' => 'sip:stranger@phone.plivo.com', 'CallUUID' => 'abc-123-def-456', 'X-PH-Dest' => '14155550123'])->assertForbidden();
+    test()->post(route('workspace.telephony.browser'), ['From' => 'sip:bscrm1@phone.plivo.com'])->assertForbidden();
+});
