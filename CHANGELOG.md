@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Kept the mobile pipeline board readable below wrapped filters, with page scrolling, independently scrollable stages and space above the bottom navigation.
+
 * [feature] Added Industry Explorer with shared evidence-based classification, manual industry management, live industry metrics, scoped record filters and bulk editing that preserves CRM history.
 
 * [feature] Allowed the Gmail and Outlook mailbox apps to be configured with `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and `MICROSOFT_CLIENT_ID`/`MICROSOFT_CLIENT_SECRET` deployment variables, which take precedence over keys saved in settings.

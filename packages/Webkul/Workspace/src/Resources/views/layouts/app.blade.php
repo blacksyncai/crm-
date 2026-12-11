@@ -20,7 +20,7 @@
     @vite(['resources/css/dashboard.css', 'resources/js/workspace-theme.ts'], 'build')
 
 </head>
-<body data-theme="light" data-palette="mono" class="ws cb cb-workspace {{ request()->boolean('panel') ? 'ws-embedded' : '' }}">
+<body data-theme="light" data-palette="mono" class="ws cb cb-workspace @yield('page-class') {{ request()->boolean('panel') ? 'ws-embedded' : '' }}">
 <script>try{document.body.dataset.theme=localStorage.getItem('blacksync-corbel-theme')==='dark'?'dark':'light';const palette=localStorage.getItem('blacksync-corbel-palette');document.body.dataset.palette=['mono','pastel','ocean','sage'].includes(palette)?palette:'mono';document.documentElement.classList.toggle('dark',document.body.dataset.theme==='dark');}catch{}</script>
 
 <div class="cw-mesh" aria-hidden="true"><i></i><i></i><i></i></div>

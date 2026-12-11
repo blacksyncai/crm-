@@ -75,3 +75,18 @@ body.ws.cb-workspace.ws-embedded .ws-record{grid-template-columns:255px minmax(0
 .cb-workspace .ws-legacy-content .primary-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 16px;border:0;border-radius:999px;background:var(--cb-pill);color:var(--cb-on-pill);font-family:inherit;font-weight:600;font-size:12px;box-shadow:none}
 .cb-workspace .ws-legacy-content .secondary-button{border-radius:999px;background:var(--cb-glass-2);color:var(--cb-text);border-color:var(--cb-line-2)}
 .cb-workspace .ws-legacy-content :is(input:not([type=checkbox]):not([type=radio]),select,textarea){border-color:var(--cb-line-2);border-radius:12px;background-color:var(--cb-glass-2);color:var(--cb-text)}
+
+/* Let the mobile page scroll instead of squeezing the board below wrapped filters. */
+.ws-board-help{display:none}
+@media(max-width:1023px){
+ body.ws.cb-workspace.ws-pipeline .ws-shell{height:auto;min-height:100dvh;overflow:visible}
+ body.ws.cb-workspace.ws-pipeline .ws-main{flex:none;padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}
+ body.ws.cb-workspace.ws-pipeline .ws-panel{flex:none;overflow:visible}
+ .cb-workspace.ws-pipeline .ws-panel>.ws-page-body{flex:none;overflow:visible}
+ .cb-workspace.ws-pipeline .ws-board-help{display:block;margin:8px 0;color:var(--cb-muted);font-size:12px}
+ .cb-workspace.ws-pipeline .ws-board{height:clamp(420px,65svh,640px);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+ .cb-workspace.ws-pipeline .ws-col{width:min(300px,calc(100vw - 44px));scroll-snap-align:start}
+ .cb-workspace.ws-pipeline .ws-col-head{flex:none}
+ .cb-workspace.ws-pipeline .ws-col-body{min-height:0;overscroll-behavior-y:contain}
+ .cb-workspace.ws-pipeline .ws-card{flex-shrink:0}
+}

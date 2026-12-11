@@ -1,4 +1,5 @@
 @extends('workspace::layouts.app')
+@section('page-class', 'ws-pipeline')
 
 @php
     $canEdit = bouncer()->hasPermission('workspace.edit');
@@ -32,7 +33,8 @@
     </div>
 
     <div class="ws-page-body" style="border-top: 1px solid var(--ws-border);">
-        <div class="ws-board">
+        <p class="ws-board-help">Swipe sideways for stages. Scroll inside a stage for more opportunities.</p>
+        <div class="ws-board" tabindex="0" aria-label="Sales pipeline stages">
             @foreach ($columns as $column)
                 @php $stage = $column['stage']; @endphp
                 <section class="ws-col" data-stage="{{ $stage->id }}" data-probability="{{ (int) $stage->probability }}" data-count="{{ $column['count'] }}" data-value="{{ (float) $column['value'] }}">
