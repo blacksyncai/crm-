@@ -17,11 +17,13 @@ use Webkul\Workspace\Models\Record;
 use Webkul\Workspace\Models\SmartView;
 use Webkul\Workspace\Models\SyncLink;
 use Webkul\Workspace\Models\SyncRun;
+use Webkul\Workspace\Models\TaskState;
 
 class ModuleServiceProvider extends BaseModuleServiceProvider
 {
     protected $models = [
         Industry::class,
+        TaskState::class,
         Record::class,
         Connection::class,
         Communication::class,

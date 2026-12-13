@@ -8,6 +8,7 @@ use Webkul\Activity\Models\ActivityProxy;
 use Webkul\Contact\Models\OrganizationProxy;
 use Webkul\Email\Models\EmailProxy;
 use Webkul\Lead\Models\LeadProxy;
+use Webkul\Workspace\Services\TaskBoard;
 
 /**
  * Turns CRM record changes into notifications, whichever screen or import made them.
@@ -35,6 +36,8 @@ class EventSubscriber
 
         $activity::created(fn ($record) => $this->safely(fn () => $this->activityAssigned($record, true)));
         $activity::updated(fn ($record) => $this->safely(fn () => $this->activityAssigned($record, false)));
+        // Finishing or reopening a task anywhere keeps the task board and points in step.
+        $activity::updated(fn ($record) => $this->safely(fn () => $this->taskDoneChanged($record)));
 
         EmailProxy::modelClass()::created(fn ($record) => $this->safely(fn () => $this->emailReceived($record)));
     }
@@ -90,7 +93,17 @@ class EventSubscriber
         $this->notifier->send($activity->user_id, 'task_assigned', [
             'name' => $activity->title ?: trans('workspace::app.types.'.$activity->type),
             'due' => $activity->schedule_from ? $activity->schedule_from->format('M j, g:ia') : trans('workspace::app.inbox.no-date'),
-        ], route('admin.workspace.inbox.index'));
+        ], $activity->type === 'lunch' ? route('admin.workspace.tasks.index', ['task' => $activity->id]) : route('admin.workspace.inbox.index'));
+    }
+
+    protected function taskDoneChanged($activity): void
+    {
+        if ($activity->type !== TaskBoard::TYPE || ! $activity->wasChanged('is_done')) {
+            return;
+        }
+
+        $board = app(TaskBoard::class);
+        $activity->is_done ? $board->complete($activity, auth()->guard('user')->id()) : $board->reopen($activity);
     }
 
     /**

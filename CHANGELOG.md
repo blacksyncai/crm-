@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added a Tasks board: assign tasks to teammates, attach them to a client, set a due date, priority and points, and move them across To do, In progress, In review and Done by dragging or one click. Finishing a task awards its points to the assignee (20% bonus when done by the due date, taken back if reopened), with levels, a weekly/monthly leaderboard, filters by person, client and text, and a board that stays in sync. Tasks completed from the inbox or a lead count too.
+
 * [feature] Added a phone panel to the top bar: each rep picks their caller ID from the Plivo account's numbers, turns auto-recording on or off, chooses output, ringing and microphone devices with a live mic level, and dials from the browser (Plivo browser SDK, with mute, keypad and hang up) or by ringing their own phone first. Browser calls are logged on the matching lead's timeline with status, duration and recordings, and leads gain a "Call from browser" button.
 
 * [fixed] Listed all of a Plivo account's numbers instead of only the first 20.

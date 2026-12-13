@@ -5,6 +5,7 @@
         ['Leads', route('admin.workspace.leads.index'), 'users', $is('admin.workspace.leads.*'), 'workspace'],
         ['Pipeline', route('admin.workspace.opportunities.index'), 'columns', $is('admin.workspace.opportunities.*'), 'workspace'],
         ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace'],
+        ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace'],
         ['BlackSync fit', route('admin.workspace.blacksync.index'), 'sparkles', $is('admin.workspace.blacksync.*'), 'workspace'],
         ['Workflows', route('admin.workspace.platform.index', 'workflow'), 'bolt', $cwKind === 'workflow', 'workspace'],
         ['Voice agents', route('admin.workspace.platform.index', 'voice_agent'), 'phone', $cwKind === 'voice_agent', 'workspace'],
@@ -25,7 +26,7 @@
         ['Notifications', route('admin.workspace.notifications.index'), 'bell', $is('admin.workspace.notifications.*'), 'workspace'],
         ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'],
     ];
-    $cwDock = [$cwPrimary[8], $cwPrimary[2], $cwPrimary[1], $cwExtra[3], $cwExtra[4], $cwExtra[7], $cwExtra[11]];
+    $cwDock = [$cwPrimary[9], $cwPrimary[4], $cwPrimary[2], $cwPrimary[1], $cwExtra[3], $cwExtra[4], $cwExtra[7], $cwExtra[11]];
 @endphp
 <header class="cw-header">
     <a href="{{ bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index') }}" class="cw-brand"><img src="{{ asset('branding/blacksync-icon.svg') }}" width="40" height="40" alt="BlackSync"><span><b>BlackSync</b><small>Your sales workspace</small></span></a>

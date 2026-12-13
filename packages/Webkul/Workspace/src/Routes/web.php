@@ -25,6 +25,7 @@ use Webkul\Workspace\Http\Controllers\Settings\PhoneNumberController;
 use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\TeamController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
+use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 
 Route::get('', [InboxController::class, 'index'])->name('admin.workspace.inbox.index');
@@ -62,6 +63,16 @@ Route::controller(AiController::class)->prefix('ai')->group(function () {
 });
 
 Route::get('contacts', [ContactController::class, 'index'])->name('admin.workspace.contacts.index');
+
+Route::controller(TaskController::class)->prefix('tasks')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.tasks.index');
+    Route::get('board', 'board')->name('admin.workspace.tasks.board');
+    Route::get('clients', 'clients')->name('admin.workspace.tasks.clients');
+    Route::post('', 'store')->name('admin.workspace.tasks.store');
+    Route::put('{id}', 'update')->whereNumber('id')->name('admin.workspace.tasks.update');
+    Route::put('{id}/move', 'move')->whereNumber('id')->name('admin.workspace.tasks.move');
+    Route::delete('{id}', 'destroy')->whereNumber('id')->name('admin.workspace.tasks.delete');
+});
 
 Route::controller(ActivityController::class)->prefix('activities')->group(function () {
     Route::get('', 'index')->name('admin.workspace.activities.index');
