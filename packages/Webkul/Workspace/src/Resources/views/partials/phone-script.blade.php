@@ -28,6 +28,10 @@
     let activeCall = null;
     let timer = null;
     let meter = null;
+    let incoming = null;
+    let titleTimer = null;
+    let originalTitle = null;
+    const incomingView = $('[data-ws-phone-incoming]');
 
     /* ---------- helpers ---------- */
     function showError(message) {
@@ -240,9 +244,51 @@
         });
         client.on('onCallTerminated', () => endCall('Call ended'));
         client.on('onCallFailed', (cause) => endCall(cause ? 'Call failed: ' + cause : 'Call failed'));
+        client.on('onIncomingCall', function (callerName, extraHeaders, callInfo) {
+            const from = normalize(String(callerName || '').replace(/@.*/, '').replace(/^sip:/, '')) || String(callerName || 'Unknown caller');
+            const headers = extraHeaders || {};
+            const lead = parseInt(headers['X-Ph-Lead'] || headers['X-PH-Lead'] || headers['X-Ph-Lead'.toLowerCase()] || 0, 10);
+            incoming = { uuid: callInfo && callInfo.callUUID, from: from, lead: lead };
+            showIncoming();
+        });
+        client.on('onIncomingCallCanceled', function () {
+            if (incoming) ws.toast('Missed call from ' + pretty(incoming.from));
+            hideIncoming();
+        });
         client.on('onMediaPermission', function (event) {
             if (event && event.status === 'failure') endCall('Allow microphone access to call from the browser.');
         });
+    }
+
+    function showIncoming() {
+        panel.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        incomingView.hidden = false;
+        $('[data-ws-phone-incoming-number]').textContent = pretty(incoming.from);
+        const lead = $('[data-ws-phone-incoming-lead]');
+        lead.hidden = ! incoming.lead;
+        if (incoming.lead) lead.href = urls.lead.replace('__ID__', incoming.lead);
+        toggle.classList.add('is-live');
+        if (originalTitle === null) originalTitle = document.title;
+        const original = originalTitle;
+        let flip = false;
+        clearInterval(titleTimer);
+        titleTimer = setInterval(function () {
+            flip = ! flip;
+            document.title = flip ? '📞 ' + pretty(incoming ? incoming.from : '') + ' · ' + original : original;
+        }, 900);
+        if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+            try { new Notification('Incoming call', { body: pretty(incoming.from), tag: 'ws-phone' }); } catch (e) { /* ignore */ }
+        }
+    }
+
+    function hideIncoming() {
+        incoming = null;
+        incomingView.hidden = true;
+        clearInterval(titleTimer);
+        titleTimer = null;
+        if (originalTitle !== null) { document.title = originalTitle; originalTitle = null; }
+        if (! activeCall) toggle.classList.remove('is-live');
     }
 
     function setCallStatus(text) {
@@ -256,6 +302,7 @@
         $('[data-ws-phone-keypad]').hidden = true;
         $('[data-ws-phone-mute]').textContent = 'Mute';
         $('[data-ws-phone-mute]').classList.remove('is-active');
+        body.hidden = false;
         callView.hidden = false;
         settingsView.hidden = true;
         dialButton.disabled = true;
@@ -266,6 +313,7 @@
 
     function endCall(message) {
         clearInterval(timer);
+        root.querySelectorAll('[data-ws-phone-lead-link]').forEach((node) => node.remove());
         const wasActive = !! activeCall;
         activeCall = null;
         callView.hidden = true;
@@ -394,6 +442,48 @@
         event.preventDefault();
         dial(numberInput.value);
     });
+
+    $('[data-ws-phone-answer]').addEventListener('click', function () {
+        if (! client || ! incoming) return;
+        const call = incoming;
+        hideIncoming();
+        showCall(call.from);
+        setCallStatus('Connecting…');
+        try {
+            client.answer(call.uuid, 'reject');
+        } catch (error) {
+            endCall('Could not answer: ' + error.message);
+        }
+        if (call.lead) {
+            const lead = document.createElement('a');
+            lead.className = 'ws-link';
+            lead.href = urls.lead.replace('__ID__', call.lead);
+            lead.target = '_blank';
+            lead.textContent = 'Open lead';
+            $('[data-ws-phone-call-status]').after(lead);
+            lead.dataset.wsPhoneLeadLink = '1';
+        }
+    });
+
+    $('[data-ws-phone-decline]').addEventListener('click', function () {
+        if (client && incoming) client.reject(incoming.uuid);
+        hideIncoming();
+    });
+
+    /* Sign the browser phone in on every page so incoming calls can ring here. */
+    (async function connectForIncoming() {
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            if (! state) state = await ws.request('GET', urls.state);
+            if (! state.configured || ! state.preferences.caller_id || state.preferences.mode !== 'browser') return;
+            await login();
+            if ('Notification' in window && Notification.permission === 'default') {
+                document.addEventListener('click', () => Notification.requestPermission().catch(() => {}), { once: true });
+            }
+        } catch (error) {
+            /* Calling still works on demand; stay quiet here. */
+        }
+    })();
 
     $('[data-ws-phone-hangup]').addEventListener('click', function () {
         if (client) client.hangup();

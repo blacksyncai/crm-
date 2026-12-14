@@ -1,8 +1,10 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
 use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Services\Plivo;
@@ -14,6 +16,8 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+    Person::query()->whereIn('name', ['+15125550199', '+15125550198'])->delete();
+    DB::table('notifications')->where('entity_type', 'workspace')->where('title', 'like', '%Inbound +1512555019%')->delete();
     Connection::query()->where('kind', 'settings')->whereIn('provider', ['plivo', 'phone', 'phone_endpoint'])->delete();
     Cache::forget('workspace-plivo-numbers');
 });
@@ -156,4 +160,51 @@ it('searches numbers to claim by state', function () {
         ->assertOk()->assertSee('+13463445129')->assertSee('Claim');
 
     Http::assertSent(fn ($request) => str_contains($request->url(), '/PhoneNumber/') && $request['region'] === 'Texas' && ! isset($request['pattern']));
+});
+
+function inboundCall(string $to, string $from = '+15125550199', array $extra = [])
+{
+    return test()->post(URL::signedRoute('workspace.telephony.inbound'), ['To' => ltrim($to, '+'), 'From' => ltrim($from, '+'), 'CallUUID' => 'inbound-'.uniqid()] + $extra);
+}
+
+it('rings the browser phone of the rep who owns the number and logs the call on the lead', function () {
+    Http::fake(fn () => Http::response(['objects' => []]));
+    $admin = getDefaultAdmin();
+    $plivo = app(Plivo::class);
+    $plivo->savePreferences($admin->id, ['caller_id' => '+13463445129', 'record' => true]);
+    Connection::create(['kind' => 'settings', 'provider' => 'phone_endpoint', 'user_id' => $admin->id, 'address' => 'bscrm1abc', 'credentials' => ['username' => 'bscrm1abc', 'password' => 'x']]);
+
+    $response = inboundCall('+13463445129')->assertOk();
+
+    expect($response->getContent())->toContain('<User>sip:bscrm1abc@phone.plivo.com</User>')->toContain('timeout="25"')->toContain('missed')->toContain('<Record');
+    $call = Communication::query()->where('to_number', '+13463445129')->latest('id')->first();
+    expect($call->direction)->toBe('incoming')->and($call->user_id)->toBe($admin->id)->and($call->from_number)->toBe('+15125550199');
+
+    $missed = test()->post(URL::temporarySignedRoute('workspace.telephony.callback', now()->addHour(), ['id' => $call->id, 'event' => 'missed']), ['DialStatus' => 'no-answer'])->assertOk();
+    expect($missed->getContent())->toContain('leave a message')->and($call->fresh()->status)->toBe('missed');
+
+    Organization::query()->whereKey($call->organization_id)->where('name', 'like', 'Inbound %')->delete();
+    $call->delete();
+});
+
+it('refuses inbound calls to numbers that are not the CRM\'s', function () {
+    Http::fake(fn ($request) => match (true) {
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Number/') => Http::response(['meta' => ['next' => null], 'objects' => [['number' => '17372045532', 'region' => 'Texas', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null, 'application' => '/v1/Account/MATESTACCOUNT/Application/111/']]]),
+        default => Http::response(['objects' => [['app_id' => '111', 'app_name' => 'BlackSync Plivo inbound']]]),
+    });
+
+    inboundCall('+17372045532')->assertForbidden();
+});
+
+it('takes a voicemail when nobody can take an inbound call', function () {
+    Http::fake(fn () => Http::response(['objects' => []]));
+    $admin = getDefaultAdmin();
+    app(Plivo::class)->savePreferences($admin->id, ['caller_id' => '+13463445130']);
+
+    $response = inboundCall('+13463445130', '+15125550198')->assertOk();
+
+    expect($response->getContent())->toContain('leave a message')->not->toContain('<Dial');
+    $call = Communication::query()->where('to_number', '+13463445130')->latest('id')->first();
+    Organization::query()->whereKey($call->organization_id)->where('name', 'like', 'Inbound %')->delete();
+    $call->delete();
 });

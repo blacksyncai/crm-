@@ -1,5 +1,5 @@
 @if(bouncer()->hasPermission('workspace.edit'))
-@php($wsPhoneUrls = ['state' => route('admin.workspace.phone.state'), 'preferences' => route('admin.workspace.phone.preferences'), 'token' => route('admin.workspace.phone.token'), 'dial' => route('admin.workspace.phone.dial')])
+@php($wsPhoneUrls = ['state' => route('admin.workspace.phone.state'), 'preferences' => route('admin.workspace.phone.preferences'), 'token' => route('admin.workspace.phone.token'), 'dial' => route('admin.workspace.phone.dial'), 'lead' => route('admin.workspace.leads.view', '__ID__')])
 <div class="ws-phone" data-ws-phone data-urls="{{ json_encode($wsPhoneUrls) }}">
     <button type="button" class="cw-icon-button ws-phone-toggle" data-ws-phone-toggle aria-label="Phone" aria-haspopup="dialog" aria-expanded="false">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 17])<span class="ws-phone-live" data-ws-phone-live hidden></span></button>
     <section class="ws-phone-panel" data-ws-phone-panel role="dialog" aria-label="Phone" hidden>
@@ -8,6 +8,14 @@
         <div class="ws-phone-setup" data-ws-phone-setup hidden>
             <p>Calling isn't set up yet.</p>
             <a class="ws-btn is-primary is-sm" href="{{ route('admin.workspace.phone_numbers.index') }}">Set up phone numbers</a>
+        </div>
+
+        <div class="ws-phone-incoming" data-ws-phone-incoming hidden>
+            <div class="ws-phone-call-who"><span class="ws-phone-incoming-label">Incoming call</span><strong data-ws-phone-incoming-number></strong><a class="ws-link" data-ws-phone-incoming-lead href="#" hidden>Open lead</a></div>
+            <div class="ws-phone-call-actions">
+                <button type="button" class="ws-btn is-danger" data-ws-phone-decline>Decline</button>
+                <button type="button" class="ws-btn is-primary" data-ws-phone-answer>Answer</button>
+            </div>
         </div>
 
         <div data-ws-phone-body hidden>

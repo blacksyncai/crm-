@@ -4,6 +4,8 @@ namespace Webkul\Workspace\Services;
 
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
@@ -157,6 +159,44 @@ class Plivo
 
             return $number;
         }, $this->ownedNumbers());
+    }
+
+    /** The rep whose caller ID is this number (who claimed it), if any. */
+    public function userForNumber(string $number): ?int
+    {
+        $records = app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'phone')->whereNotNull('user_id')->orderBy('updated_at', 'desc')->get();
+        foreach ($records as $record) {
+            if (($record->credentials['caller_id'] ?? null) === $number) {
+                return (int) $record->user_id;
+            }
+        }
+
+        return null;
+    }
+
+    /** Whether inbound calls and texts to this number belong to the CRM. */
+    public function acceptsInbound(string $number): bool
+    {
+        if ($number === ($this->credentials()['from_number'] ?? null) || $this->userForNumber($number)) {
+            return true;
+        }
+        try {
+            $numbers = Cache::remember('workspace-plivo-numbers', 300, fn () => $this->numbersWithRouting());
+        } catch (\Throwable $exception) {
+            return false;
+        }
+
+        return collect($numbers)->contains(fn ($owned) => $owned['number'] === $number && $owned['routing'] === 'CRM');
+    }
+
+    /** Browser phone usernames to ring: one rep's, else every active rep's. */
+    public function endpointUsernames(?int $userId = null): array
+    {
+        return app(ConnectionRepository::class)->getModel()->newQuery()
+            ->where('kind', 'settings')->where('provider', 'phone_endpoint')
+            ->when($userId, fn ($query) => $query->where('user_id', $userId))
+            ->whereIn('user_id', DB::table('users')->where('status', 1)->select('id'))
+            ->pluck('address')->filter()->values()->all();
     }
 
     /** Plivo application ids → names, to tell CRM numbers from voice-agent numbers. */

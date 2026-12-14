@@ -184,13 +184,14 @@ class TelephonyController extends Controller
 
             return $this->xml($record.'<Speak>Connecting your BlackSync call.</Speak><Dial'.$attributes.'><Number>'.$this->escape($message->to_number).'</Number></Dial>');
         }
-        if ($event === 'dialed') {
+        if ($event === 'dialed' || $event === 'missed') {
             $status = ['completed' => 'completed', 'busy' => 'busy', 'failed' => 'failed', 'timeout' => 'no-answer', 'no-answer' => 'no-answer', 'cancel' => 'canceled'][request('DialStatus')] ?? null;
             if ($status) {
-                $message->update(['status' => $status, 'data' => array_merge($message->data ?? [], ['duration_seconds' => (int) request('DialBLegDuration', request('DialALegDuration', 0))])]);
+                $message->update(['status' => $event === 'missed' && $status !== 'completed' ? 'missed' : $status, 'data' => array_merge($message->data ?? [], ['duration_seconds' => (int) request('DialBLegDuration', request('DialALegDuration', 0))])]);
             }
 
-            return $this->xml('');
+            // Nobody picked up an inbound call: take a voicemail.
+            return $event === 'missed' && $status !== 'completed' ? $this->voicemail($message) : $this->xml('');
         }
         if ($event === 'notice') {
             return $this->xml('<Speak>This call will be recorded and transcribed. Press 1 to accept and connect.</Speak>');
@@ -265,9 +266,13 @@ class TelephonyController extends Controller
 
     public function incoming()
     {
+        $plivo = app(Plivo::class);
+        $to = (string) request('To');
+        abort_unless(preg_match('/^\+?[1-9][0-9]{7,14}$/', $to), 403);
+        $to = '+'.ltrim($to, '+');
+        abort_unless($plivo->acceptsInbound($to), 403);
         $settings = $this->settings->settings('plivo');
-        abort_unless(! empty($settings['from_number']) && request('To') === $settings['from_number'], 403);
-        $from = (string) request('From');
+        $from = '+'.ltrim((string) request('From'), '+');
         abort_unless(preg_match('/^\+[1-9][0-9]{7,14}$/', $from), 422);
         $isSms = request()->filled('MessageUUID');
         $remote = (string) request($isSms ? 'MessageUUID' : 'CallUUID');
@@ -275,18 +280,19 @@ class TelephonyController extends Controller
         $key = 'inbound:'.$remote;
         $message = $this->messages->getModel()->newQuery()->where('request_key', $key)->first();
         if (! $message) {
+            $repId = $plivo->userForNumber($to);
             $people = app(PersonRepository::class)->getModel()->newQuery()->where('contact_numbers', 'like', '%"'.addcslashes($from, '%_\\').'"%')->whereNotNull('organization_id')->limit(10)->get();
             $person = $people->pluck('organization_id')->unique()->count() === 1 ? $people->first() : null;
-            $owner = UserProxy::modelClass()::query()->where('status', 1)->whereHas('role', fn ($query) => $query->where('permission_type', 'all'))->orderBy('id')->firstOrFail();
+            $ownerId = $repId ?: UserProxy::modelClass()::query()->where('status', 1)->whereHas('role', fn ($query) => $query->where('permission_type', 'all'))->orderBy('id')->firstOrFail()->id;
             if (! $person) {
-                $organization = app(OrganizationRepository::class)->getModel()->newQuery()->firstOrCreate(['name' => 'Inbound '.$from], ['user_id' => $owner->id]);
-                $person = app(PersonRepository::class)->create(['entity_type' => 'persons', 'name' => $from, 'organization_id' => $organization->id, 'user_id' => $owner->id, 'emails' => [], 'contact_numbers' => [['value' => $from, 'label' => 'work']]]);
+                $organization = app(OrganizationRepository::class)->getModel()->newQuery()->firstOrCreate(['name' => 'Inbound '.$from], ['user_id' => $ownerId]);
+                $person = app(PersonRepository::class)->create(['entity_type' => 'persons', 'name' => $from, 'organization_id' => $organization->id, 'user_id' => $ownerId, 'emails' => [], 'contact_numbers' => [['value' => $from, 'label' => 'work']]]);
             }
-            $agentId = $settings['voice_agent_id'] ?? null;
+            $agentId = $repId ? null : ($settings['voice_agent_id'] ?? null);
             if ($agentId && (! app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'voice_agent')->where('status', 'active')->whereKey($agentId)->exists() || ! app(Mistral::class)->configured())) {
                 $agentId = null;
             }
-            $message = $this->messages->create(['request_key' => $key, 'remote_id' => $remote, 'organization_id' => $person->organization_id, 'user_id' => $person->user_id ?? $owner->id, 'kind' => $isSms ? 'sms' : 'call', 'direction' => 'incoming', 'status' => $isSms ? 'received' : 'in-progress', 'from_number' => $from, 'to_number' => $settings['from_number'], 'body' => $isSms ? mb_substr((string) request('Text'), 0, 1600) : '', 'data' => ['voice_agent_id' => $agentId]]);
+            $message = $this->messages->create(['request_key' => $key, 'remote_id' => $remote, 'organization_id' => $person->organization_id, 'user_id' => $repId ?: ($person->user_id ?? $ownerId), 'kind' => $isSms ? 'sms' : 'call', 'direction' => 'incoming', 'status' => $isSms ? 'received' : 'ringing', 'from_number' => $from, 'to_number' => $to, 'body' => $isSms ? mb_substr((string) request('Text'), 0, 1600) : '', 'data' => ['voice_agent_id' => $agentId, 'rep_id' => $repId]]);
         }
         if ($isSms) {
             return response('OK');
@@ -294,10 +300,32 @@ class TelephonyController extends Controller
         if ($message->data['voice_agent_id'] ?? null) {
             return $this->agentReply($message);
         }
-        if (! empty($settings['forward_number'])) {
-            return $this->xml('<Dial><Number>'.$this->escape($settings['forward_number']).'</Number></Dial>');
+
+        // Ring the rep who owns this number in the browser (and on their own phone
+        // if they call from it), everyone's browser phone for a shared number, or
+        // the forwarding number. Unanswered calls go to voicemail.
+        $repId = $message->data['rep_id'] ?? null;
+        $targets = array_map(fn ($username) => '<User>sip:'.$this->escape($username).'@phone.plivo.com</User>', $plivo->endpointUsernames($repId));
+        $preferences = $repId ? $plivo->preferences($repId) : null;
+        if ($preferences && $preferences['mode'] === 'bridge' && ! empty($preferences['my_number'])) {
+            $targets[] = '<Number>'.$this->escape($preferences['my_number']).'</Number>';
+        }
+        if (! $targets && ! empty($settings['forward_number'])) {
+            $targets[] = '<Number>'.$this->escape($settings['forward_number']).'</Number>';
+        }
+        if (! $targets) {
+            return $this->voicemail($message);
+        }
+        $record = '';
+        if ($preferences['record'] ?? false) {
+            $record = '<Record recordSession="true" startOnDialAnswer="true" redirect="false" maxLength="3600" callbackUrl="'.$this->escape($this->callback($message->id, 'recording')).'" transcriptionType="auto" transcriptionUrl="'.$this->escape($this->callback($message->id, 'transcript')).'" />';
         }
 
+        return $this->xml($record.'<Dial callerId="'.$this->escape($message->from_number).'" timeout="25" action="'.$this->escape($this->callback($message->id, 'missed')).'" method="POST" sipHeaders="Lead='.(int) $message->organization_id.'">'.implode('', $targets).'</Dial>');
+    }
+
+    protected function voicemail($message)
+    {
         return $this->xml('<Speak>Thank you for calling BlackSync. Please leave a message after the tone. Your message will be recorded and transcribed.</Speak><Record maxLength="180" playBeep="true" transcriptionType="auto" transcriptionUrl="'.$this->escape($this->callback($message->id, 'transcript')).'" callbackUrl="'.$this->escape($this->callback($message->id, 'recording')).'" /><Speak>Thank you. Goodbye.</Speak>');
     }
 

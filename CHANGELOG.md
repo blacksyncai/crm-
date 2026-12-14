@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Inbound calls to CRM numbers now ring in the browser: calls to a number a rep claimed ring that rep's phone panel (and their own phone in "My phone" mode) with Answer/Decline, the caller's lead and a flashing tab; unanswered calls go to voicemail and show as missed. Every CRM number is accepted for inbound calls and texts, not just the team default, and the browser phone signs in on each page so it can ring.
+
 * [feature] Settings → Phone numbers now claims numbers just for the CRM: search by state (and optionally area code), then claim one at a time after confirming the price. The phone panel's caller ID list shows only CRM numbers (plus your current pick) with a "Claim a number" shortcut; voice-agent numbers sit in a collapsed list.
 
 * [fixed] Signing in no longer ends on every deploy: added a `sessions` table so `SESSION_DRIVER=database` can be used instead of container-local files.

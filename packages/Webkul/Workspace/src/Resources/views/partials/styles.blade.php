@@ -671,6 +671,10 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-phone-call { text-align: center; padding: 16px 0 12px; border-bottom: 1px solid var(--ws-border); }
 .ws-phone-call-who { display: grid; gap: 2px; }
 .ws-phone-call-who strong { font-size: 20px; }
+.ws-phone-incoming { text-align: center; padding: 16px 0 14px; border-bottom: 1px solid var(--ws-border); background: linear-gradient(180deg, #ecfdf3, transparent); border-radius: 10px; animation: ws-phone-ring 1.2s ease-in-out infinite alternate; }
+.ws-phone-incoming .ws-phone-call-actions { justify-content: center; margin-top: 12px; }
+.ws-phone-incoming-label { font-size: 12px; font-weight: 700; color: var(--ws-success); text-transform: uppercase; letter-spacing: .06em; }
+@keyframes ws-phone-ring { from { box-shadow: 0 0 0 0 rgba(22, 163, 74, .0); } to { box-shadow: 0 0 0 6px rgba(22, 163, 74, .15); } }
 .ws-phone-call-who span { color: var(--ws-muted); font-size: 13px; }
 .ws-phone-call-time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ws-muted); margin: 6px 0 10px; }
 .ws-phone-call-actions { display: flex; gap: 8px; justify-content: center; }
