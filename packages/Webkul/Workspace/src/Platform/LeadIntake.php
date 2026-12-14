@@ -63,7 +63,7 @@ class LeadIntake
         $note->persons()->attach($person->id);
         if ($native) {
             $at = ! empty($data['started_at']) ? Carbon::parse($data['started_at']) : $event->received_at;
-            $profile->last_contact_at = $at;
+            $profile->last_contact_at = $profile->last_contact_at && $profile->last_contact_at->gt($at) ? $profile->last_contact_at : $at;
             $profile->save();
         }
 

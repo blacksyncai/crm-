@@ -102,3 +102,16 @@ it('previews campaign enrollment without writes and suppresses previously submit
     DB::table('workspace_suppressions')->insert(['account_key' => 'crm', 'kind' => 'phone', 'value' => '+14155550188', 'reason' => 'Test suppression', 'created_at' => now()]);
     expect(fn () => app(Suppression::class)->ensureAllowed('phone', '+1 (415) 555-0188'))->toThrow(ValidationException::class);
 });
+
+it('honors canonical DNC even when a signed completion payload has an older interested outcome', function () {
+    $connection = nativeFixture();
+    $call = (string) Str::uuid();
+    $phone = '+14155550191';
+    $before = DB::table('organizations')->count();
+    $event = app(EventInbox::class)->receive($connection, 'call.completed:'.$call, 'call.completed', ['data' => ['call_id' => $call, 'outcome' => 'interested', 'contact' => ['name' => uniqid('Delayed prospect '), 'phone' => $phone]]]);
+    Http::fake(['https://blacksync.si/api/mcp' => Http::response(['jsonrpc' => '2.0', 'result' => ['structuredContent' => ['id' => $call, 'outcome' => 'do_not_call', 'call_type' => 'outbound']]])]);
+    app(EventInbox::class)->process($event->id);
+    expect(DB::table('organizations')->count())->toBe($before);
+    expect(DB::table('workspace_suppressions')->where('account_key', $connection->data['account_id'])->where('value', $phone)->exists())->toBeTrue();
+    expect($event->fresh()->status)->toBe('processed');
+});
