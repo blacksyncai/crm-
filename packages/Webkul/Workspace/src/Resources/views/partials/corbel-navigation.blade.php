@@ -6,13 +6,16 @@
         ['Pipeline', route('admin.workspace.opportunities.index'), 'columns', $is('admin.workspace.opportunities.*'), 'workspace'],
         ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace'],
         ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace'],
-        ['BlackSync fit', route('admin.workspace.blacksync.index'), 'sparkles', $is('admin.workspace.blacksync.*'), 'workspace'],
+        ['Intelligence', route('admin.workspace.blacksync.index'), 'sparkles', $is('admin.workspace.blacksync.*'), 'workspace'],
+        ['Customers', route('admin.workspace.customers.index'), 'users', $is('admin.workspace.customers.*'), 'workspace'],
         ['Workflows', route('admin.workspace.platform.index', 'workflow'), 'bolt', $cwKind === 'workflow', 'workspace'],
-        ['Voice agents', route('admin.workspace.platform.index', 'voice_agent'), 'phone', $cwKind === 'voice_agent', 'workspace'],
+        ['Voice agents', route('admin.workspace.native.index'), 'phone', $is('admin.workspace.native.*'), 'workspace'],
         ['Connections', route('admin.workspace.mailboxes.index'), 'plug', $is('admin.workspace.mailboxes.*'), 'workspace'],
     ];
-    $cwPrimary[] = ['Industries', route('admin.workspace.industries.index'), 'layers', $is('admin.workspace.industries.*'), 'workspace'];
     $cwExtra = [
+        ['Industries', route('admin.workspace.industries.index'), 'layers', $is('admin.workspace.industries.*'), 'workspace'],
+        ['Calendar', route('admin.workspace.calendar.index'), 'calendar', $is('admin.workspace.calendar.*'), 'workspace'],
+        ['Revenue', route('admin.workspace.revenue.index'), 'chart', $is('admin.workspace.revenue.*'), 'workspace.finance'],
         ['Contacts', route('admin.workspace.contacts.index'), 'user', $is('admin.workspace.contacts.*'), 'workspace'],
         ['Activities', route('admin.workspace.activities.index'), 'calendar', $is('admin.workspace.activities.*'), 'workspace'],
         ['Conversations', route('admin.workspace.conversations.index'), 'chat', $is('admin.workspace.conversations.*'), 'workspace'],
@@ -26,7 +29,8 @@
         ['Notifications', route('admin.workspace.notifications.index'), 'bell', $is('admin.workspace.notifications.*'), 'workspace'],
         ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'],
     ];
-    $cwDock = [$cwPrimary[9], $cwPrimary[4], $cwPrimary[2], $cwPrimary[1], $cwExtra[3], $cwExtra[4], $cwExtra[7], $cwExtra[11]];
+    $cwPages = collect(array_merge($cwPrimary, $cwExtra))->keyBy(fn ($item) => $item[0]);
+    $cwDock = collect(['Industries', 'Tasks', 'Pipeline', 'Leads', 'Inbox', 'Customers', 'Reports', 'Settings'])->map(fn ($label) => $cwPages[$label])->all();
 @endphp
 <header class="cw-header">
     <a href="{{ bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index') }}" class="cw-brand"><img src="{{ asset('branding/blacksync-icon.svg') }}" width="40" height="40" alt="BlackSync"><span><b>BlackSync</b><small>Your sales workspace</small></span></a>

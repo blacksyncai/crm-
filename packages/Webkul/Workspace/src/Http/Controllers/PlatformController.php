@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -24,9 +25,12 @@ class PlatformController extends Controller
         return $organization;
     }
 
-    public function index(string $kind): View
+    public function index(string $kind): View|RedirectResponse
     {
         abort_unless(in_array($kind, self::KINDS), 404);
+        if ($kind === 'voice_agent') {
+            return redirect()->route('admin.workspace.native.index');
+        }
         $query = $this->records->getModel()->newQuery()->where('kind', $kind);
         if (in_array($kind, ['ticket', 'object'])) {
             $allowed = $this->scopeOwned($this->organizations->getModel()->newQuery())->select('id');
@@ -46,6 +50,7 @@ class PlatformController extends Controller
     public function store(string $kind): JsonResponse
     {
         abort_unless(in_array($kind, self::KINDS), 404);
+        abort_if($kind === 'voice_agent', 410, 'Manage agents through the connected BlackSync.si account. Legacy local drafts remain preserved.');
         $data = request()->validate([
             'title' => 'required|string|max:255', 'organization_id' => 'nullable|integer',
             'body' => 'nullable|string|max:40000', 'due_at' => 'nullable|date',

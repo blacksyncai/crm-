@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Webkul\Workspace\Jobs\SyncCalendar;
 use Webkul\Workspace\Jobs\SyncMailbox;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
@@ -64,10 +65,13 @@ class MailboxController extends Controller
         $state = Str::random(64);
         $verifier = Str::random(64);
         session()->put('workspace.mail.oauth.'.$provider, ['state' => $state, 'verifier' => $verifier, 'user_id' => $this->currentUser()->id, 'expires' => time() + 600]);
+        $calendar = request()->boolean('calendar');
+        abort_if($calendar && $provider !== 'google', 422, 'Calendar connection currently supports Google.');
+        session()->put('workspace.mail.oauth.'.$provider.'.kind', $calendar ? 'calendar' : 'mailbox');
         $query = [
             'client_id' => $client['client_id'], 'redirect_uri' => route('admin.workspace.mailboxes.callback', $provider),
             'response_type' => 'code', 'state' => $state, 'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
-            'scope' => $provider === 'google' ? 'openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send' : 'openid email offline_access User.Read Mail.ReadWrite Mail.Send',
+            'scope' => $provider === 'google' ? ($calendar ? 'openid email profile https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly' : 'openid email profile https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send') : 'openid email offline_access User.Read Mail.ReadWrite Mail.Send',
             'prompt' => $provider === 'google' ? 'consent select_account' : 'select_account',
         ];
         if ($provider === 'google') {
@@ -97,10 +101,15 @@ class MailboxController extends Controller
         $profile = Http::withToken($tokens->json('access_token'))->timeout(25)->get($provider === 'google' ? 'https://www.googleapis.com/oauth2/v2/userinfo' : 'https://graph.microsoft.com/v1.0/me');
         $address = $provider === 'google' ? $profile->json('email') : ($profile->json('mail') ?: $profile->json('userPrincipalName'));
         abort_unless($profile->successful() && filter_var($address, FILTER_VALIDATE_EMAIL), 422, 'The provider did not return an email address.');
-        $account = $this->accounts->getModel()->newQuery()->firstOrNew(['kind' => 'mailbox', 'user_id' => $this->currentUser()->id, 'provider' => $provider, 'address' => strtolower($address)]);
+        $account = $this->accounts->getModel()->newQuery()->firstOrNew(['kind' => $pending['kind'] ?? 'mailbox', 'user_id' => $this->currentUser()->id, 'provider' => $provider, 'address' => strtolower($address)]);
         $account->credentials = array_merge($account->credentials ?? [], $tokens->json(), ['expires_at' => time() + (int) $tokens->json('expires_in', 3600)]);
         $account->status = 'queued';
         $account->save();
+        if (($pending['kind'] ?? 'mailbox') === 'calendar') {
+            SyncCalendar::dispatch($account->id)->afterCommit();
+
+            return redirect()->route('admin.workspace.calendar.index')->with('success', 'Google Calendar authorized. Synchronization queued.');
+        }
         SyncMailbox::dispatch($account->id)->afterCommit();
 
         return redirect()->route('admin.workspace.mailboxes.index')->with('success', 'Mailbox connected. Your recent mail is syncing privately to your account.');

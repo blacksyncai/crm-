@@ -77,7 +77,7 @@
                     @endphp
                     <tr>
                         <td style="padding-left: 24px;" class="ws-cell-truncate">
-                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($person->name) }}; margin-right: 8px;">{{ $presenter::initials($person->name) }}</span><a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a><br>@include('workspace::industries.badge', ['person'=>$person])
+                            @include('workspace::partials.record-avatar',['avatarType'=>'person','avatarId'=>$person->id,'avatarName'=>$person->name])<a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a><br>@include('workspace::industries.badge', ['person'=>$person])
                         </td>
                         <td class="ws-muted ws-cell-truncate">{{ $person->job_title }}</td>
                         <td class="ws-cell-truncate">

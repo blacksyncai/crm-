@@ -7,6 +7,7 @@
             <a href="{{ route('admin.workspace.mcp.index') }}">ChatGPT & Claude</a>
             @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.phone_numbers.index') }}" class="{{ request()->routeIs('admin.workspace.phone_numbers.*') ? 'is-active' : '' }}">Phone numbers</a>@endif
             @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.clerk.settings') }}" class="{{ request()->routeIs('admin.workspace.clerk.settings') ? 'is-active' : '' }}">Sign-in & security</a>@endif
+            @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.operations.sources') }}">Lead sources</a><a href="{{ route('admin.workspace.billing.index') }}">Stripe billing</a><a href="{{ route('admin.workspace.operations.ingestion') }}">Forms & bookings</a>@endif
             <h2>@lang('workspace::app.settings.title')</h2>
             @if (bouncer()->hasPermission('workspace.settings'))
                 <a href="{{ route('admin.workspace.settings.integrations.index') }}" class="{{ request()->routeIs('admin.workspace.settings.integrations.*') ? 'is-active' : '' }}">

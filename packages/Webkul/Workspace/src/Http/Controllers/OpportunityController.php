@@ -216,7 +216,7 @@ class OpportunityController extends Controller
             'pipelines' => $this->pipelineRepository->getModel()->newQuery()->orderBy('name')->get(),
             'stages' => $pipeline->stages()->orderBy('sort_order')->get(),
             'users' => $usersQuery->get(),
-            'filters' => request()->only(['pipeline', 'owner', 'close', 'q', 'stage']),
+            'filters' => request()->only(['pipeline', 'owner', 'close', 'q', 'stage', 'industry']),
             'presenter' => Presenter::class,
         ];
     }

@@ -90,3 +90,5 @@ body.ws.cb-workspace.ws-embedded .ws-record{grid-template-columns:255px minmax(0
  .cb-workspace.ws-pipeline .ws-col-body{min-height:0;overscroll-behavior-y:contain}
  .cb-workspace.ws-pipeline .ws-card{flex-shrink:0}
 }
+
+.cb-workspace .ws-filter-chip select{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;font:inherit;max-width:100%;min-width:0}.cb-workspace .ws-filter-chip:focus-within{outline:2px solid var(--cb-primary);outline-offset:2px}

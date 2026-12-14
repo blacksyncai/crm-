@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added acquisition sources, immutable attribution, signed form/booking ingestion, qualification and bulk lead tools; opportunity financial estimates and history; private company assets; Customers and read-only Stripe projections; personal Gmail conversation and Google Calendar screens; and pinned BlackSync.si OAuth accounts with verified call events and reviewed campaign actions/enrollment.
+
+* [fixed] Preserved follow-up inbox bookmarks, required explicit email-send confirmation, prevented duplicate compose submissions and cancelled bookings advancing opportunities, retained expired native authorization state, and enforced recorded suppression before outbound contacts.
+
 * [feature] Inbound calls to CRM numbers now ring in the browser: calls to a number a rep claimed ring that rep's phone panel (and their own phone in "My phone" mode) with Answer/Decline, the caller's lead and a flashing tab; unanswered calls go to voicemail and show as missed. Every CRM number is accepted for inbound calls and texts, not just the team default, and the browser phone signs in on each page so it can ring.
 
 * [feature] Settings → Phone numbers now claims numbers just for the CRM: search by state (and optionally area code), then claim one at a time after confirming the price. The phone panel's caller ID list shows only CRM numbers (plus your current pick) with a "Claim a number" shortcut; voice-agent numbers sit in a collapsed list.

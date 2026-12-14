@@ -1,6 +1,8 @@
 @extends('workspace::settings._layout')
 @section('title', 'Email & calling connections')
 @section('settings')
+<section class="ws-section"><header>Google Calendar</header><div class="ws-section-body"><p>Connect personal calendars with explicit Google permission.</p><a class="ws-btn" href="{{ route('admin.workspace.calendar.index') }}">Manage calendars</a></div></section>
+<section class="ws-section"><header>BlackSync.si</header><div class="ws-section-body"><p>Connect real BlackSync accounts, agents, campaigns and calling history.</p><a class="ws-btn" href="{{ route('admin.workspace.native.index') }}">Manage native connections</a></div></section>
 <header><h1>Email & calling</h1><p class="ws-muted">Your mailbox belongs to your account. Each teammate connects their own Google or Microsoft account.</p></header>
 <section class="ws-section"><header><h2>My email accounts</h2></header><div class="ws-section-body">
 @foreach(['google'=>'Google / Gmail','microsoft'=>'Microsoft / Outlook'] as $provider=>$label)

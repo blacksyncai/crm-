@@ -3,18 +3,25 @@
 use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AiController;
+use Webkul\Workspace\Http\Controllers\AssetController;
+use Webkul\Workspace\Http\Controllers\BulkLeadController;
+use Webkul\Workspace\Http\Controllers\CalendarController;
 use Webkul\Workspace\Http\Controllers\ClerkController;
+use Webkul\Workspace\Http\Controllers\CommunicationCenterController;
 use Webkul\Workspace\Http\Controllers\ContactController;
 use Webkul\Workspace\Http\Controllers\ConversationController;
+use Webkul\Workspace\Http\Controllers\CustomerController;
 use Webkul\Workspace\Http\Controllers\EmailController;
-use Webkul\Workspace\Http\Controllers\InboxController;
 use Webkul\Workspace\Http\Controllers\IndustryController;
 use Webkul\Workspace\Http\Controllers\LeadController;
 use Webkul\Workspace\Http\Controllers\MailboxController;
 use Webkul\Workspace\Http\Controllers\McpController;
+use Webkul\Workspace\Http\Controllers\NativeAccountController;
 use Webkul\Workspace\Http\Controllers\NotificationController;
+use Webkul\Workspace\Http\Controllers\OperationsController;
 use Webkul\Workspace\Http\Controllers\OpportunityAgentController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
+use Webkul\Workspace\Http\Controllers\OpportunityProfileController;
 use Webkul\Workspace\Http\Controllers\PhoneController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
 use Webkul\Workspace\Http\Controllers\ReportController;
@@ -28,7 +35,7 @@ use Webkul\Workspace\Http\Controllers\SmartViewController;
 use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 
-Route::get('', [InboxController::class, 'index'])->name('admin.workspace.inbox.index');
+Route::get('', [CommunicationCenterController::class, 'index'])->name('admin.workspace.inbox.index');
 
 Route::get('search', SearchController::class)->name('admin.workspace.search');
 
@@ -47,7 +54,9 @@ Route::controller(LeadController::class)->prefix('leads')->group(function () {
 
     Route::post('mass-status', 'massStatus')->name('admin.workspace.leads.mass_status');
 
-    Route::get('{id}', 'view')->name('admin.workspace.leads.view');
+    Route::get('export.csv', 'export')->name('admin.workspace.leads.export');
+
+    Route::get('{id}', 'view')->whereNumber('id')->name('admin.workspace.leads.view');
 
     Route::put('{id}/status', 'updateStatus')->name('admin.workspace.leads.status');
 });
@@ -195,4 +204,65 @@ Route::controller(IndustryController::class)->prefix('industries')->group(functi
     Route::post('classify', 'classify')->name('admin.workspace.industries.classify');
     Route::get('{id}', 'show')->where('id', '[0-9]+|unclassified')->name('admin.workspace.industries.show');
     Route::put('{id}', 'update')->whereNumber('id')->name('admin.workspace.industries.update');
+});
+
+Route::controller(OperationsController::class)->prefix('operations')->group(function () {
+    Route::get('sources', 'sources')->name('admin.workspace.operations.sources');
+    Route::post('sources', 'saveSource')->name('admin.workspace.operations.sources.save');
+    Route::get('ingestion', 'ingestion')->name('admin.workspace.operations.ingestion');
+    Route::post('ingestion', 'saveIngestion')->name('admin.workspace.operations.ingestion.save');
+    Route::post('events/{id}/retry', 'retryEvent')->whereNumber('id')->name('admin.workspace.operations.events.retry');
+    Route::post('leads/{id}/qualification', 'profile')->whereNumber('id')->name('admin.workspace.operations.profile');
+});
+
+Route::post('opportunities/{id}/financials', [OpportunityProfileController::class, 'save'])->whereNumber('id')->name('admin.workspace.opportunities.financials');
+
+Route::get('assets/{assetType}/{id}', [AssetController::class, 'show'])->whereNumber('id')->name('admin.workspace.assets.show');
+Route::post('assets/{assetType}/{id}', [AssetController::class, 'save'])->whereNumber('id')->name('admin.workspace.assets.save');
+
+Route::post('leads/bulk-edit', BulkLeadController::class)->name('admin.workspace.leads.bulk');
+
+Route::controller(NativeAccountController::class)->prefix('native')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.native.index');
+    Route::post('connect', 'connect')->name('admin.workspace.native.connect');
+    Route::get('callback', 'callback')->name('admin.workspace.native.callback');
+    Route::get('{id}', 'show')->whereNumber('id')->name('admin.workspace.native.show');
+    Route::post('{id}/sync', 'sync')->whereNumber('id')->name('admin.workspace.native.sync');
+    Route::match(['GET', 'POST'], '{id}/enrollment', 'enrollment')->whereNumber('id')->name('admin.workspace.native.enrollment');
+    Route::post('{id}/action', 'action')->whereNumber('id')->name('admin.workspace.native.action');
+    Route::post('{id}/webhook', 'webhook')->whereNumber('id')->name('admin.workspace.native.webhook');
+    Route::post('{id}/disconnect', 'disconnect')->whereNumber('id')->name('admin.workspace.native.disconnect');
+    Route::get('{id}/calls/{callId}', 'callDetail')->whereNumber('id')->name('admin.workspace.native.call');
+});
+
+Route::controller(CustomerController::class)->group(function () {
+    Route::get('customers', 'index')->name('admin.workspace.customers.index');
+    Route::post('customers', 'create')->name('admin.workspace.customers.create');
+    Route::get('customers/{id}', 'show')->whereNumber('id')->name('admin.workspace.customers.show');
+    Route::post('customers/{id}', 'save')->whereNumber('id')->name('admin.workspace.customers.save');
+    Route::get('operations/billing', 'billing')->name('admin.workspace.billing.index');
+    Route::post('operations/billing', 'connectBilling')->name('admin.workspace.billing.connect');
+    Route::post('operations/billing/{id}/sync', 'syncBilling')->whereNumber('id')->name('admin.workspace.billing.sync');
+    Route::post('operations/billing-links/{id}', 'linkBilling')->whereNumber('id')->name('admin.workspace.billing.link');
+    Route::get('revenue', 'revenue')->name('admin.workspace.revenue.index');
+});
+
+Route::controller(CalendarController::class)->prefix('calendar')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.calendar.index');
+    Route::get('connect', 'connect')->name('admin.workspace.calendar.connect');
+    Route::post('{id}/sync', 'sync')->whereNumber('id')->name('admin.workspace.calendar.sync');
+    Route::post('{id}/selection', 'select')->whereNumber('id')->name('admin.workspace.calendar.select');
+    Route::post('{id}/availability', 'availability')->whereNumber('id')->name('admin.workspace.calendar.availability');
+    Route::post('{id}/events', 'create')->whereNumber('id')->name('admin.workspace.calendar.create');
+    Route::post('{id}/cancel', 'cancel')->whereNumber('id')->name('admin.workspace.calendar.cancel');
+});
+
+Route::controller(CommunicationCenterController::class)->prefix('mail-center')->group(function () {
+    Route::post('compose', 'compose')->name('admin.workspace.mail.compose');
+    Route::post('{id}/modify', 'modify')->whereNumber('id')->name('admin.workspace.mail.modify');
+    Route::get('{id}/attachments/{attachment}', 'attachment')->whereNumber('id')->name('admin.workspace.mail.attachment');
+    Route::post('{id}/signature', 'signature')->whereNumber('id')->name('admin.workspace.mail.signature');
+    Route::post('{id}/analyze', 'analyze')->whereNumber('id')->name('admin.workspace.mail.analyze');
+    Route::post('{id}/draft', 'draftReply')->whereNumber('id')->name('admin.workspace.mail.draft');
+    Route::post('actions/{id}', 'action')->whereNumber('id')->name('admin.workspace.mail.action');
 });

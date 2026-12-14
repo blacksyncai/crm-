@@ -234,7 +234,7 @@
     document.addEventListener('change', function (event) {
         const form = event.target.closest('form[data-ws-autosubmit]');
 
-        if (form && event.target.name) form.requestSubmit ? form.requestSubmit() : form.submit();
+        if (form && event.target.name && !event.target.hasAttribute('data-ws-defer')) form.requestSubmit ? form.requestSubmit() : form.submit();
     });
 
     /* ---------- Sidebar collapse ---------- */

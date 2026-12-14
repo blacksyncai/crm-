@@ -18,12 +18,18 @@ use Webkul\Lead\Repositories\SourceRepository;
 use Webkul\Lead\Repositories\TypeRepository;
 use Webkul\Workspace\Models\AiBriefProxy;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
+use Webkul\Workspace\Platform\AttributionService;
+use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
+use Webkul\Workspace\Repositories\AttributionRepository;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\IndustryRepository;
+use Webkul\Workspace\Repositories\LeadProfileRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
+use Webkul\Workspace\Repositories\OpportunityProfileRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
+use Webkul\Workspace\Services\Presenter;
 
 /**
  * Workspace "leads" are companies: Krayin organizations with their contacts,
@@ -64,12 +70,16 @@ class LeadController extends Controller
         $organizations = $this->filteredQuery()
             ->with(['persons', 'user'])
             ->orderBy($sorts[$sort], $direction)
-            ->paginate((int) request('limit', 50) ?: 50)
+            ->paginate(max(1, min(100, (int) request('limit', 50) ?: 50)))
             ->withQueryString();
 
         $ids = $organizations->pluck('id')->all();
 
         return view('workspace::leads.index', [
+            'bulkOwners' => DB::table('users')->where('status', 1)->when($this->authorizedUserIds() !== null, fn ($q) => $q->whereIn('id', $this->authorizedUserIds()))->orderBy('name')->get(['id', 'name']),
+            'bulkPipelines' => DB::table('lead_pipelines')->orderBy('name')->get(),
+            'acquisitionSources' => app(AcquisitionSourceRepository::class)->all()->sortBy('label'),
+            'leadProfiles' => app(LeadProfileRepository::class)->getModel()->newQuery()->whereIn('organization_id', $ids)->get()->keyBy('organization_id'),
             'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
             'industryMap' => app(IndustryRepository::class)->companyMap($ids),
             'organizations' => $organizations,
@@ -77,7 +87,7 @@ class LeadController extends Controller
             'statusMap' => $this->leadStatusRepository->statusMap($ids),
             'pipelineStats' => $this->pipelineStats($ids),
             'lastActivity' => $this->lastActivity($ids),
-            'filters' => request()->only(['q', 'status', 'owner', 'tag']),
+            'filters' => request()->only(['q', 'status', 'owner', 'tag', 'industry', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle']),
             'labelOptions' => DB::table('workspace_lead_labels')->whereIn('organization_id', $this->scopeOwned($this->organizationRepository->getModel()->newQuery())->select('id'))->distinct()->orderBy('label')->pluck('label'),
             'tagsByOrganization' => DB::table('workspace_lead_labels')->whereIn('organization_id', $ids)->get()->groupBy('organization_id'),
             'sort' => $sort,
@@ -147,6 +157,9 @@ class LeadController extends Controller
         return view('workspace::leads.view', [
             'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
             'industry' => app(IndustryRepository::class)->companyMap([$id])->get($id),
+            'leadProfile' => app(LeadProfileRepository::class)->getModel()->newQuery()->where('organization_id', $id)->first(),
+            'sourceHistory' => app(AttributionRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest('id')->limit(30)->get(),
+            'acquisitionSources' => app(AcquisitionSourceRepository::class)->all()->keyBy('id'),
             'labels' => DB::table('workspace_lead_labels')->where('organization_id', $id)->pluck('label')->all(),
             'relatedRecords' => app(RecordRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->get(),
             'workflows' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'workflow')->where('status', 'active')->get(),
@@ -154,6 +167,8 @@ class LeadController extends Controller
             'voiceAgents' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'voice_agent')->where('status', 'active')->get(),
             'communications' => $communications,
             'mailboxes' => app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'mailbox')->where('user_id', $this->currentUser()->id)->get(),
+            'opportunityProfiles' => app(OpportunityProfileRepository::class)->getModel()->newQuery()->whereIn('lead_id', $opportunityIds)->get()->keyBy('lead_id'),
+            'stageHistory' => DB::table('workspace_stage_history')->whereIn('lead_id', $opportunityIds)->orderByDesc('entered_at')->limit(100)->get(),
             'organization' => $organization,
             'opportunities' => $opportunities,
             'tasks' => $activities->where('is_done', 0)->where('type', '!=', 'note')->sortBy('schedule_from')->values(),
@@ -175,6 +190,7 @@ class LeadController extends Controller
     {
         $data = $this->validate(request(), [
             'name' => 'required|string|max:255|unique:organizations,name',
+            'acquisition_source_id' => 'nullable|integer|exists:workspace_acquisition_sources,id',
             'status_id' => 'nullable|integer|exists:workspace_lead_statuses,id',
             'contact_name' => 'nullable|string|max:255',
             'contact_email' => 'nullable|email|max:255',
@@ -197,6 +213,8 @@ class LeadController extends Controller
             ]);
 
             Event::dispatch('contacts.organization.create.after', $organization);
+            $sourceCode = ! empty($data['acquisition_source_id']) ? DB::table('workspace_acquisition_sources')->where('id', $data['acquisition_source_id'])->value('code') : 'manual';
+            app(AttributionService::class)->touch($organization->id, $sourceCode, 'manual:'.$organization->id, 'lead.created');
 
             $this->leadStatusRepository->assign([$organization->id], $data['status_id'] ?? $this->leadStatusRepository->ordered()->first()?->id);
 
@@ -319,6 +337,26 @@ class LeadController extends Controller
     /**
      * Organizations with the request's filters applied.
      */
+    public function export()
+    {
+        $query = $this->filteredQuery();
+
+        return response()->streamDownload(function () use ($query) {
+            $stream = fopen('php://output', 'w');
+            fputcsv($stream, ['Company', 'Contact', 'Email', 'Phone', 'Industry', 'Original source', 'Acquired at', 'Owner', 'Product interest', 'Lifecycle', 'Next follow-up'], ',', '"', '');
+            foreach ($query->reorder()->with(['persons', 'user'])->lazyById(300, 'organizations.id', 'id') as $org) {
+                $profile = DB::table('workspace_lead_profiles')->where('organization_id', $org->id)->first();
+                $industry = app(IndustryRepository::class)->companyMap([$org->id])->get($org->id)?->name ?? 'Unclassified';
+                $source = $profile?->original_source_id ? DB::table('workspace_acquisition_sources')->where('id', $profile->original_source_id)->value('label') : 'Unknown';
+                $contacts = $org->persons->isEmpty() ? [null] : $org->persons;
+                foreach ($contacts as $person) {
+                    $values = [$org->name, $person?->name, Presenter::first($person?->emails), Presenter::first($person?->contact_numbers), $industry, $source, $profile?->acquired_at, $org->user?->name, $profile?->product_interest, $profile?->lifecycle, $profile?->next_follow_up_at];
+                    fputcsv($stream, array_map(fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'".$v : $v, $values), ',', '"', '');
+                }
+            }fclose($stream);
+        }, 'blacksync-leads-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv']);
+    }
+
     protected function filteredQuery(): Builder
     {
         $query = $this->organizationRepository->getModel()->newQuery()->select('organizations.*');
@@ -337,6 +375,35 @@ class LeadController extends Controller
             });
         }
 
+        $advanced = request()->validate(['source' => 'nullable|array|max:30', 'source.*' => 'integer|exists:workspace_acquisition_sources,id', 'acquired_from' => 'nullable|date_format:Y-m-d', 'acquired_to' => 'nullable|date_format:Y-m-d', 'contacted_before' => 'nullable|date_format:Y-m-d', 'followup_before' => 'nullable|date_format:Y-m-d', 'score_min' => 'nullable|integer|min:0|max:100', 'product_interest' => 'nullable|string|max:120', 'lifecycle' => 'nullable|string|max:40']);
+        if (array_filter($advanced, fn ($v) => $v !== null && $v !== '' && $v !== [])) {
+            $query->whereExists(function ($p) use ($advanced) {
+                $p->selectRaw('1')->from('workspace_lead_profiles')->whereColumn('organization_id', 'organizations.id');
+                if (! empty($advanced['source'])) {
+                    $p->whereIn('original_source_id', $advanced['source']);
+                }
+                if (! empty($advanced['acquired_from'])) {
+                    $p->where('acquired_at', '>=', $advanced['acquired_from'].' 00:00:00');
+                }
+                if (! empty($advanced['acquired_to'])) {
+                    $p->where('acquired_at', '<=', $advanced['acquired_to'].' 23:59:59');
+                }
+                if (! empty($advanced['contacted_before'])) {
+                    $p->where('last_contact_at', '<=', $advanced['contacted_before'].' 23:59:59');
+                }
+                if (! empty($advanced['followup_before'])) {
+                    $p->where('next_follow_up_at', '<=', $advanced['followup_before'].' 23:59:59');
+                }
+                if (isset($advanced['score_min']) && $advanced['score_min'] !== '') {
+                    $p->where('lead_score', '>=', (int) $advanced['score_min']);
+                }
+                foreach (['product_interest', 'lifecycle'] as $field) {
+                    if (! empty($advanced[$field])) {
+                        $p->where($field, $advanced[$field]);
+                    }
+                }
+            });
+        }
         $status = request('status');
 
         if ($status === 'none') {

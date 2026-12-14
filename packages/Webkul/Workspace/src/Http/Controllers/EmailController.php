@@ -12,6 +12,7 @@ use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Workspace\Mail\OutboundEmail;
+use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Services\Mailboxes;
@@ -58,6 +59,9 @@ class EmailController extends Controller
 
         $cc = collect(preg_split('/[\s,;]+/', (string) ($data['cc'] ?? '')))->filter(fn ($email) => filter_var($email, FILTER_VALIDATE_EMAIL))->values()->all();
 
+        foreach (array_merge([$data['to']], $cc) as $address) {
+            app(Suppression::class)->ensureAllowed('email', $address);
+        }
         $user = $this->currentUser();
 
         $messageId = Str::uuid()->toString().'@'.(parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'crm.local');

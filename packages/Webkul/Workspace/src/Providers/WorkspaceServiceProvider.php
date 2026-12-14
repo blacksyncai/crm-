@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Providers;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -15,14 +16,19 @@ use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
+use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\Exceptions\Handler;
+use Webkul\Workspace\Http\Controllers\IngestionController;
 use Webkul\Workspace\Http\Controllers\McpController;
+use Webkul\Workspace\Http\Controllers\NativeWebhookController;
+use Webkul\Workspace\Http\Controllers\StripeWebhookController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Notifications\EventSubscriber;
+use Webkul\Workspace\Platform\RecordObserver;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
@@ -58,6 +64,12 @@ class WorkspaceServiceProvider extends ServiceProvider
 
         app('router')->pushMiddlewareToGroup('web', ClerkSession::class);
 
+        Route::middleware(['api', 'throttle:120,1'])->post('/workspace-ingest/stripe/{id}', StripeWebhookController::class)->name('workspace.stripe.ingest');
+
+        Route::middleware(['api', 'throttle:120,1'])->post('/workspace-ingest/native/{id}', NativeWebhookController::class)->name('workspace.native.ingest');
+
+        Route::middleware(['api', 'throttle:60,1'])->post('/workspace-ingest/forms/{id}', [IngestionController::class, 'receive'])->name('workspace.ingest');
+
         Route::get('/.well-known/oauth-protected-resource', [McpController::class, 'protectedResource']);
         Route::get('/.well-known/oauth-protected-resource/mcp', [McpController::class, 'protectedResource']);
         Route::get('/.well-known/oauth-authorization-server', [McpController::class, 'metadata']);
@@ -92,9 +104,11 @@ class WorkspaceServiceProvider extends ServiceProvider
 
         // Model proxies resolve once every Concord module has booted.
         $this->app->booted(fn () => $this->app->make(EventSubscriber::class)->register());
+        $this->app->booted(fn () => $this->app->make(RecordObserver::class)->register());
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                PlatformSyncCommand::class,
                 IndustriesCommand::class,
                 MailboxesCommand::class,
                 SyncCommand::class,
@@ -105,6 +119,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('workspace:platform-sync')->everyMinute()->withoutOverlapping();
+
             $schedule->command('workspace:industries')->everyFifteenMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:mailboxes')->everyMinute()->withoutOverlapping();
@@ -114,6 +130,10 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
 
             $schedule->command('workspace:blacksync-scan')->hourly()->withoutOverlapping();
+        });
+
+        View::composer('workspace::partials.record-avatar', function ($view) {
+            $view->with('wsAssetKeys', app('workspace.asset_keys'));
         });
 
         View::composer(['workspace::contacts.index', 'workspace::opportunities.index', 'workspace::opportunities.list'], function ($view) {
@@ -144,6 +164,7 @@ class WorkspaceServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped('workspace.asset_keys', fn () => DB::table('workspace_assets')->where('status', 'ready')->get(['entity_type', 'entity_id'])->map(fn ($a) => $a->entity_type.':'.$a->entity_id)->all());
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/workspace.php', 'workspace');
 
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/menu.php', 'menu.admin');

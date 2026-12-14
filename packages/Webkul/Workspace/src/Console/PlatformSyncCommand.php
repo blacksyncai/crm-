@@ -1,0 +1,31 @@
+<?php
+
+namespace Webkul\Workspace\Console;
+
+use Illuminate\Console\Command;
+use Webkul\Workspace\Jobs\SyncBilling;
+use Webkul\Workspace\Jobs\SyncCalendar;
+use Webkul\Workspace\Jobs\SyncNativeAccount;
+use Webkul\Workspace\Repositories\ConnectionRepository;
+
+class PlatformSyncCommand extends Command
+{
+    protected $signature = 'workspace:platform-sync';
+
+    protected $description = 'Queue due verified native, calendar and billing synchronizations';
+
+    public function handle(ConnectionRepository $connections): int
+    {
+        foreach ($connections->getModel()->newQuery()->whereIn('kind', ['native', 'calendar', 'billing'])->whereNotIn('status', ['disconnected', 'auth_expired'])->where(fn ($q) => $q->where('status', '!=', 'syncing')->orWhere('updated_at', '<', now()->subMinutes(15)))->get() as $c) {
+            if (! ($c->data['enabled'] ?? true)) {
+                continue;
+            }if ($c->synced_at && $c->synced_at->gt(now()->subMinutes($c->kind === 'billing' ? 60 : 5)) && $c->status === 'connected') {
+                continue;
+            }match ($c->kind) {
+                'native' => SyncNativeAccount::dispatch($c->id),'calendar' => SyncCalendar::dispatch($c->id),'billing' => SyncBilling::dispatch($c->id)
+            };
+        }
+
+        return self::SUCCESS;
+    }
+}

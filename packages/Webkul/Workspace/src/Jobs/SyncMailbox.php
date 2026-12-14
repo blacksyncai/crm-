@@ -7,6 +7,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Throwable;
 use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Platform\ConnectionAccess;
 use Webkul\Workspace\Services\Mailboxes;
 
 class SyncMailbox implements ShouldQueue
@@ -15,7 +16,12 @@ class SyncMailbox implements ShouldQueue
 
     public $timeout = 120;
 
-    public $tries = 1;
+    public $tries = 3;
+
+    public function backoff(): array
+    {
+        return [30, 120, 600];
+    }
 
     public function __construct(public int $accountId) {}
 
@@ -32,10 +38,11 @@ class SyncMailbox implements ShouldQueue
         }
         $account->update(['status' => 'syncing']);
         try {
+            app(ConnectionAccess::class)->assertActive($account);
             $mailboxes->sync($account);
         } catch (Throwable $exception) {
             $account->update(['status' => 'error', 'data' => array_merge($account->data ?? [], ['last_error' => 'Sync could not finish. Retry, or reconnect if access expired.'])]);
-            report($exception);
+            throw $exception;
         }
     }
 }

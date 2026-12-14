@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 use Webkul\Contact\Models\PersonProxy;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Platform\Gmail;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 
 class Mailboxes
@@ -70,7 +71,16 @@ class Mailboxes
         $next = null;
         $count = 0;
         if ($account->provider === 'google') {
-            $response = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages', array_filter(['q' => 'after:'.max(0, $since - 300).' -in:trash -in:spam -in:drafts', 'maxResults' => 30, 'pageToken' => $state['cursor'] ?? null]));
+            if (! empty($state['history_id'])) {
+                return app(Gmail::class)->history($account);
+            }
+            if (empty($state['bootstrap_history_id'])) {
+                $profile = Http::withToken($token)->timeout(20)->get('https://gmail.googleapis.com/gmail/v1/users/me/profile');
+                if ($profile->successful()) {
+                    $state['bootstrap_history_id'] = $profile->json('historyId');
+                }
+            }
+            $response = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages', array_filter(['q' => 'after:'.max(0, $since - 300).' -in:trash -in:spam', 'maxResults' => 30, 'pageToken' => $state['cursor'] ?? null]));
             if (! $response->successful()) {
                 throw new \RuntimeException('Google mailbox sync failed.');
             }
@@ -87,7 +97,8 @@ class Mailboxes
                     'subject' => $headers['subject'] ?? '(No subject)', 'from' => $from, 'name' => trim(str_replace(['<'.$from.'>', '"'], '', $headers['from'] ?? $from)),
                     'to' => $this->addresses($headers['to'] ?? ''), 'cc' => $this->addresses($headers['cc'] ?? ''),
                     'body' => $this->googleBody($value['payload'] ?? []), 'read' => ! in_array('UNREAD', $labels),
-                    'folder' => in_array('SENT', $labels) ? 'sent' : 'inbox', 'at' => date('Y-m-d H:i:s', (int) (($value['internalDate'] ?? time() * 1000) / 1000)),
+                    'folder' => in_array('DRAFT', $labels) ? 'draft' : (in_array('SENT', $labels) ? 'sent' : (in_array('INBOX', $labels) ? 'inbox' : 'archived')),
+                    'thread_id' => $value['threadId'] ?? null, 'metadata' => ['labels' => $labels, 'rfc_message_id' => $headers['message-id'] ?? null, 'references' => $headers['references'] ?? null, 'list_unsubscribe' => ! empty($headers['list-unsubscribe']) ? 'present' : null, 'attachments' => app(Gmail::class)->attachments($value['payload'] ?? [])], 'at' => date('Y-m-d H:i:s', (int) (($value['internalDate'] ?? time() * 1000) / 1000)),
                 ]);
                 $count++;
             }
@@ -105,12 +116,12 @@ class Mailboxes
             if (! str_starts_with($url, 'https://graph.microsoft.com/v1.0/')) {
                 throw new \RuntimeException('Invalid Microsoft sync cursor.');
             }
-            $response = Http::withToken($token)->withHeaders(['Prefer' => 'IdType="ImmutableId", outlook.body-content-type="text"'])->timeout(25)->get($url, isset($state['cursor']) ? [] : ['$top' => 30, '$orderby' => 'lastModifiedDateTime desc', '$filter' => 'lastModifiedDateTime ge '.gmdate('Y-m-d\TH:i:s\Z', max(0, $since - 300)), '$select' => 'id,subject,from,toRecipients,ccRecipients,body,isRead,isDraft,parentFolderId,sentDateTime,receivedDateTime']);
+            $response = Http::withToken($token)->withHeaders(['Prefer' => 'IdType="ImmutableId", outlook.body-content-type="text"'])->timeout(25)->get($url, isset($state['cursor']) ? [] : ['$top' => 30, '$orderby' => 'lastModifiedDateTime desc', '$filter' => 'lastModifiedDateTime ge '.gmdate('Y-m-d\TH:i:s\Z', max(0, $since - 300)), '$select' => 'id,subject,from,toRecipients,ccRecipients,body,isRead,isDraft,parentFolderId,sentDateTime,receivedDateTime,conversationId']);
             if (! $response->successful()) {
                 throw new \RuntimeException('Microsoft mailbox sync failed.');
             }
             foreach ($response->json('value', []) as $value) {
-                if (($value['isDraft'] ?? false) || in_array($value['parentFolderId'] ?? '', $excluded, true)) {
+                if (in_array($value['parentFolderId'] ?? '', $excluded, true)) {
                     continue;
                 }
                 $from = $value['from']['emailAddress']['address'] ?? '';
@@ -118,7 +129,7 @@ class Mailboxes
                     'subject' => $value['subject'] ?? '(No subject)', 'from' => $from, 'name' => $value['from']['emailAddress']['name'] ?? $from,
                     'to' => array_column(array_column($value['toRecipients'] ?? [], 'emailAddress'), 'address'), 'cc' => array_column(array_column($value['ccRecipients'] ?? [], 'emailAddress'), 'address'),
                     'body' => strip_tags($value['body']['content'] ?? ''), 'read' => $value['isRead'] ?? false,
-                    'folder' => strtolower($from) === strtolower($account->address) ? 'sent' : 'inbox', 'at' => $value['receivedDateTime'] ?? $value['sentDateTime'] ?? now(),
+                    'folder' => ($value['isDraft'] ?? false) ? 'draft' : (strtolower($from) === strtolower($account->address) ? 'sent' : 'inbox'), 'thread_id' => $value['conversationId'] ?? null, 'at' => $value['receivedDateTime'] ?? $value['sentDateTime'] ?? now(),
                 ]);
                 $count++;
             }
@@ -130,6 +141,10 @@ class Mailboxes
             $state['sync_since'] = $since;
         } else {
             unset($state['cursor'], $state['sync_since']);
+            if ($account->provider === 'google' && ! empty($state['bootstrap_history_id'])) {
+                $state['history_id'] = $state['bootstrap_history_id'];
+                unset($state['bootstrap_history_id']);
+            }
             $account->synced_at = now();
         }
         $account->data = $state;
@@ -139,24 +154,25 @@ class Mailboxes
         return $count;
     }
 
-    protected function persist(Connection $account, string $remote, array $message): void
+    public function persist(Connection $account, string $remote, array $message): void
     {
         DB::transaction(function () use ($account, $remote, $message) {
             $link = $this->links->getModel()->newQuery()->where('connection_id', $account->id)->where('remote_id', $remote)->first();
             $address = $message['folder'] === 'sent' ? ($message['to'][0] ?? '') : $message['from'];
             // Match the mailbox owner's contacts first, then unassigned ones (e.g. imported from another CRM).
-            $person = $address ? PersonProxy::modelClass()::query()
+            $candidates = $address ? PersonProxy::modelClass()::query()
                 ->where(fn ($query) => $query->where('user_id', $account->user_id)->orWhereNull('user_id'))
-                ->whereRaw('LOWER(emails) like ?', ['%"'.addcslashes(strtolower($address), '%_\\').'"%'])
-                ->orderByRaw('user_id is null')
-                ->first() : null;
+                ->whereRaw('LOWER(emails) like ?', ['%"'.addcslashes(strtolower($address), '%_\\').'"%'])->limit(3)->get() : collect();
+            $person = $candidates->count() === 1 ? $candidates->first() : null;
+            $metadata = array_merge(array_filter($message['metadata'] ?? [], fn ($v) => $v !== null), ['association_status' => $candidates->count() > 1 ? 'ambiguous' : ($person ? 'matched' : 'unknown')]);
             $values = ['subject' => mb_substr($message['subject'], 0, 255), 'name' => mb_substr($message['name'], 0, 255), 'from' => [$message['from']], 'sender' => [$message['from']], 'reply_to' => $message['to'], 'cc' => $message['cc'], 'folders' => [$message['folder']], 'is_read' => (int) $message['read'], 'reply' => nl2br(e($message['body'])), 'person_id' => $person?->id, 'source' => $account->provider, 'created_at' => $message['at']];
             if ($link) {
                 $this->emails->update($values, $link->email_id);
+                $link->update(['remote_thread_id' => $message['thread_id'] ?? $link->remote_thread_id, 'metadata' => array_merge($link->metadata ?? [], $metadata)]);
             } else {
                 $unique = 'mailbox-'.$account->id.'-'.hash('sha256', $remote);
                 $email = $this->emails->create($values + ['unique_id' => $unique, 'message_id' => $unique]);
-                $this->links->create(['connection_id' => $account->id, 'remote_id' => $remote, 'email_id' => $email->id]);
+                $this->links->create(['connection_id' => $account->id, 'remote_id' => $remote, 'email_id' => $email->id, 'remote_thread_id' => $message['thread_id'] ?? null, 'metadata' => $metadata]);
             }
         });
     }

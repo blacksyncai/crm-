@@ -58,8 +58,8 @@
                                 $closeOverdue = $lead->expected_close_date && $lead->expected_close_date->isPast() && ! in_array($stage->code, ['won', 'lost']);
                             @endphp
                             <article class="ws-card" @if ($canEdit) draggable="true" @endif data-id="{{ $lead->id }}" data-value="{{ (float) $lead->lead_value }}" data-url="{{ route('admin.workspace.opportunities.stage', $lead->id) }}">
-                                <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', $organization->id) : route('admin.leads.view', $lead->id) }}" draggable="false">
-                                    <span class="ws-org-dot">{{ mb_substr($heading, 0, 1) }}</span>
+                                <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}" draggable="false">
+                                    @include('workspace::partials.record-avatar',['avatarType'=>$organization?'organization':'person','avatarId'=>$organization?->id??$lead->person_id,'avatarName'=>$heading])
                                     <span>{{ $heading }}</span>
                                 </a>
                                 @if ($organization)
@@ -84,6 +84,11 @@
                                     @endif
                                 </div>
                                 <div class="ws-card-actions">
+                                    @if($canEdit && $organization)
+                                    @php $phone=\Webkul\Workspace\Services\Presenter::first($lead->person?->contact_numbers); @endphp
+                                    @if($phone)<button type="button" class="ws-btn is-ghost is-sm is-icon" data-ws-phone-dial="{{ $organization->id }}" data-number="{{ $phone }}" title="Call with CRM browser phone">@include('workspace::partials.icon',['name'=>'phone','size'=>13])</button>@endif
+                                    @foreach(['email'=>['mail','Email'],'meeting'=>['calendar','Schedule meeting'],'note'=>['note','Add note'],'lunch'=>['task','Create task']] as $action=>[$icon,$label])<a class="ws-btn is-ghost is-sm is-icon" title="{{ $label }}" href="{{ route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>$action]) }}">@include('workspace::partials.icon',['name'=>$icon,'size'=>13])</a>@endforeach
+                                    @endif
                                     <a class="ws-btn is-ghost is-sm is-icon" href="{{ route('admin.leads.view', $lead->id) }}" title="@lang('workspace::app.leads.view.open-classic')" draggable="false">@include('workspace::partials.icon', ['name' => 'external', 'size' => 13])</a>
                                 </div>
                             </article>

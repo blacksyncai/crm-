@@ -10,6 +10,7 @@ use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Jobs\AnalyzeCall;
+use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\Connections;
@@ -35,6 +36,7 @@ class TelephonyController extends Controller
             'agent_number' => ['nullable', 'regex:/^\+[1-9][0-9]{7,14}$/'], 'body' => 'required_if:kind,sms|nullable|string|max:1600',
             'voice_agent_id' => 'nullable|integer', 'record' => 'nullable|boolean', 'request_key' => 'required|uuid',
         ]);
+        app(Suppression::class)->ensureAllowed('phone', $data['to_number']);
         if ($existing = $this->messages->getModel()->newQuery()->where('request_key', $data['request_key'])->first()) {
             abort_unless($existing->organization_id === $organization->id && $existing->user_id === $this->currentUser()->id, 404);
 
@@ -115,6 +117,7 @@ class TelephonyController extends Controller
         $digits = preg_replace('/\D/', '', (string) (request('X-PH-Dest') ?: preg_replace('/@.*/', '', (string) request('To'))));
         $to = '+'.$digits;
         abort_unless(preg_match('/^\+[1-9][0-9]{7,14}$/', $to), 422);
+        app(Suppression::class)->ensureAllowed('phone', $to);
         $remote = (string) request('CallUUID');
         abort_unless(preg_match('/^[A-Za-z0-9_-]{10,100}$/', $remote), 422);
         $preferences = $plivo->preferences($userId);

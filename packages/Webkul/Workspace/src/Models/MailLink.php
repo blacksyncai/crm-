@@ -9,7 +9,7 @@ class MailLink extends Model implements MailLinkContract
 {
     protected $table = 'workspace_mail_links';
 
-    protected $fillable = ['connection_id', 'email_id', 'remote_id'];
+    protected $fillable = ['connection_id', 'email_id', 'remote_id', 'remote_thread_id', 'metadata'];
 
-    protected $casts = [];
+    protected $casts = ['metadata' => 'array'];
 }

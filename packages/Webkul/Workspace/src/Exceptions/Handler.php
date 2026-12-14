@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Exceptions;
 
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Session\TokenMismatchException;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -24,6 +25,10 @@ class Handler extends \Webkul\Admin\Exceptions\Handler
             return $request->expectsJson()
                 ? response()->json(['message' => trans('workspace::app.common.session-expired'), 'login_url' => route('admin.session.create')], 401)
                 : redirect()->guest(route('admin.session.create'));
+        }
+
+        if ($exception instanceof HttpExceptionInterface && ($request->expectsJson() || $request->is('workspace-ingest/*'))) {
+            return response()->json(['message' => $exception->getMessage() ?: Response::$statusTexts[$exception->getStatusCode()] ?? 'Request failed'], $exception->getStatusCode());
         }
 
         return parent::render($request, $exception);

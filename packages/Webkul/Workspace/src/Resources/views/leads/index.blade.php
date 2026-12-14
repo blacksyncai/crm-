@@ -18,7 +18,7 @@
     <div class="ws-page-head">
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">{{ $smartView?->name ?? trans('workspace::app.leads.title') }}</h1>
-            <div class="ws-page-actions">
+            <div class="ws-page-actions"><details class="ws-menu"><summary class="ws-btn is-sm">Columns</summary><div class="ws-menu-list" style="display:block;min-width:220px" data-lead-column-controls></div></details>@if(bouncer()->hasPermission('workspace.export'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.leads.export',request()->query()) }}">Export filtered CSV</a>@endif
                 @if (bouncer()->hasPermission('workspace.smart_views'))
                     <button type="button" class="ws-btn is-sm" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
                 @endif
@@ -35,6 +35,7 @@
         @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="direction" value="{{ $direction }}">@endif
 
         <select class="ws-select" name="tag" aria-label="Filter by tag"><option value="">All tags</option>@foreach($labelOptions as $label)<option value="{{ $label }}" @selected(($filters['tag']??'')===$label)>{{ $label }}</option>@endforeach</select>
+        <details class="ws-menu"><summary class="ws-btn is-sm">Lead sources ({{ count((array)request('source',[])) }})</summary><div class="ws-menu-list" style="display:block;max-height:320px;overflow:auto;min-width:260px">@foreach($acquisitionSources as $source)<label class="ws-menu-item"><input type="checkbox" name="source[]" value="{{ $source->id }}" data-ws-defer @checked(in_array((string)$source->id,array_map('strval',(array)request('source',[]))))> {{ $source->label }}</label>@endforeach<button class="ws-btn is-primary is-sm" type="submit">Apply sources</button><a class="ws-btn is-sm" href="{{ request()->fullUrlWithQuery(['source'=>null,'page'=>null]) }}">Clear sources</a></div></details>
         <div class="ws-search-inline">
             @include('workspace::partials.icon', ['name' => 'search', 'size' => 14])
             <input class="ws-input" type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="@lang('workspace::app.common.search')">
@@ -69,11 +70,14 @@
         @endif
     </form>
 
+    <details class="ws-section" style="margin:0 0 12px"><summary style="padding:10px">More filters</summary><form class="ws-toolbar" method="GET">@foreach(request()->except(['page','acquired_from','acquired_to','contacted_before','followup_before','score_min','product_interest','lifecycle']) as $key=>$value)@foreach(is_array($value)?$value:[$value] as $part)<input type="hidden" name="{{ $key }}{{ is_array($value)?'[]':'' }}" value="{{ $part }}">@endforeach @endforeach
+    @foreach(['acquired_from'=>'Acquired from','acquired_to'=>'Acquired through','contacted_before'=>'Last contacted before','followup_before'=>'Follow-up due before'] as $key=>$label)<label class="ws-field">{{ $label }}<input class="ws-input" type="date" name="{{ $key }}" value="{{ request($key) }}"></label>@endforeach
+    <label class="ws-field">Minimum score<input class="ws-input" type="number" min="0" max="100" name="score_min" value="{{ request('score_min') }}"></label><label class="ws-field">Product interest<input class="ws-input" name="product_interest" value="{{ request('product_interest') }}"></label><label class="ws-field">Lifecycle<select class="ws-select" name="lifecycle"><option value="">All lifecycle states</option>@foreach(['prospect','qualified','customer','nurture','lost','trial','onboarding'] as $state)<option @selected(request('lifecycle')===$state)>{{ $state }}</option>@endforeach</select></label><button class="ws-btn" type="submit">Apply filters</button></form></details>
     <div class="ws-page-body">
         @if ($canEdit)
             <div class="ws-select-bar" data-ws-select-bar style="border-top: 1px solid var(--ws-border);">
                 <span data-ws-selected-label data-default="{{ trans('workspace::app.leads.count', ['count' => number_format($organizations->total())]) }}">@lang('workspace::app.leads.count', ['count' => number_format($organizations->total())])</span>
-                <div class="ws-bulk">
+                <div class="ws-bulk"><button type="button" class="ws-btn is-sm" data-ws-open="ws-bulk-leads">Edit selected leads</button>
                     <div class="ws-menu">
                         <button type="button" class="ws-btn is-sm" data-ws-menu-toggle>@lang('workspace::app.leads.change-status') @include('workspace::partials.icon', ['name' => 'chevron-down', 'size' => 14])</button>
                         <div class="ws-menu-list" style="left: 0; right: auto;">
@@ -98,7 +102,7 @@
                     @endif
                     <th @if (! $canEdit) style="padding-left: 24px;" @endif><a href="{{ $sortLink('name') }}">@lang('workspace::app.leads.columns.name') {!! $sortIcon('name') !!}</a></th>
                     <th style="width: 44px;"></th>
-                    <th>@lang('workspace::app.leads.columns.contacts')</th>
+                    <th>Lead Source</th><th>@lang('workspace::app.leads.columns.contacts')</th>
                     <th>@lang('workspace::app.leads.columns.status')</th>
                     <th class="is-num">@lang('workspace::app.leads.columns.opportunities')</th>
                     <th><a href="{{ $sortLink('updated') }}">@lang('workspace::app.leads.columns.last-activity') {!! $sortIcon('updated') !!}</a></th>
@@ -121,12 +125,13 @@
                             <td class="is-check"><input type="checkbox" class="ws-checkbox" data-ws-check value="{{ $organization->id }}"></td>
                         @endif
                         <td class="ws-cell-truncate" @if (! $canEdit) style="padding-left: 24px;" @endif>
-                            <span class="ws-avatar is-sm" style="background: {{ $presenter::avatarColor($organization->name) }}; margin-right: 8px;">{{ $presenter::initials($organization->name) }}</span><a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a><br><a class="ws-muted" href="{{ route('admin.workspace.industries.show', $industryMap->get($organization->id)?->id ?? 'unclassified') }}">{{ $industryMap->get($organization->id)?->name ?? 'Unclassified' }}</a>
+                            @include('workspace::partials.record-avatar',['avatarType'=>'organization','avatarId'=>$organization->id,'avatarName'=>$organization->name])<a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a><br><a class="ws-muted" href="{{ route('admin.workspace.industries.show', $industryMap->get($organization->id)?->id ?? 'unclassified') }}">{{ $industryMap->get($organization->id)?->name ?? 'Unclassified' }}</a>
                         </td>
                         <td class="ws-nowrap">
                             @if ($phone)<a href="tel:{{ $phone }}" class="ws-btn is-ghost is-sm is-icon" title="{{ $phone }}">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14])</a>@endif
                             @if ($email)<a href="mailto:{{ $email }}" class="ws-btn is-ghost is-sm is-icon" title="{{ $email }}">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14])</a>@endif
                         </td>
+                        <td><span class="ws-tag">{{ $acquisitionSources->firstWhere('id',$leadProfiles->get($organization->id)?->original_source_id)?->label??'Unknown' }}</span></td>
                         <td class="ws-cell-truncate">
                             {{ $firstPerson?->name }}
                             @if ($organization->persons->count() > 1)<span class="ws-muted">+{{ $organization->persons->count() - 1 }}</span>@endif
@@ -164,4 +169,10 @@
     </div>
 
     @include('workspace::partials.save-view', ['entity' => 'leads'])
+@if($canEdit)<div class="ws-modal-backdrop" id="ws-bulk-leads" hidden><form class="ws-modal" method="POST" action="{{ route('admin.workspace.leads.bulk') }}" data-lead-bulk>@csrf<div class="ws-modal-head"><h2>Edit selected leads</h2><button class="ws-btn" type="button" data-ws-close>Close</button></div><div class="ws-modal-body"><div data-lead-bulk-ids></div><p class="ws-muted">Applies to selected companies. Pipeline changes move their visible open opportunities to the first stage; won and lost opportunities stay intact.</p><label class="ws-field">Owner<select class="ws-select" name="owner_id"><option value="">Keep owner</option>@foreach($bulkOwners as $owner)<option value="{{ $owner->id }}">{{ $owner->name }}</option>@endforeach</select></label><label class="ws-field">Add tags<input class="ws-input" name="tags" placeholder="Comma separated"></label><label class="ws-field">Pipeline<select class="ws-select" name="pipeline_id"><option value="">Keep pipeline</option>@foreach($bulkPipelines as $pipeline)<option value="{{ $pipeline->id }}">{{ $pipeline->name }}</option>@endforeach</select></label></div><div class="ws-modal-foot"><button class="ws-btn is-primary" type="submit">Apply to selected</button></div></form></div>@endif
 @endsection
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded',()=>{const table=document.querySelector('.ws-page-body .ws-table'),controls=document.querySelector('[data-lead-column-controls]');if(table&&controls){const key='crm-lead-columns-{{ auth()->guard('user')->id() }}';let hidden=[];try{hidden=JSON.parse(localStorage.getItem(key)||'[]')}catch{}const set=(index,on)=>table.querySelectorAll('tr').forEach(row=>{if(row.children.length>1&&row.children[index])row.children[index].style.display=on?'':'none'});[...table.querySelectorAll('thead th')].forEach((th,index)=>{const name=th.textContent.trim();if(!name)return;const label=document.createElement('label');label.className='ws-menu-item';const check=document.createElement('input');check.type='checkbox';check.checked=!hidden.includes(index);set(index,check.checked);check.addEventListener('change',()=>{set(index,check.checked);hidden=hidden.filter(x=>x!==index);if(!check.checked)hidden.push(index);localStorage.setItem(key,JSON.stringify(hidden))});label.append(check,document.createTextNode(' '+name));controls.append(label)})}document.querySelector('[data-lead-bulk]')?.addEventListener('submit',e=>{const ids=[...document.querySelectorAll('[data-ws-check]:checked')].map(x=>x.value);if(!ids.length){e.preventDefault();window.ws?.toast?.('Select at least one lead.','error');return}const box=e.target.querySelector('[data-lead-bulk-ids]');box.replaceChildren();ids.forEach(id=>{const input=document.createElement('input');input.type='hidden';input.name='ids[]';input.value=id;box.append(input)})})});
+</script>
+@endpush

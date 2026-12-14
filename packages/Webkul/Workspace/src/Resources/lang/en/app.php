@@ -41,6 +41,8 @@ return [
     ],
 
     'acl' => [
+        'export' => 'Export CRM data',
+        'finance' => 'View verified billing and revenue',
         'title' => 'Workspace',
         'edit' => 'Update records',
         'smart-views' => 'Smart views',
