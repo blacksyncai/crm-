@@ -79,12 +79,13 @@
 
         const prefs = state.preferences;
         callerSelect.innerHTML = '';
-        if (! prefs.caller_id) callerSelect.append(new Option('Choose a number…', ''));
+        if (! prefs.caller_id) callerSelect.append(new Option(state.numbers.length ? 'Choose a number…' : 'No CRM number yet', ''));
         state.numbers.forEach(function (number) {
             const option = new Option(pretty(number.number) + (number.alias ? ' · ' + number.alias : (number.region ? ' · ' + number.region.replace(/, UNITED STATES$/, '') : '')), number.number);
             option.selected = number.number === prefs.caller_id;
             callerSelect.append(option);
         });
+        callerSelect.append(new Option('＋ Claim a number by state…', '__claim__'));
         recordBox.checked = !! prefs.record;
         mine.value = prefs.my_number || '';
         renderMode(prefs.mode);
@@ -348,6 +349,11 @@
     });
 
     callerSelect.addEventListener('change', function () {
+        if (callerSelect.value === '__claim__') {
+            window.location.href = state.settings_url;
+
+            return;
+        }
         if (callerSelect.value) savePreference({ caller_id: callerSelect.value });
     });
 

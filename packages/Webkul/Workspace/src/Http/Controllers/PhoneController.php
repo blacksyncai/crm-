@@ -24,7 +24,9 @@ class PhoneController extends Controller
             return response()->json(['configured' => false, 'settings_url' => route('admin.workspace.phone_numbers.index')]);
         }
         try {
-            $numbers = Cache::remember('workspace-plivo-numbers', 300, fn () => $this->plivo->ownedNumbers());
+            $all = Cache::remember('workspace-plivo-numbers', 300, fn () => $this->plivo->numbersWithRouting());
+            $callerId = $this->plivo->preferences($user->id)['caller_id'];
+            $numbers = array_values(array_filter($all, fn ($number) => $number['routing'] !== 'Voice agents' || $number['number'] === $callerId));
         } catch (ValidationException $exception) {
             $numbers = [];
         }

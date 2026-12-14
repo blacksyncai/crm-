@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Settings → Phone numbers now claims numbers just for the CRM: search by state (and optionally area code), then claim one at a time after confirming the price. The phone panel's caller ID list shows only CRM numbers (plus your current pick) with a "Claim a number" shortcut; voice-agent numbers sit in a collapsed list.
+
+* [fixed] Signing in no longer ends on every deploy: added a `sessions` table so `SESSION_DRIVER=database` can be used instead of container-local files.
+
 * [fixed] Browser calling failed with a server error because Plivo rejects application and endpoint names with spaces; the CRM now uses `blacksync_crm`/`blacksync_crm_browser` and shows Plivo's own reason when setup fails. Picking a number in Settings → Phone numbers now also makes it your caller ID in the phone panel, and numbers answered by the voice agents are labelled.
 
 * [feature] Added a Tasks board: assign tasks to teammates, attach them to a client, set a due date, priority and points, and move them across To do, In progress, In review and Done by dragging or one click. Finishing a task awards its points to the assignee (20% bonus when done by the due date, taken back if reopened), with levels, a weekly/monthly leaderboard, filters by person, client and text, and a board that stays in sync. Tasks completed from the inbox or a lead count too.

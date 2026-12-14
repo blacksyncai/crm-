@@ -79,9 +79,9 @@ class Plivo
     }
 
     /** Purchasable local numbers for a US/CA area code (or another country's prefix). */
-    public function search(string $areaCode, string $country = 'US', string $type = 'local'): array
+    public function search(?string $areaCode, string $country = 'US', ?string $region = null, string $type = 'local'): array
     {
-        $response = $this->client()->get('PhoneNumber/', ['country_iso' => $country, 'type' => $type, 'pattern' => $areaCode, 'services' => 'voice', 'limit' => 20]);
+        $response = $this->client()->get('PhoneNumber/', array_filter(['country_iso' => $country, 'type' => $type, 'pattern' => $areaCode, 'region' => $region, 'services' => 'voice', 'limit' => 20]));
         if (! $response->successful()) {
             throw ValidationException::withMessages(['area_code' => 'Plivo could not search numbers right now. Try again.']);
         }
@@ -142,6 +142,21 @@ class Plivo
         }
 
         return (string) $created->json('app_id');
+    }
+
+    /**
+     * Owned numbers with where their inbound calls go: 'CRM' for numbers the CRM
+     * rented, 'Voice agents' for numbers on another app or SIP trunk.
+     */
+    public function numbersWithRouting(): array
+    {
+        $apps = $this->applicationNames();
+
+        return array_map(function ($number) use ($apps) {
+            $number['routing'] = $number['app'] === '' ? null : (str_starts_with($apps[$number['app']] ?? '', 'blacksync_crm') ? 'CRM' : 'Voice agents');
+
+            return $number;
+        }, $this->ownedNumbers());
     }
 
     /** Plivo application ids → names, to tell CRM numbers from voice-agent numbers. */

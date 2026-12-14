@@ -14,6 +14,8 @@ use Webkul\Workspace\Services\Plivo;
  */
 class PhoneNumberController extends Controller
 {
+    public const STATES = ['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'District of Columbia', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
+
     public function __construct(protected Plivo $plivo, protected Connections $settings) {}
 
     public function index()
@@ -21,21 +23,16 @@ class PhoneNumberController extends Controller
         $data = request()->validate([
             'area_code' => ['nullable', 'regex:/^[0-9]{2,6}$/'],
             'country' => ['nullable', 'in:US,CA,GB,AU'],
+            'state' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z .]+$/'],
         ]);
         $owned = [];
         $results = null;
         $error = null;
         if ($this->plivo->configured()) {
             try {
-                $owned = $this->plivo->ownedNumbers();
-                $apps = $this->plivo->applicationNames();
-                foreach ($owned as &$number) {
-                    $name = $apps[$number['app']] ?? '';
-                    $number['routing'] = $number['app'] === '' ? null : (str_starts_with($name, 'blacksync_crm') ? 'CRM' : 'Voice agents');
-                }
-                unset($number);
-                if (! empty($data['area_code'])) {
-                    $results = $this->plivo->search($data['area_code'], $data['country'] ?? 'US');
+                $owned = $this->plivo->numbersWithRouting();
+                if (! empty($data['area_code']) || ! empty($data['state'])) {
+                    $results = $this->plivo->search($data['area_code'] ?? null, $data['country'] ?? 'US', $data['state'] ?? null);
                 }
             } catch (ValidationException $exception) {
                 $error = collect($exception->errors())->flatten()->first();
@@ -49,6 +46,8 @@ class PhoneNumberController extends Controller
             'results' => $results,
             'areaCode' => $data['area_code'] ?? '',
             'country' => $data['country'] ?? 'US',
+            'state' => $data['state'] ?? '',
+            'states' => self::STATES,
             'error' => $error,
         ]);
     }

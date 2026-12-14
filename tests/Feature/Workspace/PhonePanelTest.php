@@ -126,3 +126,34 @@ it('makes the number picked in settings your caller id and marks voice agent num
     test()->actingAs($admin, 'user')->get(route('admin.workspace.phone_numbers.index'))
         ->assertOk()->assertSee('Voice agents')->assertSee('Your caller ID');
 });
+
+it('keeps voice agent numbers out of the panel unless one is your caller id', function () {
+    Http::fake(fn ($request) => match (true) {
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Number/') => Http::response(['meta' => ['next' => null], 'objects' => [
+            ['number' => '14157075948', 'region' => 'California', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null, 'application' => '/v1/Account/MATESTACCOUNT/Application/111/'],
+            ['number' => '17372045532', 'region' => 'Texas', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null, 'application' => '/v1/Account/MATESTACCOUNT/Application/111/'],
+            ['number' => '18015550123', 'region' => 'Utah', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null, 'application' => '/v1/Account/MATESTACCOUNT/Application/222/'],
+        ]]),
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Application/') => Http::response(['objects' => [['app_id' => '111', 'app_name' => 'BlackSync Plivo inbound'], ['app_id' => '222', 'app_name' => 'blacksync_crm']]]),
+        default => Http::response([], 404),
+    });
+    $admin = getDefaultAdmin();
+    app(Plivo::class)->savePreferences($admin->id, ['caller_id' => '+17372045532']);
+
+    $numbers = collect(test()->actingAs($admin, 'user')->getJson(route('admin.workspace.phone.state'))->assertOk()->json('numbers'))->pluck('number');
+
+    expect($numbers->all())->toEqualCanonicalizing(['+18015550123', '+17372045532']);
+});
+
+it('searches numbers to claim by state', function () {
+    Http::fake(fn ($request) => match (true) {
+        str_contains($request->url(), '/PhoneNumber/') => Http::response(['objects' => [['number' => '13463445129', 'city' => 'Crosby', 'region' => 'Texas', 'monthly_rental_rate' => '0.50000', 'setup_rate' => '0', 'voice_enabled' => true, 'sms_enabled' => true, 'restriction' => '']]]),
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Number/') => Http::response(['meta' => ['next' => null], 'objects' => []]),
+        default => Http::response(['objects' => []]),
+    });
+
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.phone_numbers.index', ['state' => 'Texas']))
+        ->assertOk()->assertSee('+13463445129')->assertSee('Claim');
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/PhoneNumber/') && $request['region'] === 'Texas' && ! isset($request['pattern']));
+});
