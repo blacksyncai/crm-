@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -18,6 +19,8 @@ use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\OpportunityAgent;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
+use Webkul\Workspace\Platform\NativeClient;
+use Webkul\Workspace\Platform\RevenueMetrics;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
@@ -199,6 +202,11 @@ class McpController extends Controller
             'get_lead' => ['Get contacts, opportunities, notes, tasks and the BlackSync fit for one visible company.', ['lead_id' => $id], ['lead_id'], 'read', true],
             'list_opportunities' => ['List visible deals and their current pipeline stages.', ['status' => ['type' => 'string', 'enum' => ['open', 'won', 'lost', 'all']]], [], 'read', true],
             'list_my_tasks' => ['List your open tasks, calls and meetings, overdue first.', ['days_ahead' => ['type' => 'integer', 'description' => 'Include tasks due within this many days (default 7).']], [], 'read', true],
+            'list_sources' => ['List acquisition sources and actual company counts in your CRM scope.', [], [], 'read', true],
+            'list_customers' => ['List customer relationships in your CRM scope. Lifecycle is distinct from subscription and campaign status.', ['query' => ['type' => 'string'], 'status' => ['type' => 'string'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50]], [], 'read', true],
+            'get_revenue_metrics' => ['Read verified billing metrics, in one currency, with finance permission. Unconnected, stale or variable pricing is explicitly unavailable.', ['from' => ['type' => 'string', 'format' => 'date'], 'to' => ['type' => 'string', 'format' => 'date'], 'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$']], [], 'read', true],
+            'list_native_accounts' => ['List only your connected BlackSync.si accounts and explicitly shared accounts; no credentials are returned.', [], [], 'read', true],
+            'get_native_snapshot' => ['Read the most recently synchronized BlackSync.si resources for an authorized connection. This does not trigger calls, enrollment or a live provider request. Call history is bounded; check coverage and sync time.', ['connection_id' => ['type' => 'integer'], 'resource' => ['type' => 'string', 'enum' => ['agents', 'campaigns', 'calls', 'analytics', 'meetings', 'overview']]], ['connection_id', 'resource'], 'read', true],
             'list_tickets' => ['List client tickets attached to visible companies.', [], [], 'read', true],
             'blacksync_opportunities' => ['Companies ranked by how well BlackSync (AI phone agents for speed to lead, 24/7 answering, reactivation and booking) fits them, with use cases, integration points and the pitch to use.', ['fit' => ['type' => 'string', 'enum' => ['hot', 'warm', 'cold', 'none', 'any']], 'limit' => ['type' => 'integer', 'description' => '1-50, default 20.']], [], 'read', true],
             'pipeline_summary' => ['Open pipeline totals by stage, plus deals won this month.', [], [], 'read', true],
@@ -217,6 +225,9 @@ class McpController extends Controller
         $tools = [];
 
         foreach ($this->definitions() as $name => [$description, $properties, $required, $scope, $readOnly]) {
+            if ($name === 'get_revenue_metrics' && ! bouncer()->hasPermission('workspace.finance')) {
+                continue;
+            }
             if ($scope === 'write' && ! $write) {
                 continue;
             }
@@ -327,6 +338,11 @@ class McpController extends Controller
             'fetch' => $this->fetchRecord((string) ($args['id'] ?? '')),
             'search_leads' => $this->organizations()->where('name', 'like', '%'.mb_substr((string) ($args['query'] ?? ''), 0, 255).'%')->orderBy('name')->limit(50)->get(['id', 'name', 'user_id'])
                 ->map(fn ($organization) => ['id' => $organization->id, 'name' => $organization->name, 'url' => route('admin.workspace.leads.view', $organization->id)])->values()->all(),
+            'list_sources' => $this->platformSources(),
+            'list_customers' => $this->platformCustomers($args),
+            'get_revenue_metrics' => $this->platformRevenue($args),
+            'list_native_accounts' => app(NativeAccountController::class)->visible(app(ConnectionRepository::class))->get()->map(fn ($c) => ['id' => $c->id, 'name' => $c->data['account_name'] ?? null, 'account_type' => $c->data['account_type'] ?? null, 'status' => $c->status, 'synced_at' => $c->synced_at?->toIso8601String(), 'url' => route('admin.workspace.native.show', $c->id)])->all(),
+            'get_native_snapshot' => $this->platformNative($args),
             'get_lead' => $this->lead($this->organizationFor($args)),
             'list_opportunities' => $this->opportunities((string) ($args['status'] ?? 'open')),
             'list_my_tasks' => $this->myTasks((int) ($args['days_ahead'] ?? 7)),
@@ -419,8 +435,39 @@ class McpController extends Controller
             'opportunities' => collect($view['opportunities'])->map(fn ($lead) => $this->presentDeal($lead))->values(),
             'open_tasks' => collect($view['tasks'])->map(fn ($task) => ['id' => $task->id, 'type' => $task->type === 'lunch' ? 'task' : $task->type, 'title' => $task->title, 'due' => $task->schedule_from?->toIso8601String(), 'owner' => $task->user?->name])->values(),
             'recent_activity' => collect($view['timeline'])->take(25)->map(fn ($item) => $this->presentTimeline($item))->values(),
+            'acquisition' => DB::table('workspace_lead_profiles as p')->leftJoin('workspace_acquisition_sources as original', 'original.id', '=', 'p.original_source_id')->leftJoin('workspace_acquisition_sources as latest', 'latest.id', '=', 'p.latest_source_id')->where('p.organization_id', $organization->id)->first(['original.label as original_source', 'latest.label as latest_source', 'p.acquired_at', 'p.last_contact_at', 'p.next_follow_up_at', 'p.product_interest', 'p.lifecycle', 'p.lead_score']),
             'blacksync_fit' => $fit?->score !== null ? ['score' => $fit->score, 'fit' => $fit->fit, 'website' => $fit->website] + ($fit->analysis ?? []) : null,
         ];
+    }
+
+    protected function platformSources(): array
+    {
+        $counts = DB::table('workspace_lead_profiles')->whereIn('organization_id', $this->organizations()->select('id'))->selectRaw('original_source_id, COUNT(*) as total')->groupBy('original_source_id')->pluck('total', 'original_source_id');
+
+        return DB::table('workspace_acquisition_sources')->orderBy('label')->get()->map(fn ($source) => ['code' => $source->code, 'name' => $source->label, 'company_count' => (int) ($counts[$source->id] ?? 0), 'active' => (bool) $source->active])->all();
+    }
+
+    protected function platformCustomers(array $args): array
+    {
+        $data = Validator::make($args, ['query' => 'nullable|string|max:200', 'status' => 'nullable|string|max:40', 'limit' => 'nullable|integer|min:1|max:50'])->validate();
+
+        return DB::table('workspace_customers as c')->join('organizations as o', 'o.id', '=', 'c.organization_id')->whereIn('o.id', $this->organizations()->select('id'))->when(! empty($data['query']), fn ($q) => $q->where('o.name', 'like', '%'.addcslashes($data['query'], '%_\\').'%'))->when(! empty($data['status']), fn ($q) => $q->where('c.lifecycle', $data['status']))->orderBy('o.name')->limit($data['limit'] ?? 30)->get(['c.id', 'c.organization_id', 'o.name', 'c.customer_type', 'c.lifecycle', 'c.started_at'])->map(fn ($c) => (array) $c + ['url' => route('admin.workspace.customers.show', $c->id)])->all();
+    }
+
+    protected function platformRevenue(array $args): array
+    {
+        abort_unless(bouncer()->hasPermission('workspace.finance'), 403);
+        $data = Validator::make($args, ['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from', 'currency' => 'nullable|regex:/^[A-Z]{3}$/'])->validate();
+
+        return app(RevenueMetrics::class)->data($this->authorizedUserIds(), isset($data['from']) ? Carbon::parse($data['from'])->startOfDay() : null, isset($data['to']) ? Carbon::parse($data['to'])->endOfDay() : null, $data['currency'] ?? 'USD');
+    }
+
+    protected function platformNative(array $args): array
+    {
+        $data = Validator::make($args, ['connection_id' => 'required|integer', 'resource' => 'required|in:agents,campaigns,calls,analytics,meetings,overview'])->validate();
+        $connection = app(NativeAccountController::class)->account($data['connection_id']);
+
+        return ['connection_id' => $connection->id, 'account_name' => $connection->data['account_name'] ?? null, 'status' => $connection->status, 'synced_at' => $connection->synced_at?->toIso8601String(), 'call_history_coverage' => $connection->data['call_history_coverage'] ?? null, 'records' => app(NativeClient::class)->records($connection, $data['resource'])->take(100)->map(fn ($r) => $r->data)->all()];
     }
 
     protected function presentTimeline($item): array

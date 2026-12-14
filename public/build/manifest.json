@@ -1,33 +1,33 @@
 {
-  "_measure-1ws8U3BJ.js": {
-    "file": "assets/measure-1ws8U3BJ.js",
+  "_measure-ByXY2t-8.js": {
+    "file": "assets/measure-ByXY2t-8.js",
     "name": "measure",
     "imports": [
       "resources/js/dashboard.tsx"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-CnhHkKKA.js",
+    "file": "assets/drag-measure-BnhR6Ov0.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-1ws8U3BJ.js"
+      "_measure-ByXY2t-8.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-C12ltCxt.js",
+    "file": "assets/layout-fetched-BmZwYQVD.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-1ws8U3BJ.js"
+      "_measure-ByXY2t-8.js"
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-BA1VRuR8.css",
+    "file": "assets/dashboard-CIWgnnAQ.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -38,7 +38,7 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-CLh3B8uv.js",
+    "file": "assets/dashboard-Bm9L5q-T.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,

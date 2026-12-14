@@ -10,6 +10,9 @@ try {
  await page.locator('[name=password]').fill(process.env.CRM_PASSWORD||'admin123');
  await page.getByRole('button',{name:'Sign In',exact:true}).click();
  await page.waitForURL(/admin\/(dashboard|workspace)/);
+ await page.goto(base+'/admin/dashboard');
+ await page.getByRole('heading',{name:'Attention center',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Today’s agenda',exact:true}).waitFor();
  for (const width of [1440,768,390]) {
   await page.setViewportSize({width,height:900});
   for (const path of ['/admin/workspace?view=all','/admin/workspace?compose=new','/admin/workspace/customers','/admin/workspace/calendar','/admin/workspace/native','/admin/workspace/operations/sources','/admin/workspace/operations/ingestion','/admin/workspace/operations/billing','/admin/workspace/revenue']) {

@@ -47,7 +47,7 @@ class OpportunityController extends Controller
                 'stage' => $stage,
                 'count' => (clone $query)->count(),
                 'value' => $value,
-                'weighted' => $value * ((int) $stage->probability) / 100,
+                'weighted' => (float) (clone $query)->sum(DB::raw('leads.lead_value * COALESCE(workspace_opportunity_profiles.probability, '.(int) $stage->probability.') / 100')),
                 'leads' => $query->with(['person.organization', 'user', 'stage', 'pipeline'])
                     ->orderByDesc('lead_value')
                     ->limit(self::COLUMN_LIMIT)
@@ -155,7 +155,8 @@ class OpportunityController extends Controller
     protected function filteredQuery(int $pipelineId): Builder
     {
         $query = $this->leadRepository->getModel()->newQuery()
-            ->select('leads.*')
+            ->leftJoin('workspace_opportunity_profiles', 'workspace_opportunity_profiles.lead_id', '=', 'leads.id')
+            ->select('leads.*', 'workspace_opportunity_profiles.probability as workspace_probability')
             ->where('leads.lead_pipeline_id', $pipelineId);
 
         $this->applyOwnerFilter($query, request('owner'));

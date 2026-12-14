@@ -53,7 +53,7 @@ return [
         'route' => [
             'admin.workspace.industries.store', 'admin.workspace.industries.update', 'admin.workspace.industries.bulk', 'admin.workspace.industries.classify',
             'admin.workspace.operations.profile', 'admin.workspace.customers.create', 'admin.workspace.customers.save', 'admin.workspace.assets.save',
-            'admin.workspace.calendar.create', 'admin.workspace.calendar.cancel',
+            'admin.workspace.calendar.update', 'admin.workspace.calendar.create', 'admin.workspace.calendar.cancel',
             'admin.workspace.native.action', 'admin.workspace.native.enrollment',
             'admin.workspace.platform.store',
             'admin.workspace.platform.update',

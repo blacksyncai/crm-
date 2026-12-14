@@ -254,6 +254,7 @@ Route::controller(CalendarController::class)->prefix('calendar')->group(function
     Route::post('{id}/selection', 'select')->whereNumber('id')->name('admin.workspace.calendar.select');
     Route::post('{id}/availability', 'availability')->whereNumber('id')->name('admin.workspace.calendar.availability');
     Route::post('{id}/events', 'create')->whereNumber('id')->name('admin.workspace.calendar.create');
+    Route::post('{id}/update', 'update')->whereNumber('id')->name('admin.workspace.calendar.update');
     Route::post('{id}/cancel', 'cancel')->whereNumber('id')->name('admin.workspace.calendar.cancel');
 });
 

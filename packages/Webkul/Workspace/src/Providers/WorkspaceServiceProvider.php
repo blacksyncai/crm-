@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Webkul\Activity\Repositories\ActivityRepository;
+use Webkul\Admin\DataGrids\Mail\EmailDataGrid;
 use Webkul\Admin\Repositories\NotificationRepository;
 use Webkul\Email\Models\EmailProxy;
 use Webkul\Workspace\Ai\Assistant;
@@ -17,8 +18,10 @@ use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
 use Webkul\Workspace\Console\PlatformSyncCommand;
+use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
 use Webkul\Workspace\Exceptions\Handler;
 use Webkul\Workspace\Http\Controllers\IngestionController;
 use Webkul\Workspace\Http\Controllers\McpController;
@@ -59,6 +62,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         $this->loadTranslationsFrom(__DIR__.'/../Resources/lang', 'workspace');
 
         $this->loadViewsFrom(__DIR__.'/../Resources/views', 'workspace');
+
+        $this->app->bind(EmailDataGrid::class, PrivateEmailDataGrid::class);
 
         $this->configureMail();
 
@@ -108,6 +113,7 @@ class WorkspaceServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                ProcessInboundEmailsCommand::class,
                 PlatformSyncCommand::class,
                 IndustriesCommand::class,
                 MailboxesCommand::class,

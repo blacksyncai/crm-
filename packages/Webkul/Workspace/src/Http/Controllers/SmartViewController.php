@@ -14,7 +14,7 @@ class SmartViewController extends Controller
     public const FILTERS = [
         'leads' => ['q', 'status', 'owner', 'sort', 'direction', 'industry', 'tag', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle'],
         'contacts' => ['q', 'owner', 'has', 'sort', 'direction'],
-        'opportunities' => ['q', 'owner', 'close', 'pipeline', 'stage', 'sort', 'direction'],
+        'opportunities' => ['q', 'owner', 'close', 'pipeline', 'stage', 'sort', 'direction', 'industry'],
     ];
 
     /**

@@ -11,6 +11,7 @@ use Webkul\User\Models\Role;
 use Webkul\User\Models\User;
 use Webkul\Workspace\Models\LeadStatus;
 use Webkul\Workspace\Models\SmartView;
+use Webkul\Workspace\Repositories\OpportunityProfileRepository;
 
 uses(DatabaseTransactions::class);
 
@@ -442,4 +443,14 @@ it('creates a quick follow-up with a default thirty minute duration', function (
     $activity = Activity::query()->where('title', 'Prepare proposal')->latest('id')->firstOrFail();
     expect((int) $activity->is_done)->toBe(0)
         ->and((int) $activity->schedule_from->diffInMinutes($activity->schedule_to))->toBe(30);
+});
+
+it('uses an opportunity probability override including zero in weighted pipeline totals', function () {
+    [$company,$person,$lead] = workspaceCompany();
+    $stage = $lead->stage;
+    $stage->update(['code' => 'test-open', 'probability' => 50]);
+    app(OpportunityProfileRepository::class)->create(['lead_id' => $lead->id, 'probability' => 0, 'currency' => 'USD']);
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.opportunities.index', ['pipeline' => $lead->lead_pipeline_id]))->assertOk()->assertViewHas('totals', fn ($totals) => (float) $totals['weighted'] === 0.0);
+    app(OpportunityProfileRepository::class)->getModel()->newQuery()->where('lead_id', $lead->id)->update(['probability' => 30]);
+    test()->get(route('admin.workspace.opportunities.index', ['pipeline' => $lead->lead_pipeline_id]))->assertOk()->assertViewHas('totals', fn ($totals) => (float) $totals['weighted'] === 750.0);
 });

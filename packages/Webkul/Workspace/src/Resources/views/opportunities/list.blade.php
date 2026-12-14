@@ -60,7 +60,7 @@
                         </td>
                         <td><span class="ws-stage-label {{ $lead->stage?->code === 'won' ? 'is-won' : ($lead->stage?->code === 'lost' ? 'is-lost' : '') }}">{{ $lead->stage?->name }}</span></td>
                         <td class="is-num ws-strong">{{ $presenter::money($lead->lead_value) }}</td>
-                        <td class="is-num ws-muted">{{ (int) $lead->stage?->probability }}%</td>
+                        <td class="is-num ws-muted">{{ (int) ($lead->workspace_probability ?? $lead->stage?->probability) }}%</td>
                         <td class="ws-nowrap {{ $lead->expected_close_date && $lead->expected_close_date->isPast() && ! in_array($lead->stage?->code, ['won', 'lost']) ? 'ws-due is-overdue' : '' }}">{{ $lead->expected_close_date?->format('M j, Y') }}</td>
                         <td class="ws-nowrap">
                             @if ($lead->user)

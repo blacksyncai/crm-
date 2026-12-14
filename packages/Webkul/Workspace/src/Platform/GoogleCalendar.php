@@ -20,7 +20,7 @@ class GoogleCalendar
     {
         $r = $this->request($account)->get('https://www.googleapis.com/calendar/v3/users/me/calendarList', ['maxResults' => 100]);
         if (! $r->successful()) {
-            throw new \RuntimeException('Google Calendar list access failed. Reconnect with calendar permissions.');
+            throw new IntegrationException('Google Calendar list access failed. Reconnect with calendar permissions.');
         }
 
         return array_map(fn ($c) => collect($c)->only(['id', 'summary', 'timeZone', 'accessRole', 'primary'])->all(), $r->json('items', []));
@@ -36,11 +36,11 @@ class GoogleCalendar
             $selected = array_slice(array_column($calendars, 'id'), 0, 1);
         }$state['selected_calendar_ids'] = $selected;
         if (! $selected) {
-            throw new \RuntimeException('No authorized Google calendars are available.');
+            throw new IntegrationException('No authorized Google calendars are available.');
         }
         foreach ($selected as $calendarId) {
             if (! in_array($calendarId, array_column($calendars, 'id'), true)) {
-                throw new \RuntimeException('A selected calendar is no longer authorized.');
+                throw new IntegrationException('A selected calendar is no longer authorized.');
             }
             $cursor = $state['sync'][$calendarId] ?? [];
             $query = ['maxResults' => 100, 'singleEvents' => 'true', 'showDeleted' => 'true'];
@@ -64,7 +64,7 @@ class GoogleCalendar
                 return;
             }
             if (! $response->successful()) {
-                throw new \RuntimeException('Google Calendar synchronization failed.');
+                throw new IntegrationException('Google Calendar synchronization failed.');
             }
             foreach ($response->json('items', []) as $event) {
                 $this->persist($account, $calendarId, $event);
@@ -141,14 +141,35 @@ class GoogleCalendar
         DB::table('workspace_task_triggers')->insertOrIgnore(['trigger_key' => $eventKey, 'activity_id' => $activity->id, 'source_type' => 'google_calendar', 'source_id' => $event['id'], 'created_at' => now()]);
     }
 
+    public function freeExcept(Connection $account, string $calendarId, Carbon $from, Carbon $to, string $eventId): bool
+    {
+        $page = null;
+        for ($i = 0; $i < 10; $i++) {
+            $r = $this->request($account)->get('https://www.googleapis.com/calendar/v3/calendars/'.rawurlencode($calendarId).'/events', array_filter(['timeMin' => $from->toRfc3339String(), 'timeMax' => $to->toRfc3339String(), 'singleEvents' => 'true', 'maxResults' => 250, 'pageToken' => $page]));
+            if (! $r->successful()) {
+                throw new IntegrationException('Calendar conflicts could not be verified.');
+            }
+            foreach ($r->json('items', []) as $event) {
+                if (($event['id'] ?? '') !== $eventId && ($event['status'] ?? '') !== 'cancelled' && ($event['transparency'] ?? '') !== 'transparent' && (collect($event['attendees'] ?? [])->firstWhere('self', true)['responseStatus'] ?? '') !== 'declined') {
+                    return false;
+                }
+            }
+            $page = $r->json('nextPageToken');
+            if (! $page) {
+                return true;
+            }
+        }
+        throw new IntegrationException('Too many events to verify conflicts safely. Use Google Calendar.');
+    }
+
     public function free(Connection $account, string $calendarId, Carbon $from, Carbon $to): bool
     {
         $r = $this->request($account)->post('https://www.googleapis.com/calendar/v3/freeBusy', ['timeMin' => $from->toRfc3339String(), 'timeMax' => $to->toRfc3339String(), 'items' => [['id' => $calendarId]]]);
         if (! $r->successful()) {
-            throw new \RuntimeException('Calendar availability could not be verified.');
+            throw new IntegrationException('Calendar availability could not be verified.');
         }$calendar = $r->json('calendars')[$calendarId] ?? null;
         if (! $calendar || ! empty($calendar['errors'])) {
-            throw new \RuntimeException('Calendar availability is unavailable.');
+            throw new IntegrationException('Calendar availability is unavailable.');
         }
 
         return empty($calendar['busy']);

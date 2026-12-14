@@ -54,4 +54,17 @@ Full Pest suite after enrollment, suppression and worker-permission checks: **65
 ### Activation and remaining scope
 Owner consent is needed for each native, Gmail and Calendar account. Stripe restricted read-only key/webhook secret, per-form secret and Cal.com secret must be configured before those integrations show connected. Native webhook endpoint and required event names are displayed in-account.
 
-This checkpoint is not the entire platform specification: advanced workflow execution/versioning, recurring task dependencies/templates, duplicate merge review, admin trial/account lifecycle sync, historical MRR movement snapshots, full analytics/attention redesign, global MCP expansion, richer logo discovery/contact-photo management, Microsoft advanced thread operations and outgoing mail attachments remain subsequent work. Calendar event edits and Gmail push notifications are also not yet delivered. No UI should imply those capabilities are activated.
+This checkpoint is not the entire platform specification: advanced workflow execution/versioning, recurring task dependencies/templates, duplicate merge review, admin trial/account lifecycle sync, historical MRR movement snapshots, advanced analytics/attention scoring, richer logo discovery/contact-photo management, Microsoft advanced thread operations and outgoing mail attachments remain subsequent work. Gmail push notifications are also not yet delivered. No UI should imply those capabilities are activated.
+
+## Second checkpoint — calendar, attention and AI access
+
+- Added confirmed single-meeting edits with provider ETag preconditions, conflict checks that exclude the edited event, and provider attendee updates. Recurring and all-day event edits remain delegated to Google Calendar. No attendees, description or conference fields are replaced by the patch.
+- Replaced the live oversized dashboard gauge with database-backed attention counts (personal overdue/due items, new website prospects, failed/expired personal connections) and a timezone-labelled personal agenda. Existing design, win-rate KPI and graphs remain.
+- MCP read tools now expose scoped source counts, customers, pinned native snapshots and finance-permitted verified revenue, with acquisition context in lead details. No new external write action is exposed.
+- Fixed legacy raw mail-grid access to apply the same mailbox-owner restriction as ORM reads; verified private company timelines remain private.
+- Applied per-opportunity probability overrides to weighted pipeline totals, including valid 0% overrides, and preserved industry in saved pipeline filters.
+- Replaced the legacy inbound polling command through the Workspace extension: webhook-based SendGrid mail and unconfigured IMAP are not polled; configured IMAP errors remain visible. Google/Microsoft account sync is unaffected.
+
+First deployment verified: Railway deployment `7f746110-1ef1-4d71-8278-137f2cf16385` reached SUCCESS, no pending work, all five migrations DONE, `/up` returned 200. Pre-migration backup `90e9a184-ee41-411e-ab5e-60d62083102c` is available. The legacy poller failure was observed in live logs and addressed in this second checkpoint.
+
+Second checkpoint validation: full Pest suite **666 passed (1,921 assertions)**; calendar edit/render contract checks **4 passed (17 assertions)**. TypeScript, JavaScript tests, production build, Blade cache and desktop/tablet/mobile browser checks pass. The repository skills validator still reports the pre-existing `.cursor/skills` symlink mismatch. Safe provider errors render actionable 422 recovery screens instead of generic 500s.

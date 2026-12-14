@@ -74,7 +74,7 @@
                                     <div>
                                         <div class="ws-card-value">{{ $presenter::money($lead->lead_value) }}</div>
                                         <div class="ws-card-prob">
-                                            @if ($lead->expected_close_date){{ $lead->expected_close_date->format('M j') }} · @endif<span data-ws-prob>{{ (int) $stage->probability }}%</span>
+                                            @if ($lead->expected_close_date){{ $lead->expected_close_date->format('M j') }} · @endif<span data-ws-prob data-probability-override="{{ $lead->workspace_probability }}">{{ (int) ($lead->workspace_probability ?? $stage->probability) }}%</span>
                                         </div>
                                     </div>
                                     @if ($closeOverdue)

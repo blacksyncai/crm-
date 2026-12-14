@@ -4,6 +4,9 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
+use Webkul\User\Models\User;
 use Webkul\Workspace\Platform\Gmail;
 use Webkul\Workspace\Platform\GoogleCalendar;
 use Webkul\Workspace\Platform\NativeAuthException;
@@ -61,4 +64,25 @@ it('preserves native auth expiry after a failed refresh', function () {
     Http::fake(['https://blacksync.si/api/oauth/token' => Http::response(['error' => 'invalid_grant'], 400)]);
     expect(fn () => app(NativeClient::class)->token($account))->toThrow(NativeAuthException::class);
     expect($account->fresh()->status)->toBe('auth_expired');
+});
+
+it('excludes another users private mailbox message from a shared company timeline', function () {
+    $user = getDefaultAdmin();
+    $other = User::create(['name' => 'Private mailbox owner', 'email' => uniqid().'@example.test', 'password' => bcrypt('test-only'), 'role_id' => $user->role_id, 'status' => 1, 'view_permission' => 'global']);
+    $company = Organization::create(['name' => uniqid('Shared company '), 'user_id' => $user->id]);
+    $person = Person::create(['name' => 'Shared prospect', 'user_id' => $other->id, 'organization_id' => $company->id, 'emails' => [['label' => 'work', 'value' => 'private-buyer@example.test']]]);
+    $account = communicationAccount();
+    $account->update(['user_id' => $other->id]);
+    app(Gmail::class)->persist($account, ['id' => 'private-timeline', 'threadId' => 'private-timeline', 'labelIds' => ['INBOX'], 'payload' => ['mimeType' => 'text/plain', 'headers' => [['name' => 'From', 'value' => 'private-buyer@example.test'], ['name' => 'Subject', 'value' => 'Mailbox private subject must stay private']], 'body' => ['data' => base64_encode('Private email body')]]]);
+    test()->actingAs($user, 'user')->get(route('admin.workspace.leads.view', $company->id))->assertOk()->assertDontSee('Mailbox private subject must stay private');
+    test()->withHeader('X-Requested-With', 'XMLHttpRequest')->get(route('admin.mail.index', ['route' => 'inbox']))->assertOk()->assertDontSee('Mailbox private subject must stay private');
+});
+
+it('returns a safe actionable error when Gmail modify permission is missing', function () {
+    $account = communicationAccount();
+    app(Gmail::class)->persist($account, ['id' => 'permission-message', 'labelIds' => ['INBOX'], 'payload' => ['headers' => [['name' => 'From', 'value' => 'buyer@example.test'], ['name' => 'Subject', 'value' => 'Permission check']]]]);
+    $link = app(MailLinkRepository::class)->getModel()->newQuery()->where('connection_id', $account->id)->firstOrFail();
+    Http::fake(['https://gmail.googleapis.com/gmail/v1/users/me/messages/permission-message/modify' => Http::response(['error' => 'provider-internal-detail-must-not-render'], 403)]);
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.mail.modify', $link->id), ['action' => 'read'])->assertStatus(422)->assertJsonPath('message', 'Gmail did not confirm the change. Reconnect if modify permission is missing.')->assertDontSee('provider-internal-detail-must-not-render');
+    test()->post(route('admin.workspace.mail.modify', $link->id), ['action' => 'read'])->assertStatus(422)->assertSee('Connection needs attention')->assertDontSee('provider-internal-detail-must-not-render');
 });

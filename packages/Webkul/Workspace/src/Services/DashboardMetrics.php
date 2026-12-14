@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Lead\Repositories\LeadRepository;
+use Webkul\Workspace\Platform\AttentionMetrics;
 
 class DashboardMetrics
 {
@@ -31,6 +32,7 @@ class DashboardMetrics
         $activity = collect(range(0, 83))->map(fn ($day) => ['date' => $activityStart->copy()->addDays($day)->toDateString(), 'count' => (int) ($activityCounts[$activityStart->copy()->addDays($day)->toDateString()] ?? 0)])->all();
 
         return [
+            'attention' => app(AttentionMetrics::class)->data($user, $ids),
             'activity' => $activity,
             'owner' => $user->name, 'currency' => config('app.currency', 'USD'),
             'leads' => (clone $organizations)->count(),

@@ -7,6 +7,7 @@ use Illuminate\Session\TokenMismatchException;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
+use Webkul\Workspace\Platform\IntegrationException;
 
 class Handler extends \Webkul\Admin\Exceptions\Handler
 {
@@ -29,6 +30,12 @@ class Handler extends \Webkul\Admin\Exceptions\Handler
 
         if ($exception instanceof HttpExceptionInterface && ($request->expectsJson() || $request->is('workspace-ingest/*'))) {
             return response()->json(['message' => $exception->getMessage() ?: Response::$statusTexts[$exception->getStatusCode()] ?? 'Request failed'], $exception->getStatusCode());
+        }
+
+        if ($exception instanceof IntegrationException) {
+            return $request->expectsJson()
+                ? response()->json(['message' => $exception->getMessage()], 422)
+                : response()->view('workspace::operations.integration-error', ['message' => $exception->getMessage()], 422);
         }
 
         return parent::render($request, $exception);

@@ -6,6 +6,7 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Webkul\Activity\Models\Activity;
 use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
@@ -13,6 +14,9 @@ use Webkul\Lead\Models\Lead;
 use Webkul\User\Models\Role;
 use Webkul\User\Models\User;
 use Webkul\Workspace\Models\BlacksyncFit;
+use Webkul\Workspace\Platform\AttributionService;
+use Webkul\Workspace\Repositories\ConnectionRepository;
+use Webkul\Workspace\Repositories\CustomerRepository;
 
 uses(DatabaseTransactions::class);
 
@@ -218,4 +222,27 @@ it('sends a signed-out user back to the approval page after login', function () 
     $approval = test()->post(route('admin.workspace.mcp.accept'), ['client_id' => $client, 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback', 'response_type' => 'code', 'code_challenge' => str_repeat('A', 43), 'code_challenge_method' => 'S256', 'state' => 's', 'decision' => 'allow', 'grant_write' => 1]);
 
     expect($approval->headers->get('Location'))->toStartWith('https://claude.ai/api/mcp/auth_callback?');
+});
+
+it('exposes scoped sources and customers while keeping finance and native accounts private', function () {
+    $user = mcpUser('individual', false);
+    $other = mcpUser();
+    [$own] = mcpCompany($user);
+    [$foreign] = mcpCompany($other);
+    app(AttributionService::class)->touch($own->id, 'website', 'mcp-own:'.$own->id, 'test');
+    app(AttributionService::class)->touch($foreign->id, 'website', 'mcp-other:'.$foreign->id, 'test');
+    foreach ([$own, $foreign] as $company) {
+        app(CustomerRepository::class)->create(['organization_id' => $company->id, 'customer_type' => 'custom', 'lifecycle' => 'onboarding']);
+    }
+    $account = app(ConnectionRepository::class)->create(['kind' => 'native', 'provider' => 'blacksync', 'user_id' => $other->id, 'address' => (string) Str::uuid(), 'credentials' => ['access_token' => 'never-return-this-token'], 'data' => ['account_name' => 'Foreign customer account'], 'status' => 'connected']);
+    $key = mcpKey($user, false);
+    $tools = collect(mcp($key, 'tools/list')->json('result.tools'))->pluck('name');
+    expect($tools)->toContain('list_customers', 'list_sources', 'list_native_accounts', 'get_native_snapshot')->not->toContain('get_revenue_metrics');
+    $customers = mcpTool($key, 'list_customers');
+    expect(collect($customers['data'])->pluck('organization_id')->all())->toBe([$own->id]);
+    expect(collect(mcpTool($key, 'list_sources')['data'])->firstWhere('code', 'website')['company_count'])->toBe(1);
+    expect(mcpTool($key, 'list_native_accounts')['data'])->toBe([]);
+    expect(mcpTool($key, 'get_native_snapshot', ['connection_id' => $account->id, 'resource' => 'calls'])['error'])->toBeTrue();
+    expect(mcpTool($key, 'get_revenue_metrics')['error'])->toBeTrue();
+    Http::assertNothingSent();
 });

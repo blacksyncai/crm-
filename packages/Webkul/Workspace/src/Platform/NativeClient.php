@@ -46,20 +46,20 @@ class NativeClient
     {
         app(ConnectionAccess::class)->assertActive($connection);
         if (! in_array($tool, self::READ) && ! ($write && in_array($tool, self::WRITE))) {
-            throw new \RuntimeException('This native action is not authorized.');
+            throw new IntegrationException('This native action is not authorized.');
         }
         if (($connection->data['enabled'] ?? true) !== true) {
-            throw new \RuntimeException('Connection disabled.');
+            throw new IntegrationException('Connection disabled.');
         }
         $response = Http::withToken($this->token($connection))->acceptJson()->withHeaders(['MCP-Protocol-Version' => '2025-06-18'])->timeout(35)->post(self::BASE.'/api/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => (object) $args]]);
         if (! $response->successful()) {
             $connection->update(['status' => in_array($response->status(), [401, 403]) ? 'auth_expired' : 'error']);
-            $exception = in_array($response->status(), [401, 403]) ? NativeAuthException::class : \RuntimeException::class;
+            $exception = in_array($response->status(), [401, 403]) ? NativeAuthException::class : IntegrationException::class;
             throw new $exception('BlackSync refused the request (HTTP '.$response->status().'). Existing CRM data is preserved.');
         }
         $result = $response->json('result');
         if (! $result || ($result['isError'] ?? false)) {
-            throw new \RuntimeException('BlackSync could not complete the action. Review account permissions and state in BlackSync.si before retrying.');
+            throw new IntegrationException('BlackSync could not complete the action. Review account permissions and state in BlackSync.si before retrying.');
         }
         $data = $result['structuredContent'] ?? null;
         if (! $data) {
@@ -74,7 +74,7 @@ class NativeClient
             }
         }
         if (! is_array($data)) {
-            throw new \RuntimeException('BlackSync returned an unexpected response.');
+            throw new IntegrationException('BlackSync returned an unexpected response.');
         }
 
         return $data;
@@ -100,7 +100,7 @@ class NativeClient
         $overview = $this->call($connection, 'get_started');
         $account = $overview['account'] ?? [];
         if (empty($account['id']) || ($connection->data['account_id'] ?? $account['id']) !== $account['id']) {
-            throw new \RuntimeException('Authorized BlackSync account changed. Reconnect and review the account binding.');
+            throw new IntegrationException('Authorized BlackSync account changed. Reconnect and review the account binding.');
         }
         $data = $connection->data ?? [];
         $data['account_id'] = $account['id'];

@@ -4,6 +4,20 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Showed actionable connection-recovery messages for Gmail, Calendar and native account failures instead of generic server errors.
+
+* [feature] Replaced the oversized dashboard gauge with live attention counts and a personal agenda using the existing design.
+
+* [fixed] Applied per-opportunity probability overrides to pipeline weighting and enforced mailbox ownership in the legacy mail grid, with regression coverage for private company timelines.
+
+* [feature] Expanded ChatGPT/Claude MCP access to scoped source counts, customer relationships and explicitly authorized native account snapshots, with finance-only verified revenue metrics and lead acquisition context.
+
+* [fixed] Preserved the industry filter when saving an opportunity smart view.
+
+* [feature] Added confirmed Google Calendar meeting edits with conflict checks, stale-event protection and attendee notifications; existing guests, descriptions and Meet links are retained.
+
+* [fixed] Skipped legacy mailbox polling for webhook-based inbound email and unconfigured IMAP accounts, avoiding repeated scheduled-command failures while personal Gmail/Microsoft synchronization continues.
+
 * [feature] Added acquisition sources, immutable attribution, signed form/booking ingestion, qualification and bulk lead tools; opportunity financial estimates and history; private company assets; Customers and read-only Stripe projections; personal Gmail conversation and Google Calendar screens; and pinned BlackSync.si OAuth accounts with verified call events and reviewed campaign actions/enrollment.
 
 * [fixed] Rechecked canonical native call outcomes before creating interested prospects or follow-ups and retained the newest contact timestamp when delayed events arrive.

@@ -721,13 +721,15 @@
 
         const probability = card.querySelector('[data-ws-prob]');
 
-        if (probability) probability.textContent = toColumn.dataset.probability + '%';
+        const previousProbability = probability?.textContent;
+        if (probability) probability.textContent = (probability.dataset.probabilityOverride || toColumn.dataset.probability) + '%';
 
         try {
             const data = await ws.request('PUT', card.dataset.url, { lead_pipeline_stage_id: toColumn.dataset.stage });
 
             ws.toast(data.message);
         } catch (error) {
+            if (probability) probability.textContent = previousProbability;
             fromBody.insertBefore(card, nextSibling);
             adjustColumn(fromColumn, 1, value);
             adjustColumn(toColumn, -1, -value);

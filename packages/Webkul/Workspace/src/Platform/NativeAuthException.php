@@ -2,4 +2,4 @@
 
 namespace Webkul\Workspace\Platform;
 
-class NativeAuthException extends \RuntimeException {}
+class NativeAuthException extends IntegrationException {}

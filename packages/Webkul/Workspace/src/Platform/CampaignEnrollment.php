@@ -13,7 +13,7 @@ class CampaignEnrollment
     {
         $campaign = $this->client->call($connection, 'get_campaign', ['campaign_id' => $id]);
         if (! in_array($campaign['status'] ?? '', ['draft', 'paused']) || ($campaign['direction'] ?? '') !== 'outbound') {
-            throw new \RuntimeException('Select a paused or draft outbound campaign. Enrollment never starts calling.');
+            throw new IntegrationException('Select a paused or draft outbound campaign. Enrollment never starts calling.');
         }
 
         return $campaign;
@@ -88,12 +88,12 @@ class CampaignEnrollment
             if ($row['external_id']) {
                 $result = $this->client->call($connection, 'bulk_update_contacts', ['contact_ids' => [$row['external_id']], 'action' => 'add_to_campaign', 'campaign_id' => $campaign], true);
                 if (($result['updated'] ?? 0) !== 1) {
-                    throw new \RuntimeException('Provider did not confirm membership.');
+                    throw new IntegrationException('Provider did not confirm membership.');
                 }
             } else {
                 $result = $this->client->call($connection, 'add_contacts', ['contacts' => [collect($row)->only(['name', 'phone', 'email', 'company'])->filter()->all()], 'campaign_id' => $campaign], true);
                 if (($result['added'] ?? 0) !== 1 || ! empty($result['failed'])) {
-                    throw new \RuntimeException('Provider did not confirm enrollment.');
+                    throw new IntegrationException('Provider did not confirm enrollment.');
                 }
             }
             $membership->update(['status' => 'submitted', 'updated_at' => now()]);

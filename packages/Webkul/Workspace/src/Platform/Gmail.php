@@ -14,7 +14,7 @@ class Gmail
     public function request(Connection $account)
     {
         if ($account->provider !== 'google') {
-            throw new \RuntimeException('This operation requires a connected Gmail account.');
+            throw new IntegrationException('This operation requires a connected Gmail account.');
         }
 
         return Http::withToken(app(Mailboxes::class)->token($account))->timeout(25)->withOptions(['allow_redirects' => false]);
@@ -72,7 +72,7 @@ class Gmail
             return 0;
         }
         if (! $response->successful()) {
-            throw new \RuntimeException('Gmail incremental history failed.');
+            throw new IntegrationException('Gmail incremental history failed.');
         }
         $ids = [];
         foreach ($response->json('history', []) as $change) {
@@ -98,7 +98,7 @@ class Gmail
             if ($message->status() === 404) {
                 continue;
             }if (! $message->successful()) {
-                throw new \RuntimeException('Gmail message reconciliation failed.');
+                throw new IntegrationException('Gmail message reconciliation failed.');
             }$this->persist($account, $message->json());
         }
         if ($response->json('nextPageToken')) {
@@ -119,7 +119,7 @@ class Gmail
     {
         $r = $this->request($account)->post('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($id).'/modify', ['addLabelIds' => $add, 'removeLabelIds' => $remove]);
         if (! $r->successful()) {
-            throw new \RuntimeException('Gmail did not confirm the change. Reconnect if modify permission is missing.');
+            throw new IntegrationException('Gmail did not confirm the change. Reconnect if modify permission is missing.');
         }$detail = $this->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($id), ['format' => 'full']);
         if ($detail->successful()) {
             $this->persist($account, $detail->json());
@@ -134,7 +134,7 @@ class Gmail
         for ($i = 0; $i < 5; $i++) {
             $r = $this->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/drafts', array_filter(['maxResults' => 100, 'pageToken' => $page]));
             if (! $r->successful()) {
-                throw new \RuntimeException('Gmail drafts could not be checked.');
+                throw new IntegrationException('Gmail drafts could not be checked.');
             }foreach ($r->json('drafts', []) as $draft) {
                 if (($draft['message']['id'] ?? '') === $messageId) {
                     return $draft['id'];
@@ -143,7 +143,7 @@ class Gmail
             if (! $page) {
                 break;
             }
-        }throw new \RuntimeException('This Gmail draft cannot be resolved safely. Open it in Gmail.');
+        }throw new IntegrationException('This Gmail draft cannot be resolved safely. Open it in Gmail.');
     }
 
     public function compose(Connection $account, array $data, ?array $reply = null): array
@@ -174,12 +174,12 @@ class Gmail
             $r = $this->request($account)->post('https://gmail.googleapis.com/gmail/v1/users/me/'.($draft ? 'drafts' : 'messages/send'), $draft ? ['message' => $message] : $message);
         }
         if (! $r->successful()) {
-            throw new \RuntimeException('Gmail did not confirm this action. Check Drafts and Sent before trying again.');
+            throw new IntegrationException('Gmail did not confirm this action. Check Drafts and Sent before trying again.');
         }
         $sent = $draft ? $r->json('message') : $r->json();
         $id = $sent['id'] ?? null;
         if (! $id) {
-            throw new \RuntimeException('Gmail did not return a confirmed message identity.');
+            throw new IntegrationException('Gmail did not return a confirmed message identity.');
         }
         try {
             $detail = $this->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($id), ['format' => 'full']);

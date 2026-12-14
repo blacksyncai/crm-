@@ -122,6 +122,34 @@ class CalendarController extends Controller
         return back()->with('success', 'Google Calendar confirmed the meeting.');
     }
 
+    public function update(int $id, GoogleCalendar $calendar, NativeClient $store)
+    {
+        $a = $this->own($id);
+        $data = request()->validate(['event_key' => 'required|string|size:64', 'etag' => 'required|string|max:255', 'summary' => 'required|string|max:255', 'start' => 'required|date', 'end' => 'required|date|after:start', 'timezone' => 'required|timezone', 'confirmed' => 'accepted']);
+        $row = $store->records($a, 'calendar_event')->firstWhere('external_id', $data['event_key']);
+        abort_unless($row, 404);
+        $event = $row->data;
+        $this->allowedCalendar($a, $event['calendar_id']);
+        abort_if(! empty($event['recurrence']) || ! empty($event['recurringEventId']) || empty($event['start']['dateTime']), 422, 'Edit recurring or all-day events in Google Calendar.');
+        $from = Carbon::parse($data['start'], $data['timezone']);
+        $to = Carbon::parse($data['end'], $data['timezone']);
+        abort_if($from->diffInHours($to) > 24, 422, 'Meetings must be at most 24 hours.');
+        $url = 'https://www.googleapis.com/calendar/v3/calendars/'.rawurlencode($event['calendar_id']).'/events/'.rawurlencode($event['id']);
+        $current = $calendar->request($a)->get($url);
+        abort_unless($current->successful(), 502, 'Google could not verify the current meeting.');
+        abort_unless(hash_equals((string) $current->json('etag', ''), $data['etag']), 409, 'The meeting changed in Google Calendar. Sync and review it again.');
+        abort_if($current->json('recurrence') || $current->json('recurringEventId'), 409, 'This event is now recurring. Edit it in Google Calendar.');
+        abort_if($current->json('status') === 'cancelled', 409, 'The meeting was already cancelled.');
+        abort_unless($calendar->freeExcept($a, $event['calendar_id'], $from, $to, $event['id']), 409, 'Another meeting overlaps this time.');
+        $response = $calendar->request($a)->withHeaders(['If-Match' => $data['etag']])->patch($url.'?sendUpdates=all', ['summary' => $data['summary'], 'start' => ['dateTime' => $from->toRfc3339String(), 'timeZone' => $data['timezone']], 'end' => ['dateTime' => $to->toRfc3339String(), 'timeZone' => $data['timezone']]]);
+        abort_if($response->status() === 412, 409, 'The meeting changed while editing. Sync and review it again.');
+        abort_unless($response->successful(), 502, 'Google did not confirm the update. Review Calendar before retrying.');
+        $calendar->persist($a, $event['calendar_id'], $response->json());
+        AttributionService::audit('calendar.event_updated', 'connection', $a->id, ['event_id' => $event['id']]);
+
+        return back()->with('success', 'Google Calendar confirmed the updated meeting and attendee notifications.');
+    }
+
     public function cancel(int $id, GoogleCalendar $calendar, NativeClient $store)
     {
         $a = $this->own($id);

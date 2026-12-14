@@ -5,5 +5,6 @@ export interface LiveDashboardData {
   recent: {id: number; name: string; url: string; owner: string}[];
   links: {leads: string; opportunities: string; inbox: string; workflows: string; reports: string};
   activity?: {date: string; count: number}[];
+  attention?: { timezone: string; date: string; items: { label: string; count: number; detail: string; url: string }[]; agenda: {id: number; title: string; type: string; time: string; url: string}[] };
   updated: string;
 }
