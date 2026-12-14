@@ -2,6 +2,7 @@
 
 namespace Webkul\Workspace\Http\Controllers\Settings;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Webkul\Workspace\Http\Controllers\Controller;
 use Webkul\Workspace\Services\Connections;
@@ -27,6 +28,12 @@ class PhoneNumberController extends Controller
         if ($this->plivo->configured()) {
             try {
                 $owned = $this->plivo->ownedNumbers();
+                $apps = $this->plivo->applicationNames();
+                foreach ($owned as &$number) {
+                    $name = $apps[$number['app']] ?? '';
+                    $number['routing'] = $number['app'] === '' ? null : (str_starts_with($name, 'blacksync_crm') ? 'CRM' : 'Voice agents');
+                }
+                unset($number);
                 if (! empty($data['area_code'])) {
                     $results = $this->plivo->search($data['area_code'], $data['country'] ?? 'US');
                 }
@@ -37,7 +44,7 @@ class PhoneNumberController extends Controller
 
         return view('workspace::settings.phone-numbers', [
             'configured' => $this->plivo->configured(),
-            'current' => $this->plivo->credentials()['from_number'] ?? null,
+            'current' => $this->plivo->preferences($this->currentUser()->id)['caller_id'],
             'owned' => $owned,
             'results' => $results,
             'areaCode' => $data['area_code'] ?? '',
@@ -52,7 +59,7 @@ class PhoneNumberController extends Controller
         if (! $this->plivo->owns($data['number'])) {
             throw ValidationException::withMessages(['number' => 'That number is not on your Plivo account.']);
         }
-        $this->settings->saveSettings('plivo', ['from_number' => $data['number']]);
+        $this->useNumber($data['number']);
 
         return response()->json(['message' => 'Calls and texts now show '.$data['number'].'.']);
     }
@@ -64,8 +71,16 @@ class PhoneNumberController extends Controller
             'confirm' => 'accepted',
         ]);
         $this->plivo->buy($data['number']);
-        $this->settings->saveSettings('plivo', ['from_number' => $data['number']]);
+        Cache::forget('workspace-plivo-numbers');
+        $this->useNumber($data['number']);
 
         return response()->json(['message' => $data['number'].' is yours and is now your caller ID.']);
+    }
+
+    /** Make the number your caller ID in the phone panel, and the team's default. */
+    protected function useNumber(string $number): void
+    {
+        $this->settings->saveSettings('plivo', ['from_number' => $number]);
+        $this->plivo->savePreferences($this->currentUser()->id, ['caller_id' => $number]);
     }
 }

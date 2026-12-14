@@ -84,3 +84,45 @@ it('rejects browser calls from unknown endpoints or unsigned urls', function () 
     test()->post(URL::signedRoute('workspace.telephony.browser'), ['From' => 'sip:stranger@phone.plivo.com', 'CallUUID' => 'abc-123-def-456', 'X-PH-Dest' => '14155550123'])->assertForbidden();
     test()->post(route('workspace.telephony.browser'), ['From' => 'sip:bscrm1@phone.plivo.com'])->assertForbidden();
 });
+
+it('only sends Plivo names it accepts when setting up the browser phone', function () {
+    fakePlivoPhone();
+    $admin = getDefaultAdmin();
+    app(Plivo::class)->savePreferences($admin->id, ['caller_id' => '+14157075948']);
+
+    test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone.token'))->assertOk();
+
+    Http::assertSent(fn ($request) => str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Application/') && $request->method() === 'POST' && preg_match('/^[A-Za-z0-9_-]+$/', $request['app_name']));
+    Http::assertSent(fn ($request) => str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Endpoint/') && preg_match('/^[A-Za-z0-9.+@_-]+$/', $request['alias']));
+});
+
+it('explains why Plivo refused to set up the browser phone', function () {
+    Http::fake(fn ($request) => match (true) {
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Application/') && $request->method() === 'GET' => Http::response(['objects' => [['app_id' => '777', 'app_name' => 'blacksync_crm_browser', 'answer_url' => 'x']]]),
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Endpoint/') => Http::response(['error' => ['alias' => ['Invalid Endpoint Alias name.']]], 400),
+        default => Http::response(['message' => 'ok']),
+    });
+    $admin = getDefaultAdmin();
+    app(Plivo::class)->savePreferences($admin->id, ['caller_id' => '+14157075948']);
+
+    test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone.token'))
+        ->assertStatus(422)->assertJsonPath('message', 'Plivo could not create your browser phone: Invalid Endpoint Alias name.');
+});
+
+it('makes the number picked in settings your caller id and marks voice agent numbers', function () {
+    Http::fake(fn ($request) => match (true) {
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Number/') => Http::response(['meta' => ['next' => null], 'objects' => [
+            ['number' => '14157075948', 'region' => 'California', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null, 'application' => '/v1/Account/MATESTACCOUNT/Application/111/'],
+            ['number' => '18015550123', 'region' => 'Utah', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null, 'application' => null],
+        ]]),
+        str_ends_with(parse_url($request->url(), PHP_URL_PATH), '/Application/') => Http::response(['objects' => [['app_id' => '111', 'app_name' => 'blacksync_pulse']]]),
+        default => Http::response([], 404),
+    });
+    $admin = getDefaultAdmin();
+
+    test()->actingAs($admin, 'user')->postJson(route('admin.workspace.phone_numbers.select'), ['number' => '+18015550123'])->assertOk();
+    expect(app(Plivo::class)->preferences($admin->id)['caller_id'])->toBe('+18015550123');
+
+    test()->actingAs($admin, 'user')->get(route('admin.workspace.phone_numbers.index'))
+        ->assertOk()->assertSee('Voice agents')->assertSee('Your caller ID');
+});

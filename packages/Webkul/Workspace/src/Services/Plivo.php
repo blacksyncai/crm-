@@ -3,7 +3,9 @@
 namespace Webkul\Workspace\Services;
 
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -15,9 +17,9 @@ use Webkul\Workspace\Repositories\ConnectionRepository;
  */
 class Plivo
 {
-    public const APP_NAME = 'BlackSync CRM';
+    public const APP_NAME = 'blacksync_crm';
 
-    public const BROWSER_APP_NAME = 'BlackSync CRM Browser Phone';
+    public const BROWSER_APP_NAME = 'blacksync_crm_browser';
 
     public function __construct(protected Connections $settings) {}
 
@@ -60,6 +62,7 @@ class Plivo
                     'voice' => (bool) ($number['voice_enabled'] ?? false),
                     'sms' => (bool) ($number['sms_enabled'] ?? false),
                     'alias' => $number['alias'] ?? '',
+                    'app' => trim(basename(rtrim((string) ($number['application'] ?? ''), '/'))),
                 ];
             }
             if (! $response->json('meta.next')) {
@@ -132,8 +135,32 @@ class Plivo
             }
         }
         $created = $this->client()->post('Application/', ['app_name' => $name] + $values);
+        if (! $created->successful()) {
+            Log::warning('Plivo application setup failed', ['app' => $name, 'status' => $created->status(), 'error' => $created->json('error')]);
 
-        return $created->successful() ? (string) $created->json('app_id') : null;
+            return null;
+        }
+
+        return (string) $created->json('app_id');
+    }
+
+    /** Plivo application ids → names, to tell CRM numbers from voice-agent numbers. */
+    public function applicationNames(): array
+    {
+        $response = $this->client()->get('Application/', ['limit' => 20]);
+
+        return $response->successful() ? collect($response->json('objects', []))->mapWithKeys(fn ($app) => [(string) $app['app_id'] => (string) $app['app_name']])->all() : [];
+    }
+
+    /** Plivo's own reason for a failed request, in one line. */
+    public function errorText(Response $response): string
+    {
+        $error = $response->json('error');
+        if (is_array($error)) {
+            $error = collect($error)->flatten()->implode(' ');
+        }
+
+        return trim((string) ($error ?: 'HTTP '.$response->status())) ?: 'unknown error';
     }
 
     /**
@@ -149,10 +176,12 @@ class Plivo
             return ['username' => $record->credentials['username'], 'password' => $record->credentials['password']];
         }
         $appId = $this->browserApplicationId();
-        abort_unless($appId, 422, 'Plivo could not set up browser calling. Check the account permissions.');
+        abort_unless($appId, 422, 'Plivo could not set up browser calling. Check that the Plivo account is active and has credit.');
         $password = Str::password(24, symbols: false);
-        $response = $this->client()->post('Endpoint/', ['username' => 'bscrm'.$userId, 'password' => $password, 'alias' => mb_substr('BlackSync CRM '.$name, 0, 60), 'app_id' => $appId]);
-        abort_unless($response->successful() && $response->json('username'), 422, 'Plivo could not create your browser phone. Try again.');
+        // Plivo only accepts letters, numbers and . + @ - _ in an alias.
+        $alias = 'blacksync_crm_'.trim(preg_replace('/[^A-Za-z0-9.+@_-]+/', '_', Str::ascii($name)), '_');
+        $response = $this->client()->post('Endpoint/', ['username' => 'bscrm'.$userId, 'password' => $password, 'alias' => mb_substr($alias, 0, 60), 'app_id' => $appId]);
+        abort_unless($response->successful() && $response->json('username'), 422, 'Plivo could not create your browser phone: '.$this->errorText($response));
         $record ??= $repository->getModel()->newInstance(['kind' => 'settings', 'provider' => 'phone_endpoint', 'user_id' => $userId]);
         $record->address = (string) $response->json('username');
         $record->credentials = ['username' => (string) $response->json('username'), 'password' => $password, 'endpoint_id' => (string) $response->json('endpoint_id')];

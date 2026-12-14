@@ -20,7 +20,7 @@ function fakePlivo(array $extra = []): void
     Http::fake($extra + [
         'api.plivo.com/v1/Account/MATESTACCOUNT/Number/*' => Http::response(['meta' => ['next' => null], 'objects' => [['number' => '18014355597', 'region' => 'Utah, UNITED STATES', 'voice_enabled' => true, 'sms_enabled' => true, 'alias' => null]]]),
         'api.plivo.com/v1/Account/MATESTACCOUNT/PhoneNumber/?*' => Http::response(['objects' => [['number' => '14155550101', 'city' => 'San Francisco', 'region' => 'California', 'monthly_rental_rate' => '0.50000', 'setup_rate' => '0.00000', 'voice_enabled' => true, 'sms_enabled' => true, 'restriction' => '']]]),
-        'api.plivo.com/v1/Account/MATESTACCOUNT/Application/*' => Http::response(['objects' => [['app_id' => '555', 'app_name' => 'BlackSync CRM', 'answer_url' => 'old']]]),
+        'api.plivo.com/v1/Account/MATESTACCOUNT/Application/*' => Http::response(['objects' => [['app_id' => '555', 'app_name' => 'blacksync_crm', 'answer_url' => 'old']]]),
         'api.plivo.com/v1/Account/MATESTACCOUNT/Application/555/' => Http::response(['message' => 'changed']),
         'api.plivo.com/v1/Account/MATESTACCOUNT/PhoneNumber/14155550101/' => Http::response(['status' => 'fulfilled', 'numbers' => [['number' => '14155550101', 'status' => 'Success']]], 201),
     ]);

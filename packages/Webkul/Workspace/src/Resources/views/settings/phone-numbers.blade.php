@@ -30,8 +30,8 @@
 
 <section class="ws-section"><header><h2>Your Plivo numbers</h2><span class="ws-badge">{{ count($owned) }}</span></header><div class="ws-section-body">
 @forelse($owned as $number)
-<div class="ws-module-row"><div style="flex:1"><strong>{{ $number['number'] }}</strong>@if($number['alias'])<span class="ws-muted"> · {{ $number['alias'] }}</span>@endif<p class="ws-muted">{{ $number['region'] }} · {{ $number['voice'] ? 'Voice' : '' }}{{ $number['voice'] && $number['sms'] ? ' + ' : '' }}{{ $number['sms'] ? 'SMS' : '' }}</p></div>
-@if($current === $number['number'])<span class="ws-badge is-ok">In use</span>@else<form method="POST" action="{{ route('admin.workspace.phone_numbers.select') }}" data-ws-ajax>@csrf<input type="hidden" name="number" value="{{ $number['number'] }}"><button class="ws-btn" type="submit">Use this number</button></form>@endif</div>
+<div class="ws-module-row"><div style="flex:1"><strong>{{ $number['number'] }}</strong>@if($number['alias'])<span class="ws-muted"> · {{ $number['alias'] }}</span>@endif @if(($number['routing'] ?? null) === 'Voice agents')<span class="ws-badge" title="Inbound calls to this number go to your BlackSync voice agents. Using it as caller ID does not change that.">Voice agents</span>@elseif(($number['routing'] ?? null) === 'CRM')<span class="ws-badge is-ok" title="Inbound calls and texts to this number come into the CRM.">CRM</span>@endif<p class="ws-muted">{{ $number['region'] }} · {{ $number['voice'] ? 'Voice' : '' }}{{ $number['voice'] && $number['sms'] ? ' + ' : '' }}{{ $number['sms'] ? 'SMS' : '' }}</p></div>
+@if($current === $number['number'])<span class="ws-badge is-ok">Your caller ID</span>@else<form method="POST" action="{{ route('admin.workspace.phone_numbers.select') }}" data-ws-ajax>@csrf<input type="hidden" name="number" value="{{ $number['number'] }}"><button class="ws-btn" type="submit">Use this number</button></form>@endif</div>
 @empty
 <p class="ws-muted">No numbers on this Plivo account yet. Search by area code above.</p>
 @endforelse
