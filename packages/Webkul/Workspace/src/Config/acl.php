@@ -32,7 +32,7 @@ return [
             'admin.workspace.contacts.index',
             'admin.workspace.activities.index',
             'admin.workspace.conversations.index',
-            'admin.workspace.reports.index', 'admin.workspace.customers.index', 'admin.workspace.customers.show', 'admin.workspace.assets.show',
+            'admin.workspace.reports.index', 'admin.workspace.customers.index', 'admin.workspace.customers.show', 'admin.workspace.assets.show', 'admin.workspace.assets.status',
             'admin.workspace.industries.index', 'admin.workspace.industries.show',
             'admin.workspace.search',
             'admin.workspace.notifications.index',
@@ -52,7 +52,7 @@ return [
         'name' => 'workspace::app.acl.edit',
         'route' => [
             'admin.workspace.industries.store', 'admin.workspace.industries.update', 'admin.workspace.industries.bulk', 'admin.workspace.industries.classify',
-            'admin.workspace.operations.profile', 'admin.workspace.customers.create', 'admin.workspace.customers.save', 'admin.workspace.assets.save',
+            'admin.workspace.operations.profile', 'admin.workspace.customers.create', 'admin.workspace.customers.save', 'admin.workspace.assets.save', 'admin.workspace.assets.sync',
             'admin.workspace.calendar.update', 'admin.workspace.calendar.create', 'admin.workspace.calendar.cancel',
             'admin.workspace.native.action', 'admin.workspace.native.enrollment',
             'admin.workspace.platform.store',

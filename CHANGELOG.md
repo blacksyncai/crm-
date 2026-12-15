@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Moved pipeline actions into a permanent footer with clear Call and Email buttons, keeping long company names unobstructed. Calling uses a fixed phone panel with a close control.
+
+* [feature] Automatically refresh company logos from recorded websites using a dedicated image worker, preferring declared logos and touch icons before favicons. Added pipeline logo refresh, cache-busted images, existing assignee profile photos and verified contact-photo upload; manual images remain protected.
+
 * [fixed] Showed actionable connection-recovery messages for Gmail, Calendar and native account failures instead of generic server errors.
 
 * [feature] Replaced the oversized dashboard gauge with live attention counts and a personal agenda using the existing design.

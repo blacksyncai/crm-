@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Workspace\Jobs\ProcessExternalEvent;
+use Webkul\Workspace\Platform\AssetSync;
 use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
@@ -48,6 +49,9 @@ class OperationsController extends Controller
             $profile->domain = app(WebsiteScanner::class)->host($data['website']);
         }
         $profile->save();
+        if (! empty($data['website'])) {
+            app(AssetSync::class)->queue([$id], true);
+        }
         AttributionService::audit('qualification.updated', 'organization', $id, ['fields' => array_keys($data)]);
 
         return back()->with('success', 'Qualification updated.');

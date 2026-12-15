@@ -11,7 +11,7 @@
     <div class="ws-page-head">
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">@lang('workspace::app.opportunities.title', ['pipeline' => $pipeline->name])</h1>
-            <div class="ws-page-actions">
+            <div class="ws-page-actions">@if($canEdit)<form method="POST" action="{{ route('admin.workspace.assets.sync') }}">@csrf<input type="hidden" name="pipeline_id" value="{{ $pipeline->id }}"><button class="ws-btn is-sm" title="Refresh company images from recorded websites">Sync logos</button></form>@endif
                 <div class="ws-btn-group">
                     <a class="ws-btn is-sm is-active" href="{{ route('admin.workspace.opportunities.index', $filters) }}">@include('workspace::partials.icon', ['name' => 'columns', 'size' => 14]) @lang('workspace::app.nav.pipeline')</a>
                     <a class="ws-btn is-sm" href="{{ route('admin.workspace.opportunities.list', $filters) }}">@include('workspace::partials.icon', ['name' => 'list', 'size' => 14]) @lang('workspace::app.nav.list')</a>
@@ -59,18 +59,16 @@
                             @endphp
                             <article class="ws-card" @if ($canEdit) draggable="true" @endif data-id="{{ $lead->id }}" data-value="{{ (float) $lead->lead_value }}" data-url="{{ route('admin.workspace.opportunities.stage', $lead->id) }}">
                                 <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}" draggable="false">
-                                    @include('workspace::partials.record-avatar',['avatarType'=>$organization?'organization':'person','avatarId'=>$organization?->id??$lead->person_id,'avatarName'=>$heading])
+                                    @include('workspace::partials.record-avatar',['avatarType'=>$organization?'organization':'person','avatarId'=>$organization?->id??$lead->person_id,'avatarName'=>$heading,'avatarFallbackType'=>'person','avatarFallbackId'=>$lead->person_id])
                                     <span>{{ $heading }}</span>
                                 </a>
-                                @if ($organization)
-                                    <div class="ws-card-sub">{{ $lead->title }}</div>
-                                @elseif ($lead->person)
-                                    <div class="ws-card-sub">{{ $lead->person->name }}</div>
+                                @if($lead->person && $lead->person->name !== $heading)
+                                    <div class="ws-card-sub" title="{{ $lead->person->name }}">{{ $lead->person->name }}</div>
                                 @endif
                                 @include('workspace::industries.badge', ['lead'=>$lead])
                                 @if($organization)<div class="ws-labels">@foreach($tagsByOrganization->get($organization->id, collect()) as $tag)<span class="ws-label">{{ $tag->label }}</span>@endforeach</div>@endif
                                 <div class="ws-card-meta">
-                                    <span class="ws-avatar is-sm is-outline" title="{{ $lead->user?->name }}">{{ $presenter::initials($lead->user?->name) }}</span>
+                                    @if($lead->user?->image_url)<img class="ws-avatar is-sm is-outline" style="object-fit:cover" src="{{ $lead->user->image_url }}" alt="{{ $lead->user->name }}" loading="lazy">@else<span class="ws-avatar is-sm is-outline" title="{{ $lead->user?->name }}">{{ $presenter::initials($lead->user?->name) }}</span>@endif
                                     <div>
                                         <div class="ws-card-value">{{ $presenter::money($lead->lead_value) }}</div>
                                         <div class="ws-card-prob">
@@ -83,13 +81,16 @@
                                         <span class="ws-card-flag" style="color: var(--ws-warn);" title="@lang('workspace::app.opportunities.rotten', ['days' => (int) floor($lead->rotten_days)])">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) {{ (int) floor($lead->rotten_days) }}d</span>
                                     @endif
                                 </div>
-                                <div class="ws-card-actions">
+                                <div class="ws-card-actions" aria-label="Actions for {{ $heading }}">
                                     @if($canEdit && $organization)
                                     @php $phone=\Webkul\Workspace\Services\Presenter::first($lead->person?->contact_numbers); @endphp
-                                    @if($phone)<button type="button" class="ws-btn is-ghost is-sm is-icon" data-ws-phone-dial="{{ $organization->id }}" data-number="{{ $phone }}" title="Call with CRM browser phone">@include('workspace::partials.icon',['name'=>'phone','size'=>13])</button>@endif
-                                    @foreach(['email'=>['mail','Email'],'meeting'=>['calendar','Schedule meeting'],'note'=>['note','Add note'],'lunch'=>['task','Create task']] as $action=>[$icon,$label])<a class="ws-btn is-ghost is-sm is-icon" title="{{ $label }}" href="{{ route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>$action]) }}">@include('workspace::partials.icon',['name'=>$icon,'size'=>13])</a>@endforeach
+                                    @if($phone)<button type="button" class="ws-card-action is-call" data-ws-phone-dial="{{ $organization->id }}" data-number="{{ $phone }}" title="Call {{ $lead->person?->name }} at {{ $phone }}">@include('workspace::partials.icon',['name'=>'phone','size'=>15])<span>Call</span></button>@else<span class="ws-card-action is-disabled" title="Add a phone number to this contact">@include('workspace::partials.icon',['name'=>'phone','size'=>15])<span>Call</span></span>@endif
+                                    <a class="ws-card-action" title="Email {{ $lead->person?->name }}" href="{{ route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>'email']) }}">@include('workspace::partials.icon',['name'=>'mail','size'=>15])<span>Email</span></a>
+                                    @foreach(['meeting'=>['calendar','Schedule meeting'],'note'=>['note','Add note'],'lunch'=>['task','Create task']] as $action=>[$icon,$label])<a class="ws-card-action is-icon" aria-label="{{ $label }}" title="{{ $label }}" href="{{ $action==='meeting' ? route('admin.workspace.calendar.index',['organization_id'=>$organization->id]) : route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>$action]) }}">@include('workspace::partials.icon',['name'=>$icon,'size'=>15])</a>@endforeach
                                     @endif
-                                    <a class="ws-btn is-ghost is-sm is-icon" href="{{ route('admin.leads.view', $lead->id) }}" title="@lang('workspace::app.leads.view.open-classic')" draggable="false">@include('workspace::partials.icon', ['name' => 'external', 'size' => 13])</a>
+                                    @if(!$canEdit || !$organization)
+                                    <a class="ws-card-action is-icon is-open" aria-label="Open {{ $heading }}" title="Open lead" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}">@include('workspace::partials.icon', ['name' => 'external', 'size' => 15])</a>
+                                    @endif
                                 </div>
                             </article>
                         @empty

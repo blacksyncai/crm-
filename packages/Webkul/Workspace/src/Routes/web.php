@@ -217,6 +217,8 @@ Route::controller(OperationsController::class)->prefix('operations')->group(func
 
 Route::post('opportunities/{id}/financials', [OpportunityProfileController::class, 'save'])->whereNumber('id')->name('admin.workspace.opportunities.financials');
 
+Route::get('assets/status', [AssetController::class, 'status'])->name('admin.workspace.assets.status');
+Route::post('assets/sync', [AssetController::class, 'sync'])->name('admin.workspace.assets.sync');
 Route::get('assets/{assetType}/{id}', [AssetController::class, 'show'])->whereNumber('id')->name('admin.workspace.assets.show');
 Route::post('assets/{assetType}/{id}', [AssetController::class, 'save'])->whereNumber('id')->name('admin.workspace.assets.save');
 

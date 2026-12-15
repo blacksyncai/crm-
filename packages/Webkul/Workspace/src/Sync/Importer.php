@@ -17,10 +17,12 @@ use Webkul\Lead\Models\SourceProxy;
 use Webkul\Lead\Models\StageProxy;
 use Webkul\Lead\Models\TypeProxy;
 use Webkul\User\Models\UserProxy;
+use Webkul\Workspace\Jobs\EnrichContactPhoto;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Models\Integration;
 use Webkul\Workspace\Models\SyncLinkProxy;
 use Webkul\Workspace\Models\SyncRun;
+use Webkul\Workspace\Platform\AssetSync;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Services\WebsiteScanner;
 
@@ -217,6 +219,7 @@ class Importer
                 $fit->website = $host;
                 $fit->save();
             }
+            app(AssetSync::class)->queue([$organization->id]);
         }
 
         if (! empty($record['status'])) {
@@ -284,6 +287,10 @@ class Importer
         $person->save();
 
         $this->remember('contact', $record['id'], 'person', $person->id);
+
+        if (is_string($record['photo_url'] ?? null) && str_starts_with($record['photo_url'], 'https://') && strlen($record['photo_url']) <= 2000) {
+            EnrichContactPhoto::dispatch($person->id, $record['photo_url'])->afterCommit();
+        }
 
         return $result;
     }

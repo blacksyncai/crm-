@@ -70,6 +70,8 @@ run_forever() {
 }
 
 if [ "${RUN_WORKERS:-true}" = "true" ]; then
+    php artisan workspace:assets --limit=100 >/dev/null 2>&1 || true
+    run_forever "php artisan queue:work --queue=enrichment --sleep=3 --tries=2 --timeout=90 --max-time=3600" &
     run_forever "php artisan queue:work --queue=imports --sleep=5 --tries=1 --timeout=7300" &
     run_forever "php artisan queue:work --queue=default,notifications --sleep=3 --tries=3 --timeout=120 --max-time=3600" &
     run_forever "php artisan schedule:work" &

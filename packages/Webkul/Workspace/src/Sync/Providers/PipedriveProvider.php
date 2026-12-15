@@ -90,6 +90,7 @@ class PipedriveProvider extends Provider
             yield [
                 'id' => (string) $person['id'],
                 'company_id' => $this->id($person['org_id'] ?? null),
+                'photo_url' => is_array($person['picture_id'] ?? null) ? ($person['picture_id']['pictures']['512'] ?? $person['picture_id']['pictures']['128'] ?? null) : null,
                 'name' => $person['name'] ?? null,
                 'title' => $person['job_title'] ?? null,
                 'emails' => collect($person['email'] ?? [])->pluck('value')->filter()->values()->all(),

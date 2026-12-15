@@ -325,7 +325,11 @@
         if (! panel.hidden && state && state.preferences.mode === 'browser') startMeter();
     }
 
+    let placingCall = false;
     async function dial(raw, organizationId) {
+        if (placingCall || activeCall) return;
+        placingCall = true;
+        try {
         showError('');
         const number = normalize(raw);
         if (! number) {
@@ -360,6 +364,7 @@
             endCall();
             showError(error.message);
         }
+        } finally { placingCall = false; }
     }
 
     window.wsPhone = {
@@ -382,6 +387,8 @@
         toggle.setAttribute('aria-expanded', 'false');
         stopMeter();
     }
+
+    root.querySelector('[data-ws-phone-close]')?.addEventListener('click', closePanel);
 
     toggle.addEventListener('click', function (event) {
         event.stopPropagation();

@@ -13,6 +13,7 @@ use Webkul\Admin\DataGrids\Mail\EmailDataGrid;
 use Webkul\Admin\Repositories\NotificationRepository;
 use Webkul\Email\Models\EmailProxy;
 use Webkul\Workspace\Ai\Assistant;
+use Webkul\Workspace\Console\AssetsCommand;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
@@ -114,6 +115,7 @@ class WorkspaceServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 ProcessInboundEmailsCommand::class,
+                AssetsCommand::class,
                 PlatformSyncCommand::class,
                 IndustriesCommand::class,
                 MailboxesCommand::class,
@@ -125,6 +127,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('workspace:assets --limit=40')->everyFiveMinutes()->withoutOverlapping();
+
             $schedule->command('workspace:platform-sync')->everyMinute()->withoutOverlapping();
 
             $schedule->command('workspace:industries')->everyFifteenMinutes()->withoutOverlapping();
@@ -139,7 +143,9 @@ class WorkspaceServiceProvider extends ServiceProvider
         });
 
         View::composer('workspace::partials.record-avatar', function ($view) {
-            $view->with('wsAssetKeys', app('workspace.asset_keys'));
+            $assets = app('workspace.asset_records');
+            $view->with('wsAssetKeys', $assets->keys()->all());
+            $view->with('wsAssetVersions', $assets->map(fn ($asset) => $asset->checksum ?? strtotime($asset->updated_at))->all());
         });
 
         View::composer(['workspace::contacts.index', 'workspace::opportunities.index', 'workspace::opportunities.list'], function ($view) {
@@ -170,7 +176,7 @@ class WorkspaceServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->scoped('workspace.asset_keys', fn () => DB::table('workspace_assets')->where('status', 'ready')->get(['entity_type', 'entity_id'])->map(fn ($a) => $a->entity_type.':'.$a->entity_id)->all());
+        $this->app->scoped('workspace.asset_records', fn () => DB::table('workspace_assets')->whereIn('status', ['ready', 'queued'])->whereNotNull('content')->get(['entity_type', 'entity_id', 'updated_at', 'checksum'])->keyBy(fn ($a) => $a->entity_type.':'.$a->entity_id));
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/workspace.php', 'workspace');
 
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/menu.php', 'menu.admin');

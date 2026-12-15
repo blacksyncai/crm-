@@ -13,6 +13,7 @@
 @section('title', $smartView?->name ?? trans('workspace::app.contacts.title'))
 
 @section('content')
+    @if($errors->any())<p class="ws-notice" role="alert">{{ $errors->first() }}</p>@endif
     <div class="ws-page-head">
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">{{ $smartView?->name ?? trans('workspace::app.contacts.title') }}</h1>
@@ -77,7 +78,7 @@
                     @endphp
                     <tr>
                         <td style="padding-left: 24px;" class="ws-cell-truncate">
-                            @include('workspace::partials.record-avatar',['avatarType'=>'person','avatarId'=>$person->id,'avatarName'=>$person->name])<a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a><br>@include('workspace::industries.badge', ['person'=>$person])
+                            @include('workspace::partials.record-avatar',['avatarType'=>'person','avatarId'=>$person->id,'avatarName'=>$person->name])<a class="ws-link" href="{{ $person->organization_id ? route('admin.workspace.leads.view', $person->organization_id) : route('admin.contacts.persons.view', $person->id) }}">{{ $person->name }}</a><br>@include('workspace::industries.badge', ['person'=>$person]) @if(bouncer()->hasPermission('workspace.edit'))<button type="button" class="ws-btn is-ghost is-sm" data-ws-open="ws-contact-photo" data-photo-action="{{ route('admin.workspace.assets.save',['person',$person->id]) }}" data-photo-name="{{ $person->name }}">Photo</button>@endif
                         </td>
                         <td class="ws-muted ws-cell-truncate">{{ $person->job_title }}</td>
                         <td class="ws-cell-truncate">
@@ -99,5 +100,8 @@
         @include('workspace::partials.pagination', ['paginator' => $persons])
     </div>
 
-    @include('workspace::partials.save-view', ['entity' => 'contacts'])
+    @if(bouncer()->hasPermission('workspace.edit'))<div class="ws-modal-backdrop" id="ws-contact-photo" hidden><div class="ws-modal" role="dialog" aria-modal="true" aria-label="Contact photo"><div class="ws-modal-head"><h2>Contact photo · <span data-photo-person></span></h2><button type="button" class="ws-btn is-icon" data-ws-close aria-label="Close">×</button></div><form method="POST" enctype="multipart/form-data" data-contact-photo-form>@csrf<div class="ws-modal-body"><label class="ws-field">Verified contact photo<input class="ws-input" type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label><p class="ws-muted">Upload the person's real photo, up to 2 MB. No generated or guessed portraits are used.</p></div><div class="ws-modal-foot"><button class="ws-btn" name="action" value="remove">Use initials</button><button class="ws-btn is-primary" name="action" value="upload">Save photo</button></div></form></div></div>@endif
+    @include('workspace::partials.save-view' , ['entity' => 'contacts'])
 @endsection
+
+@push('scripts')<script>document.addEventListener('click',e=>{const button=e.target.closest('[data-photo-action]');if(!button)return;const modal=document.getElementById('ws-contact-photo');modal.querySelector('form').action=button.dataset.photoAction;modal.querySelector('[data-photo-person]').textContent=button.dataset.photoName;modal.querySelector('[name=image]').value=''});</script>@endpush

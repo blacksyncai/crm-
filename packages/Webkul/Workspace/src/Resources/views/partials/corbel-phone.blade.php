@@ -3,7 +3,7 @@
 <div class="ws-phone" data-ws-phone data-urls="{{ json_encode($wsPhoneUrls) }}">
     <button type="button" class="cw-icon-button ws-phone-toggle" data-ws-phone-toggle aria-label="Phone" aria-haspopup="dialog" aria-expanded="false">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 17])<span class="ws-phone-live" data-ws-phone-live hidden></span></button>
     <section class="ws-phone-panel" data-ws-phone-panel role="dialog" aria-label="Phone" hidden>
-        <header class="ws-phone-head"><span>Phone settings</span><a class="ws-phone-icon-link" data-ws-phone-settings href="{{ route('admin.workspace.phone_numbers.index') }}" title="Manage phone numbers" aria-label="Manage phone numbers">@include('workspace::partials.icon', ['name' => 'settings', 'size' => 16])</a></header>
+        <header class="ws-phone-head"><span>Phone</span><div style="display:flex;align-items:center;gap:8px"><a class="ws-phone-icon-link" data-ws-phone-settings href="{{ route('admin.workspace.phone_numbers.index') }}" title="Manage phone numbers" aria-label="Manage phone numbers">@include('workspace::partials.icon', ['name' => 'settings', 'size' => 16])</a><button type="button" class="ws-btn is-ghost is-icon" data-ws-phone-close aria-label="Close phone">@include('workspace::partials.icon',['name'=>'x','size'=>16])</button></div></header>
 
         <div class="ws-phone-setup" data-ws-phone-setup hidden>
             <p>Calling isn't set up yet.</p>

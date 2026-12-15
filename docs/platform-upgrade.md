@@ -68,3 +68,13 @@ This checkpoint is not the entire platform specification: advanced workflow exec
 First deployment verified: Railway deployment `7f746110-1ef1-4d71-8278-137f2cf16385` reached SUCCESS, no pending work, all five migrations DONE, `/up` returned 200. Pre-migration backup `90e9a184-ee41-411e-ab5e-60d62083102c` is available. The legacy poller failure was observed in live logs and addressed in this second checkpoint.
 
 Second checkpoint validation: full Pest suite **666 passed (1,921 assertions)**; calendar edit/render contract checks **4 passed (17 assertions)**. TypeScript, JavaScript tests, production build, Blade cache and desktop/tablet/mobile browser checks pass. The repository skills validator still reports the pre-existing `.cursor/skills` symlink mismatch. Safe provider errors render actionable 422 recovery screens instead of generic 500s.
+
+## Card and image repair
+
+The pipeline action toolbar is now normal-flow content in a dedicated footer, with always-visible Call and Email actions, accessible labels, a separate fixed phone panel and repeated-call submission protection. Long titles cannot sit behind action icons. Meeting actions open the real calendar.
+
+Image enrichment now runs automatically on its own queue/worker, on deployment and in bounded scheduled batches, and follows newly imported recorded websites. Declared organization logos/touch icons precede favicons; network requests retain public-IP pinning, redirect and size limits. Source-provided contact-photo URLs are accepted from supported imports and encrypted in queue payloads. No guessed person portraits or random cover images are assigned. Manual pictures are protected even during concurrent refreshes. Large files are normalized to 256px; a checksum prevents stale thumbnail caching, and visible avatars refresh as jobs finish. Contact photo upload is exposed in the contact list.
+
+Verification: full suite **674 passed (1,952 assertions)** at the pre-resize checkpoint; expanded image checks **9 passed (28 assertions)** after normalization/upload validation. Desktop/mobile browser geometry checks prove card actions are below the title without hovering; phone/photo controls work without making a real call. Shared design, TypeScript, JavaScript, build and shell syntax checks pass.
+
+Client-workspace architecture is separate work on `work/client-workspaces-foundation` (`16a02ae9`), not a claim of public multi-tenant readiness. User clarified every business must be able to sign up for its own private workspace, with explicit BlackSync oversight—not merely agency-managed client records. That still requires central identity/session routing, workspace switching, invitation mapping, job/file/cache and callback isolation before enabling signup.
