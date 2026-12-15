@@ -13,3 +13,15 @@ Protected CRM pages revalidate Clerk sessions (cached for at most 30 seconds), a
 The local password login stays available during migration. Existing CRM passwords are not automatically imported into Clerk. Bulk password/user migration must use the Clerk migration tooling, with a dry run against the selected instance before any import. Switching a linked development instance to production requires migration of its identity links as well.
 
 Before making Clerk the only login, test with the actual application keys: an existing administrator, an invited restricted member, Google/Microsoft providers that are enabled in Clerk, MFA, logout, provider revocation and password recovery. The automated suite uses signed test tokens and mocked provider responses; it does not sign into a real Clerk account.
+
+
+## Changing Clerk applications without replacing CRM accounts
+
+1. Deploy the issuer-namespace migration **with the source application's keys still active**. It labels all existing identity links with that application's issuer, preserves their rows, and permits one link per CRM user per issuer. Verify the migration completed before changing keys.
+2. Verify the destination publishable/secret keys belong to the same instance (its backend and frontend JWKS must match). Keep the existing CRM password login available.
+3. Atomically set the destination `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`, plus `CLERK_MIGRATION_FROM` (exact source HTTPS issuer), `CLERK_MIGRATION_TO` (exact destination HTTPS issuer) and `CLERK_MIGRATION_UNTIL` (an explicit ISO-8601 expiry).
+4. Existing members sign in or sign up in the destination application with the **same verified primary email**. The CRM adds a destination identity link to the same CRM user; IDs, password hashes, roles, ownership and history are unchanged. The source identity link remains available for rollback. Disabled users, unverified emails, unrelated source applications and replacement identities in the same application are denied. New users still require invitations.
+5. Old Clerk sessions require one fresh sign-in. Native CRM password sessions remain available. Destination Clerk passwords/social connections are managed by that application; source passwords are not copied or invented.
+6. Once all members have linked, remove the three migration variables or let the window expire. Already-linked destination users continue signing in after expiry. Unmigrated members retain the native login and require an administrator to authorize any later transfer.
+
+Switching keys back restores source-application authentication using the original links. Do not roll back the schema while multiple application links exist; its down migration refuses to delete them. Tests exercise the JWT/email/scope gates and do not create live Clerk users or send mail.

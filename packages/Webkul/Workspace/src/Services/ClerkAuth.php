@@ -101,7 +101,7 @@ class ClerkAuth
         $email = strtolower($primary['email_address']);
 
         return DB::transaction(function () use ($subject, $remote, $email) {
-            $identity = DB::table('workspace_clerk_identities')->where('clerk_user_id', $subject)->lockForUpdate()->first();
+            $identity = DB::table('workspace_clerk_identities')->where('issuer', $this->issuer())->where('clerk_user_id', $subject)->lockForUpdate()->first();
             $users = app(UserRepository::class);
             if ($identity) {
                 $user = $users->findOrFail($identity->user_id);
@@ -115,8 +115,20 @@ class ClerkAuth
                     $user = $users->create(['name' => mb_substr($name, 0, 100), 'email' => $email, 'password' => Hash::make(Str::random(64)), 'role_id' => $invitation->role_id, 'view_permission' => $invitation->view_permission, 'status' => 1, 'created_by' => $invitation->invited_by]);
                     $invitation->update(['accepted_at' => now(), 'user_id' => $user->id]);
                 }
-                abort_if(DB::table('workspace_clerk_identities')->where('user_id', $user->id)->exists(), 403, 'This CRM account is already linked to another Clerk identity.');
-                DB::table('workspace_clerk_identities')->insert(['user_id' => $user->id, 'clerk_user_id' => $subject, 'created_at' => now(), 'updated_at' => now()]);
+                abort_unless((bool) $user->status, 403, 'Your CRM account is deactivated.');
+                $links = DB::table('workspace_clerk_identities')->where('user_id', $user->id)->lockForUpdate()->get();
+                if ($links->isNotEmpty()) {
+                    // A different subject in the same instance must never replace an existing link.
+                    abort_if($links->contains('issuer', $this->issuer()), 403, 'This CRM account is already linked to another Clerk identity.');
+                    $from = config('workspace.clerk.migration_from');
+                    $until = config('workspace.clerk.migration_until');
+                    $allowed = is_string($until) && strtotime($until) !== false && strtotime($until) > time()
+                        && config('workspace.clerk.migration_to') === $this->issuer()
+                        && is_string($from) && $from !== $this->issuer()
+                        && $links->contains('issuer', $from);
+                    abort_unless($allowed, 403, 'This CRM account is linked to a different Clerk application. Contact your administrator.');
+                }
+                DB::table('workspace_clerk_identities')->insert(['issuer' => $this->issuer(), 'user_id' => $user->id, 'clerk_user_id' => $subject, 'created_at' => now(), 'updated_at' => now()]);
             }
             abort_unless((bool) $user->status, 403, 'Your CRM account is deactivated.');
 
@@ -126,7 +138,7 @@ class ClerkAuth
 
     public function sessionActive(string $sessionId, string $subject): bool
     {
-        return Cache::remember('workspace-clerk-session:'.hash('sha256', $sessionId), 30, function () use ($sessionId, $subject) {
+        return Cache::remember('workspace-clerk-session:'.hash('sha256', $this->issuer().'|'.$sessionId.'|'.$subject), 30, function () use ($sessionId, $subject) {
             $session = $this->api('/sessions/'.rawurlencode($sessionId));
             if (($session['status'] ?? '') !== 'active' || ($session['user_id'] ?? '') !== $subject) {
                 return false;
@@ -137,9 +149,9 @@ class ClerkAuth
         });
     }
 
-    public function revoke(string $sessionId): void
+    public function revoke(string $sessionId, string $subject = ''): void
     {
-        Cache::forget('workspace-clerk-session:'.hash('sha256', $sessionId));
+        Cache::forget('workspace-clerk-session:'.hash('sha256', $this->issuer().'|'.$sessionId.'|'.$subject));
         Http::withToken($this->settings()['secret_key'])->timeout(10)->post('https://api.clerk.com/v1/sessions/'.rawurlencode($sessionId).'/revoke')->throw();
     }
 }

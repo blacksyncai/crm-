@@ -4,6 +4,9 @@ return [
     'clerk' => [
         'publishable_key' => env('CLERK_PUBLISHABLE_KEY'),
         'secret_key' => env('CLERK_SECRET_KEY'),
+        'migration_from' => env('CLERK_MIGRATION_FROM'),
+        'migration_to' => env('CLERK_MIGRATION_TO'),
+        'migration_until' => env('CLERK_MIGRATION_UNTIL'),
     ],
 
     /*

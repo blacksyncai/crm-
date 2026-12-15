@@ -11,6 +11,7 @@ use Webkul\User\Models\User;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Models\Invitation;
+use Webkul\Workspace\Services\ClerkAuth;
 
 uses(DatabaseTransactions::class);
 beforeEach(function () {
@@ -124,4 +125,86 @@ it('resumes ChatGPT or Claude approval after signing in with Clerk', function ()
     $token = clerkFixture($user->email);
     $url = route('admin.workspace.mcp.authorize').'?client_id=test-client&response_type=code';
     test()->withSession([ResumeMcpApproval::KEY => $url])->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk()->assertJson(['url' => $url]);
+});
+
+function clerkMigrationLink($user, string $issuer = 'https://old.clerk.accounts.dev', string $subject = 'user_Old'): void
+{
+    DB::table('workspace_clerk_identities')->insert(['user_id' => $user->id, 'issuer' => $issuer, 'clerk_user_id' => $subject, 'created_at' => now(), 'updated_at' => now()]);
+}
+
+function clerkMigrationWindow(): void
+{
+    config(['workspace.clerk.migration_from' => 'https://old.clerk.accounts.dev', 'workspace.clerk.migration_to' => 'https://test.clerk.accounts.dev', 'workspace.clerk.migration_until' => now()->addDay()->toIso8601String()]);
+}
+
+it('migrates a verified matching email without deleting the old identity or changing CRM permissions', function () {
+    $user = getDefaultAdmin();
+    $original = $user->getAttributes();
+    clerkMigrationLink($user);
+    clerkMigrationWindow();
+    $token = clerkFixture(strtoupper($user->email));
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk();
+    test()->assertAuthenticatedAs($user, 'user');
+    expect($user->fresh()->only(['id', 'email', 'role_id', 'view_permission', 'password', 'status']))->toEqual(array_intersect_key($original, array_flip(['id', 'email', 'role_id', 'view_permission', 'password', 'status'])));
+    expect(DB::table('workspace_clerk_identities')->where('user_id', $user->id)->count())->toBe(2);
+    expect(DB::table('workspace_clerk_identities')->where('clerk_user_id', 'user_Old')->value('issuer'))->toBe('https://old.clerk.accounts.dev');
+    // Subsequent sign-ins remain valid even after the transfer window expires.
+    config(['workspace.clerk.migration_until' => now()->subDay()->toIso8601String()]);
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk();
+    expect(DB::table('workspace_clerk_identities')->where('user_id', $user->id)->count())->toBe(2);
+});
+
+it('denies a different subject in the same app even during an approved migration', function () {
+    $user = getDefaultAdmin();
+    clerkMigrationLink($user, 'https://test.clerk.accounts.dev');
+    clerkMigrationWindow();
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => clerkFixture($user->email)])->assertForbidden();
+    expect(DB::table('workspace_clerk_identities')->where('user_id', $user->id)->count())->toBe(1);
+});
+
+it('denies a switch without an exact unexpired source and target authorization', function (string $case) {
+    $user = getDefaultAdmin();
+    clerkMigrationLink($user);
+    clerkMigrationWindow();
+    config(match ($case) {
+        'expired' => ['workspace.clerk.migration_until' => now()->subMinute()->toIso8601String()],
+        'wrong target' => ['workspace.clerk.migration_to' => 'https://other.clerk.accounts.dev'],
+        'wrong source' => ['workspace.clerk.migration_from' => 'https://other.clerk.accounts.dev'],
+        default => ['workspace.clerk.migration_until' => null],
+    });
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => clerkFixture($user->email)])->assertForbidden();
+    expect(DB::table('workspace_clerk_identities')->where('user_id', $user->id)->count())->toBe(1);
+})->with(['expired', 'wrong target', 'wrong source', 'missing window']);
+
+it('does not transfer unverified or deactivated accounts', function (bool $disabled) {
+    $user = getDefaultAdmin();
+    clerkMigrationLink($user);
+    clerkMigrationWindow();
+    if ($disabled) {
+        $user->update(['status' => 0]);
+    }
+    $token = clerkFixture($user->email, [], $disabled ? 'verified' : 'unverified');
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertForbidden();
+    expect(DB::table('workspace_clerk_identities')->where('user_id', $user->id)->count())->toBe(1);
+})->with([true, false]);
+
+it('isolates cached provider sessions by subject and Clerk issuer', function () {
+    $clerk = app(ClerkAuth::class);
+    clerkFixture(getDefaultAdmin()->email);
+    expect($clerk->sessionActive('sess_Test', 'user_Test'))->toBeTrue();
+    expect($clerk->sessionActive('sess_Test', 'user_Other'))->toBeFalse();
+    config(['workspace.clerk.publishable_key' => 'pk_test_'.base64_encode('new.clerk.accounts.dev$')]);
+    Http::swap(new Factory);
+    Http::fake(['https://api.clerk.com/v1/sessions/sess_Test' => Http::response(['status' => 'revoked', 'user_id' => 'user_Test'])]);
+    expect($clerk->sessionActive('sess_Test', 'user_Test'))->toBeFalse();
+});
+
+it('requires fresh Clerk authentication after an instance switch without blocking password login', function () {
+    $user = getDefaultAdmin();
+    clerkFixture($user->email);
+    clerkMigrationWindow();
+    test()->actingAs($user, 'user')->withSession(['clerk.session_id' => 'sess_Test', 'clerk.subject' => 'user_Test', 'clerk.issuer' => 'https://old.clerk.accounts.dev'])->getJson(route('admin.workspace.inbox.index'))->assertUnauthorized();
+    test()->assertGuest('user');
+    Http::assertNothingSent();
+    test()->get(route('admin.session.create'))->assertOk();
 });

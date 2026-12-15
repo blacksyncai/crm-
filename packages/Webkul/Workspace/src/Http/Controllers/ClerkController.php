@@ -35,7 +35,7 @@ class ClerkController extends Controller
         }
         Auth::guard('user')->login($user);
         request()->session()->regenerate();
-        request()->session()->put(['clerk.session_id' => $claims['sid'], 'clerk.subject' => $claims['sub']]);
+        request()->session()->put(['clerk.session_id' => $claims['sid'], 'clerk.subject' => $claims['sub'], 'clerk.issuer' => $this->clerk->issuer()]);
 
         $resume = request()->session()->pull(ResumeMcpApproval::KEY);
         $url = is_string($resume) && str_starts_with($resume, route('admin.workspace.mcp.authorize').'?') ? $resume : (bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index'));
@@ -46,9 +46,9 @@ class ClerkController extends Controller
     public function logout()
     {
         $settings = $this->clerk->settings();
-        if (($sessionId = session('clerk.session_id')) && $this->clerk->configured()) {
+        if (($sessionId = session('clerk.session_id')) && $this->clerk->configured() && (session('clerk.issuer') === $this->clerk->issuer() || (! session('clerk.issuer') && (! config('workspace.clerk.migration_from') || config('workspace.clerk.migration_from') === $this->clerk->issuer())))) {
             try {
-                $this->clerk->revoke($sessionId);
+                $this->clerk->revoke($sessionId, (string) session('clerk.subject'));
             } catch (Throwable $exception) {
                 report($exception);
             }
