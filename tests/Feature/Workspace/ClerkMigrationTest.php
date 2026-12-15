@@ -26,10 +26,17 @@ it('preserves existing identity rows during the schema upgrade and refuses destr
         DB::table('workspace_clerk_identities')->insert(['user_id' => 1, 'clerk_user_id' => 'user_Original', 'created_at' => '2026-01-01 00:00:00', 'updated_at' => '2026-01-01 00:00:00']);
         $before = DB::table('workspace_clerk_identities')->first();
         $clerk = Mockery::mock(ClerkAuth::class);
-        $clerk->shouldReceive('issuer')->once()->andReturn('https://old.clerk.accounts.dev');
+        $clerk->shouldReceive('configured')->andReturn(true);
+        $clerk->shouldReceive('issuer')->twice()->andReturn('https://old.clerk.accounts.dev');
         app()->instance(ClerkAuth::class, $clerk);
         $migration = require base_path('packages/Webkul/Workspace/src/Database/Migrations/2026_12_16_000001_namespace_clerk_identities_by_issuer.php');
         $migration->up();
+        $compatibility = require base_path('packages/Webkul/Workspace/src/Database/Migrations/2026_12_16_000002_preserve_legacy_clerk_writes_during_cutover.php');
+        $compatibility->up();
+        DB::table('users')->insert(['id' => 2]);
+        DB::table('workspace_clerk_identities')->insert(['user_id' => 2, 'clerk_user_id' => 'user_LegacyReplica']);
+        expect(DB::table('workspace_clerk_identities')->where('user_id', 2)->value('issuer'))->toBe('https://old.clerk.accounts.dev');
+        DB::table('workspace_clerk_identities')->where('user_id', 2)->delete();
         $after = DB::table('workspace_clerk_identities')->first();
         expect($after->issuer)->toBe('https://old.clerk.accounts.dev');
         foreach ((array) $before as $key => $value) {
