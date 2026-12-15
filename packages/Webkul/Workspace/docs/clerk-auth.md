@@ -25,3 +25,10 @@ Before making Clerk the only login, test with the actual application keys: an ex
 6. Once all members have linked, remove the three migration variables or let the window expire. Already-linked destination users continue signing in after expiry. Unmigrated members retain the native login and require an administrator to authorize any later transfer.
 
 Switching keys back restores source-application authentication using the original links. Do not roll back the schema while multiple application links exist; its down migration refuses to delete them. Tests exercise the JWT/email/scope gates and do not create live Clerk users or send mail.
+
+
+## Required Clerk session tasks
+
+B2B applications may issue a pending session until the member chooses or creates an organization. Password reset and MFA can also be required tasks. The sign-in controller mounts Clerk's corresponding task component and sends completion back to the same CRM sign-in URL. It exchanges a token only when the session is active and has no outstanding task. Pending sessions are also rejected on the backend with `setup_required`; choosing an organization does not grant additional CRM permissions or change the existing member's workspace/data scope.
+
+Run `node tests/browser/clerk-session-tasks.mjs` for the browser-controller regression. It uses a mocked provider, exercises organization/password/MFA completion and duplicate listener events, and makes no live provider changes.

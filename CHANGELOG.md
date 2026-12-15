@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Completed Clerk organization selection, password-reset and MFA tasks before attempting CRM sign-in, preventing pending sessions from getting stuck on a generic verification error.
+
 * [fixed] Added a bounded Clerk application migration using verified matching email addresses, preserving existing CRM accounts, roles and original identity links. Provider sessions and caches are isolated by application, and identity writes from older replicas retain their source application during deployment.
 
 * [fixed] Moved pipeline actions into a permanent footer with clear Call and Email buttons, keeping long company names unobstructed. Calling uses a fixed phone panel with a close control.

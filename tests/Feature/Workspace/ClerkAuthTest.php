@@ -20,7 +20,7 @@ beforeEach(function () {
     Http::preventStrayRequests();
 });
 
-function clerkFixture(string $email, array $extraClaims = [], string $verified = 'verified'): string
+function clerkFixture(string $email, array $extraClaims = [], string $verified = 'verified', string $sessionStatus = 'active'): string
 {
     config(['app.url' => 'https://crm.example.test', 'workspace.clerk.publishable_key' => 'pk_test_'.base64_encode('test.clerk.accounts.dev$'), 'workspace.clerk.secret_key' => 'sk_test_testsecret']);
     $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
@@ -30,7 +30,7 @@ function clerkFixture(string $email, array $extraClaims = [], string $verified =
     $jwk = ['kty' => 'RSA', 'alg' => 'RS256', 'use' => 'sig', 'kid' => 'test-key', 'n' => JWT::urlsafeB64Encode($details['rsa']['n']), 'e' => JWT::urlsafeB64Encode($details['rsa']['e'])];
     Http::fake([
         'https://test.clerk.accounts.dev/.well-known/jwks.json' => Http::response(['keys' => [$jwk]]),
-        'https://api.clerk.com/v1/sessions/sess_Test' => Http::response(['id' => 'sess_Test', 'user_id' => 'user_Test', 'status' => 'active']),
+        'https://api.clerk.com/v1/sessions/sess_Test' => Http::response(['id' => 'sess_Test', 'user_id' => 'user_Test', 'status' => $sessionStatus]),
         'https://api.clerk.com/v1/users/user_Test' => Http::response(['id' => 'user_Test', 'first_name' => 'Clerk', 'last_name' => 'Member', 'primary_email_address_id' => 'email_Test', 'email_addresses' => [['id' => 'email_Test', 'email_address' => $email, 'verification' => ['status' => $verified]]]]),
     ]);
 
@@ -207,4 +207,11 @@ it('requires fresh Clerk authentication after an instance switch without blockin
     test()->assertGuest('user');
     Http::assertNothingSent();
     test()->get(route('admin.session.create'))->assertOk();
+});
+
+it('rejects pending provider sessions with an actionable setup message and no CRM access', function () {
+    $token = clerkFixture(getDefaultAdmin()->email, [], 'verified', 'pending');
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertUnauthorized()->assertJson(['reason' => 'setup_required']);
+    test()->assertGuest('user');
+    expect(DB::table('workspace_clerk_identities')->count())->toBe(0);
 });

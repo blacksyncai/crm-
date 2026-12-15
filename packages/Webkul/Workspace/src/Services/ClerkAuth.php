@@ -87,6 +87,7 @@ class ClerkAuth
         abort_unless(($claims['iss'] ?? '') === $issuer && ($claims['azp'] ?? '') === $origin, 401, 'Clerk session belongs to a different application.');
         abort_unless(isset($claims['exp'], $claims['sub'], $claims['sid']) && is_numeric($claims['exp']) && $claims['exp'] > time() && preg_match('/^user_[A-Za-z0-9]+$/', $claims['sub']) && preg_match('/^sess_[A-Za-z0-9]+$/', $claims['sid']), 401, 'Invalid Clerk session.');
         $session = $this->api('/sessions/'.rawurlencode($claims['sid']));
+        abort_if(($session['status'] ?? '') === 'pending', 401, 'Complete your Clerk account setup before entering the CRM.');
         abort_unless(($session['status'] ?? '') === 'active' && ($session['user_id'] ?? '') === $claims['sub'], 401, 'Clerk session is no longer active.');
 
         return $claims;

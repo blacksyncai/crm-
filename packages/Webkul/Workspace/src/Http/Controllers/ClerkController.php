@@ -25,9 +25,16 @@ class ClerkController extends Controller
         try {
             $claims = $this->clerk->verify($data['token']);
         } catch (Throwable $exception) {
-            logger()->warning('Clerk sign-in verification failed', ['exception' => get_class($exception)]);
+            $reason = match ($exception->getMessage()) {
+                'Complete your Clerk account setup before entering the CRM.' => 'setup_required',
+                'Clerk session belongs to a different application.' => 'application_mismatch',
+                'Clerk session is no longer active.' => 'session_inactive',
+                'Invalid Clerk session.' => 'invalid_session',
+                default => 'verification_failed',
+            };
+            logger()->warning('Clerk sign-in verification failed', ['exception' => get_class($exception), 'reason' => $reason, 'configured_origin' => rtrim((string) config('app.url'), '/')]);
 
-            return response()->json(['message' => 'Clerk could not verify this sign-in. Please sign in again.'], 401);
+            return response()->json(['message' => $reason === 'setup_required' ? 'Complete your Clerk account setup before entering the CRM.' : 'Clerk could not verify this sign-in. Please sign in again.', 'reason' => $reason], 401);
         }
         $user = $this->clerk->resolveUser($claims['sub']);
         if (auth()->guard('user')->check() && auth()->guard('user')->id() !== $user->id) {
