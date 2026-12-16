@@ -59,14 +59,31 @@ it('denies an expired Clerk token', function () {
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertUnauthorized();
 });
 
-it('rejects unverified email and uninvited registrations', function () {
+it('rejects unverified email and holds uninvited sign-ups for approval', function () {
     $token = clerkFixture(getDefaultAdmin()->email, [], 'unverified');
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertForbidden();
     Http::swap(new Factory);
     Cache::flush();
     $token = clerkFixture('outsider@example.test');
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])
+        ->assertForbidden()->assertJsonPath('message', 'Your account is created. An admin needs to approve it before you can sign in; you can sign in as soon as they do.');
+
+    $pending = User::where('email', 'outsider@example.test')->first();
+    expect($pending->status)->toBe(0)
+        ->and($pending->role->name)->toBe('Pending access')
+        ->and($pending->role->permission_type)->toBe('custom')
+        ->and($pending->role->permissions)->toBe([])
+        ->and(auth()->guard('user')->check())->toBeFalse()
+        ->and(DB::table('notifications')->where('user_id', getDefaultAdmin()->id)->where('action', 'signup_requested')->where('description', 'like', '%outsider@example.test%')->exists())->toBeTrue();
+
+    // Trying again before approval still waits; once an admin activates them they are in.
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertForbidden();
-    expect(User::where('email', 'outsider@example.test')->exists())->toBeFalse();
+    $pending->update(['status' => 1]);
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk();
+
+    DB::table('notifications')->where('action', 'signup_requested')->where('description', 'like', '%outsider@example.test%')->delete();
+    DB::table('workspace_clerk_identities')->where('user_id', $pending->id)->delete();
+    $pending->delete();
 });
 
 it('accepts an invitation with exactly its assigned permissions', function () {

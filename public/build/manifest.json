@@ -1,29 +1,35 @@
 {
-  "_measure-ByXY2t-8.js": {
-    "file": "assets/measure-ByXY2t-8.js",
+  "_index-BwpUwQJC.js": {
+    "file": "assets/index-BwpUwQJC.js",
+    "name": "index"
+  },
+  "_measure-CufwmDbf.js": {
+    "file": "assets/measure-CufwmDbf.js",
     "name": "measure",
     "imports": [
       "resources/js/dashboard.tsx"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-BnhR6Ov0.js",
+    "file": "assets/drag-measure-DmOJPt9I.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-ByXY2t-8.js"
+      "_measure-CufwmDbf.js",
+      "_index-BwpUwQJC.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-BmZwYQVD.js",
+    "file": "assets/layout-fetched-C239gnkX.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
+      "_index-BwpUwQJC.js",
       "resources/js/dashboard.tsx",
-      "_measure-ByXY2t-8.js"
+      "_measure-CufwmDbf.js"
     ]
   },
   "resources/css/dashboard.css": {
@@ -38,13 +44,28 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-Bm9L5q-T.js",
+    "file": "assets/dashboard-CpSciy9Y.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,
+    "imports": [
+      "_index-BwpUwQJC.js"
+    ],
     "dynamicImports": [
       "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
       "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs"
+    ]
+  },
+  "resources/js/landing/main.jsx": {
+    "file": "assets/main-C-pLPYF4.js",
+    "name": "main",
+    "src": "resources/js/landing/main.jsx",
+    "isEntry": true,
+    "imports": [
+      "_index-BwpUwQJC.js"
+    ],
+    "css": [
+      "assets/main-BtKYTYf8.css"
     ]
   },
   "resources/js/workspace-theme.ts": {

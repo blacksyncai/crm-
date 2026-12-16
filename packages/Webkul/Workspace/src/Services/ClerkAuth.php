@@ -10,11 +10,16 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Webkul\User\Models\UserProxy;
+use Webkul\User\Repositories\RoleRepository;
 use Webkul\User\Repositories\UserRepository;
+use Webkul\Workspace\Notifications\Notifier;
 use Webkul\Workspace\Repositories\InvitationRepository;
 
 class ClerkAuth
 {
+    public const PENDING_ROLE = 'Pending access';
+
     public function __construct(protected Connections $connections) {}
 
     public function settings(): array
@@ -101,7 +106,8 @@ class ClerkAuth
         abort_unless(($primary['verification']['status'] ?? '') === 'verified' && filter_var($primary['email_address'] ?? '', FILTER_VALIDATE_EMAIL), 403, 'Verify your primary email in Clerk before accessing the CRM.');
         $email = strtolower($primary['email_address']);
 
-        return DB::transaction(function () use ($subject, $remote, $email) {
+        $created = false;
+        $user = DB::transaction(function () use ($subject, $remote, $email, &$created) {
             $identity = DB::table('workspace_clerk_identities')->where('issuer', $this->issuer())->where('clerk_user_id', $subject)->lockForUpdate()->first();
             $users = app(UserRepository::class);
             if ($identity) {
@@ -111,12 +117,18 @@ class ClerkAuth
                 $user = $users->getModel()->newQuery()->whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
                 if (! $user) {
                     $invitation = app(InvitationRepository::class)->getModel()->newQuery()->where('email', $email)->whereNull('accepted_at')->where('expires_at', '>', now())->lockForUpdate()->first();
-                    abort_unless($invitation, 403, 'You need a CRM invitation to join this workspace.');
-                    $name = trim(($remote['first_name'] ?? '').' '.($remote['last_name'] ?? '')) ?: $email;
-                    $user = $users->create(['name' => mb_substr($name, 0, 100), 'email' => $email, 'password' => Hash::make(Str::random(64)), 'role_id' => $invitation->role_id, 'view_permission' => $invitation->view_permission, 'status' => 1, 'created_by' => $invitation->invited_by]);
-                    $invitation->update(['accepted_at' => now(), 'user_id' => $user->id]);
+                    $name = mb_substr(trim(($remote['first_name'] ?? '').' '.($remote['last_name'] ?? '')) ?: $email, 0, 100);
+                    if ($invitation) {
+                        $user = $users->create(['name' => $name, 'email' => $email, 'password' => Hash::make(Str::random(64)), 'role_id' => $invitation->role_id, 'view_permission' => $invitation->view_permission, 'status' => 1, 'created_by' => $invitation->invited_by]);
+                        $invitation->update(['accepted_at' => now(), 'user_id' => $user->id]);
+                    } else {
+                        // Signed up from the website without an invitation: the account starts
+                        // switched off, with no permissions, until an admin approves it.
+                        $user = $users->create(['name' => $name, 'email' => $email, 'password' => Hash::make(Str::random(64)), 'role_id' => $this->pendingRole()->id, 'view_permission' => 'individual', 'status' => 0]);
+                        $created = true;
+                    }
                 }
-                abort_unless((bool) $user->status, 403, 'Your CRM account is deactivated.');
+                abort_unless($created || (bool) $user->status, 403, 'Your CRM account is deactivated.');
                 $links = DB::table('workspace_clerk_identities')->where('user_id', $user->id)->lockForUpdate()->get();
                 if ($links->isNotEmpty()) {
                     // A different subject in the same instance must never replace an existing link.
@@ -131,10 +143,36 @@ class ClerkAuth
                 }
                 DB::table('workspace_clerk_identities')->insert(['issuer' => $this->issuer(), 'user_id' => $user->id, 'clerk_user_id' => $subject, 'created_at' => now(), 'updated_at' => now()]);
             }
-            abort_unless((bool) $user->status, 403, 'Your CRM account is deactivated.');
 
             return $user;
         });
+
+        if ($created) {
+            $this->notifyAdmins($user);
+        }
+        if (! $user->status && $user->role?->name === self::PENDING_ROLE) {
+            abort(403, 'Your account is created. An admin needs to approve it before you can sign in; you can sign in as soon as they do.');
+        }
+        abort_unless((bool) $user->status, 403, 'Your CRM account is deactivated.');
+
+        return $user;
+    }
+
+    /** The no-permission role that website sign-ups wait in. */
+    protected function pendingRole()
+    {
+        return app(RoleRepository::class)->getModel()->newQuery()->firstOrCreate(
+            ['name' => self::PENDING_ROLE],
+            ['description' => 'Signed up from the website and waiting for an admin to approve them.', 'permission_type' => 'custom', 'permissions' => []],
+        );
+    }
+
+    protected function notifyAdmins($user): void
+    {
+        $admins = UserProxy::modelClass()::query()->where('status', 1)->whereHas('role', fn ($query) => $query->where('permission_type', 'all'))->get();
+        foreach ($admins as $admin) {
+            app(Notifier::class)->send($admin, 'signup_requested', ['name' => $user->name, 'email' => $user->email], route('admin.workspace.settings.team.index'), null);
+        }
     }
 
     public function sessionActive(string $sessionId, string $subject): bool

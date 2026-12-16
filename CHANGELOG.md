@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added a public BlackSync website at the site root with a product tour of real CRM screens, calling, reports, tasks, AI agent and integration sections, and create-account and sign-in links.
+
+* [enhancement] Held accounts created from the website for admin approval: new Clerk sign-ups without an invitation start deactivated with no permissions, and admins are notified to activate them and pick a role.
+
 * [fixed] Kept the parallel dialer filters visible when long lead lists fill the workspace.
 
 * [enhancement] Added explicit three-, five-, eight- and ten-line dialing choices and direct lead creation and CSV import links from the dialing and pipeline screens.

@@ -25,6 +25,7 @@ use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
 use Webkul\Workspace\Exceptions\Handler;
 use Webkul\Workspace\Http\Controllers\IngestionController;
+use Webkul\Workspace\Http\Controllers\LandingController;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\NativeWebhookController;
 use Webkul\Workspace\Http\Controllers\ParallelDialerController;
@@ -58,6 +59,9 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::middleware(['web', 'admin_locale'])
             ->prefix(config('app.admin_path').'/workspace')
             ->group(__DIR__.'/../Routes/public.php');
+
+        // The public website replaces Krayin's redirect-to-login at /, under the same route name.
+        Route::get('/', LandingController::class)->middleware('web')->name('krayin.home');
 
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 

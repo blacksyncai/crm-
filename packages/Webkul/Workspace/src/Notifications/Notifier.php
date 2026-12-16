@@ -32,6 +32,7 @@ class Notifier
         'task_due' => 'calendar',
         'email_received' => 'mail',
         'invite_accepted' => 'user',
+        'signup_requested' => 'user',
         'sync_completed' => 'refresh',
         'sync_failed' => 'alert',
         'blacksync_hot' => 'sparkles',
