@@ -16,6 +16,7 @@ use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Services\LeadMail;
 
 class CommunicationCenterController extends Controller
 {
@@ -38,14 +39,17 @@ class CommunicationCenterController extends Controller
         if (request()->hasAny(['bucket', 'due', 'owner']) || in_array(request('tab'), ['primary', 'calls', 'meetings', 'tasks', 'emails'])) {
             return app(InboxController::class)->index();
         }
-        $filters = request()->validate(['view' => 'nullable|in:all,needs_reply,waiting,unread,drafts,archived', 'account' => 'nullable|integer', 'q' => 'nullable|string|max:200', 'message' => 'nullable|integer', 'compose' => 'nullable|in:new,reply,reply_all,forward,edit_draft', 'industry' => 'nullable|string|max:30', 'pipeline' => 'nullable|integer', 'stage' => 'nullable|integer', 'source' => 'nullable|integer']);
+        $filters = request()->validate(['organization' => 'nullable|integer', 'view' => 'nullable|in:all,needs_reply,waiting,unread,drafts,archived', 'account' => 'nullable|integer', 'q' => 'nullable|string|max:200', 'message' => 'nullable|integer', 'compose' => 'nullable|in:new,reply,reply_all,forward,edit_draft', 'industry' => 'nullable|string|max:30', 'pipeline' => 'nullable|integer', 'stage' => 'nullable|integer', 'source' => 'nullable|integer']);
         $accounts = $this->accounts()->get();
-        if ($accounts->isEmpty() && ! request()->hasAny(['view', 'message', 'compose', 'q'])) {
-            return app(InboxController::class)->index();
-        }
         $accountIds = $accounts->pluck('id');
         $view = $filters['view'] ?? 'all';
         $query = app(EmailRepository::class)->getModel()->newQuery()->join('workspace_mail_links as ml', 'ml.email_id', '=', 'emails.id')->whereIn('ml.connection_id', $accountIds)->select('emails.*', 'ml.id as link_id', 'ml.connection_id', 'ml.remote_thread_id', 'ml.metadata as link_metadata')->with('person.organization');
+        $organizationMailIds = null;
+        if (! empty($filters['organization'])) {
+            $organization = app(PlatformController::class)->organization($filters['organization']);
+            $organizationMailIds = app(LeadMail::class)->query($organization)->select('emails.id');
+            $query->whereIn('emails.id', clone $organizationMailIds);
+        }
         if (! empty($filters['account'])) {
             $query->where('ml.connection_id', $filters['account']);
         }
@@ -70,7 +74,10 @@ class CommunicationCenterController extends Controller
         }
         // Choose the newest actual timestamp, not the newest imported database ID.
         if ($view !== 'drafts') {
-            $query->whereNotExists(function ($later) {
+            $query->whereNotExists(function ($later) use ($organizationMailIds) {
+                if ($organizationMailIds) {
+                    $later->whereIn('later_email.id', clone $organizationMailIds);
+                }
                 $later->selectRaw('1')->from('workspace_mail_links as later_link')->join('emails as later_email', 'later_email.id', '=', 'later_link.email_id')->whereColumn('later_link.connection_id', 'ml.connection_id')->where(function ($same) {
                     $same->whereColumn('later_link.remote_thread_id', 'ml.remote_thread_id')->whereNotNull('ml.remote_thread_id')->orWhereColumn('later_link.email_id', 'ml.email_id');
                 })->where(fn ($q) => $q->whereColumn('later_email.created_at', '>', 'emails.created_at')->orWhere(fn ($q) => $q->whereColumn('later_email.created_at', 'emails.created_at')->whereColumn('later_email.id', '>', 'emails.id')));
@@ -93,22 +100,31 @@ class CommunicationCenterController extends Controller
         $threads = $query->orderByDesc('emails.created_at')->orderByDesc('emails.id')->paginate(40)->withQueryString();
         $selected = null;
         $messages = collect();
+        $messagePage = null;
         $context = null;
         $suggestions = collect();
         $reply = [];
         if (! empty($filters['message'])) {
             [$account,$selected] = $this->link($filters['message']);
+            if ($organizationMailIds) {
+                abort_unless((clone $organizationMailIds)->where('emails.id', $selected->email_id)->exists(), 404);
+            }
             $messageQuery = app(EmailRepository::class)->getModel()->newQuery()->join('workspace_mail_links as ml', 'ml.email_id', '=', 'emails.id')->where('ml.connection_id', $account->id)->select('emails.*', 'ml.id as link_id', 'ml.metadata as link_metadata');
             if ($selected->remote_thread_id) {
                 $messageQuery->where('ml.remote_thread_id', $selected->remote_thread_id);
             } else {
                 $messageQuery->where('emails.id', $selected->email_id);
-            }$messages = $messageQuery->with('person.organization')->orderBy('emails.created_at')->limit(200)->get();
-            $last = $messages->last();
-            $org = $last?->person?->organization;
+            }$last = (clone $messageQuery)->with('person.organization')->latest('emails.created_at')->first();
+            $messagePage = $messageQuery->with('person.organization')->orderByDesc('emails.created_at')->simplePaginate(100, ['*'], 'thread_page')->withQueryString();
+            $messages = $messagePage->getCollection()->reverse()->values();
+            $org = $last?->person?->organization ?? app(LeadMail::class)->organizationFor($last, $this->authorizedUserIds());
             if ($org && ($this->authorizedUserIds() === null || in_array($org->user_id, $this->authorizedUserIds()))) {
                 $context = $org;
-            }$suggestions = app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'email_action')->where('user_id', $this->currentUser()->id)->where('data->email_id', $last?->id ?? 0)->get();
+            }
+            if ($organizationMailIds) {
+                $context = $organization;
+            }
+            $suggestions = app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'email_action')->where('user_id', $this->currentUser()->id)->where('data->email_id', $last?->id ?? 0)->get();
             $reply = ['account_id' => $account->id, 'to' => collect($last?->from ?? [])->first(), 'subject' => $last?->subject ?? '', 'body' => "\n\n--- Original message ---\n".strip_tags($last?->reply ?? '')];
             if (strtolower((string) $reply['to']) === strtolower($account->address)) {
                 $reply['to'] = collect($last?->reply_to ?? [])->first(fn ($address) => strtolower($address) !== strtolower($account->address)) ?? '';
@@ -128,7 +144,7 @@ class CommunicationCenterController extends Controller
             }
         }
 
-        return view('workspace::operations.inbox', ['accounts' => $accounts, 'threads' => $threads, 'view' => $view, 'selected' => $selected, 'messages' => $messages, 'context' => $context, 'suggestions' => $suggestions, 'reply' => $reply, 'filters' => $filters, 'industries' => DB::table('workspace_industries')->orderBy('name')->get(), 'pipelines' => DB::table('lead_pipelines')->get(), 'stages' => DB::table('lead_pipeline_stages')->get(), 'sources' => DB::table('workspace_acquisition_sources')->get()]);
+        return view('workspace::operations.inbox', ['accounts' => $accounts, 'threads' => $threads, 'view' => $view, 'selected' => $selected, 'messages' => $messages, 'messagePage' => $messagePage, 'context' => $context, 'suggestions' => $suggestions, 'reply' => $reply, 'filters' => $filters, 'industries' => DB::table('workspace_industries')->orderBy('name')->get(), 'pipelines' => DB::table('lead_pipelines')->get(), 'stages' => DB::table('lead_pipeline_stages')->get(), 'sources' => DB::table('workspace_acquisition_sources')->get()]);
     }
 
     public function modify(int $id, Gmail $gmail)
@@ -183,16 +199,31 @@ class CommunicationCenterController extends Controller
         return redirect()->route('admin.workspace.inbox.index', ['account' => $account->id, 'view' => $data['action'] === 'draft' ? 'drafts' : 'waiting'])->with('success', $data['action'] === 'draft' ? 'Saved to Gmail Drafts.' : 'Gmail confirmed sending.');
     }
 
-    public function attachment(int $id, string $attachment, Gmail $gmail)
+    public function attachment(int $id, string $remoteAttachment, Gmail $gmail)
     {
         [$account,$link] = $this->link($id);
         $metadata = $link->metadata ?? [];
-        $item = collect($metadata['attachments'] ?? [])->firstWhere('id', $attachment);
+        $item = collect($metadata['attachments'] ?? [])->firstWhere('id', $remoteAttachment);
         abort_unless($item, 404);
         abort_if(($item['size'] ?? 0) > 20971520, 413, 'Attachment exceeds the CRM download limit.');
-        $r = $gmail->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($link->remote_id).'/attachments/'.rawurlencode($attachment));
-        abort_unless($r->successful(), 502, 'Gmail could not retrieve this attachment.');
-        $body = base64_decode(strtr($r->json('data', ''), '-_', '+/'), true);
+        if (! empty($item['inline_path'])) {
+            $r = $gmail->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($link->remote_id), ['format' => 'full']);
+            abort_unless($r->successful(), 502, 'Gmail could not retrieve this attachment.');
+            $part = $r->json('payload', []);
+            $steps = explode('.', $item['inline_path']);
+            array_shift($steps);
+            foreach ($steps as $index) {
+                abort_unless(ctype_digit($index), 404);
+                $part = $part['parts'][(int) $index] ?? [];
+            }
+            abort_unless(isset($part['body']['data']), 404);
+            $encoded = $part['body']['data'];
+        } else {
+            $r = $gmail->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($link->remote_id).'/attachments/'.rawurlencode($remoteAttachment));
+            abort_unless($r->successful(), 502, 'Gmail could not retrieve this attachment.');
+            $encoded = $r->json('data', '');
+        }
+        $body = base64_decode(strtr($encoded, '-_', '+/'), true);
         abort_if($body === false || strlen($body) > 20971520, 413);
         $filename = str_replace(["\r", "\n", '"', '/', '\\'], '_', basename($item['name']));
 

@@ -67,12 +67,20 @@ class Mailboxes
     {
         $token = $this->token($account);
         $state = $account->data ?? [];
+        unset($state['reconcile_pending']);
         $since = $state['sync_since'] ?? ($account->synced_at?->timestamp ?? now()->subDays(30)->timestamp);
         $next = null;
         $count = 0;
         if ($account->provider === 'google') {
-            if (! empty($state['history_id'])) {
+            if (! empty($state['history_id']) && empty($state['cursor'])) {
                 return app(Gmail::class)->history($account);
+            }
+            if (! empty($state['history_id']) && ! empty($state['cursor'])) {
+                // Catch new mail while older pages continue importing.
+                app(Gmail::class)->history($account);
+                $state = $account->fresh()->data ?? [];
+                unset($state['reconcile_pending']);
+                $since = $state['sync_since'] ?? 0;
             }
             if (empty($state['bootstrap_history_id'])) {
                 $profile = Http::withToken($token)->timeout(20)->get('https://gmail.googleapis.com/gmail/v1/users/me/profile');
@@ -80,12 +88,15 @@ class Mailboxes
                     $state['bootstrap_history_id'] = $profile->json('historyId');
                 }
             }
-            $response = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages', array_filter(['q' => 'after:'.max(0, $since - 300).' -in:trash -in:spam', 'maxResults' => 30, 'pageToken' => $state['cursor'] ?? null]));
+            $response = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages', array_filter(['q' => ($since > 0 ? 'after:'.max(0, $since - 300).' ' : '').'-in:trash -in:spam', 'maxResults' => 50, 'pageToken' => $state['cursor'] ?? null]));
             if (! $response->successful()) {
                 throw new \RuntimeException('Google mailbox sync failed.');
             }
             foreach ($response->json('messages', []) as $message) {
                 $detail = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($message['id']), ['format' => 'full']);
+                if ($detail->status() === 404) {
+                    continue;
+                }
                 if (! $detail->successful()) {
                     throw new \RuntimeException('Google message fetch failed.');
                 }
@@ -139,16 +150,23 @@ class Mailboxes
         if ($next) {
             $state['cursor'] = $next;
             $state['sync_since'] = $since;
+            if ($account->provider === 'google' && empty($state['history_id']) && ! empty($state['bootstrap_history_id'])) {
+                $state['history_id'] = $state['bootstrap_history_id'];
+            }
         } else {
             unset($state['cursor'], $state['sync_since']);
             if ($account->provider === 'google' && ! empty($state['bootstrap_history_id'])) {
-                $state['history_id'] = $state['bootstrap_history_id'];
+                $state['history_id'] ??= $state['bootstrap_history_id'];
                 unset($state['bootstrap_history_id']);
             }
             $account->synced_at = now();
         }
+        $state['synced_message_count'] = $this->links->getModel()->where('connection_id', $account->id)->count();
+        if (! $next && ! empty($state['history_import'])) {
+            $state['history_import_completed_at'] = now()->toIso8601String();
+        }
         $account->data = $state;
-        $account->status = 'connected';
+        $account->status = ($next || ! empty($state['history_page'])) ? 'queued' : 'connected';
         $account->save();
 
         return $count;

@@ -2,12 +2,15 @@
 
 namespace Webkul\Workspace\Http\Controllers;
 
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Webkul\Workspace\Jobs\SyncCalendar;
 use Webkul\Workspace\Jobs\SyncMailbox;
+use Webkul\Workspace\Models\MailLink;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\ClerkAuth;
@@ -102,6 +105,9 @@ class MailboxController extends Controller
         $address = $provider === 'google' ? $profile->json('email') : ($profile->json('mail') ?: $profile->json('userPrincipalName'));
         abort_unless($profile->successful() && filter_var($address, FILTER_VALIDATE_EMAIL), 422, 'The provider did not return an email address.');
         $account = $this->accounts->getModel()->newQuery()->firstOrNew(['kind' => $pending['kind'] ?? 'mailbox', 'user_id' => $this->currentUser()->id, 'provider' => $provider, 'address' => strtolower($address)]);
+        if (! $account->exists && $provider === 'google' && ($pending['kind'] ?? 'mailbox') === 'mailbox') {
+            $account->data = ['sync_since' => 0, 'history_import' => 'all'];
+        }
         $account->credentials = array_merge($account->credentials ?? [], $tokens->json(), ['expires_at' => time() + (int) $tokens->json('expires_in', 3600)]);
         $account->status = 'queued';
         $account->save();
@@ -110,9 +116,49 @@ class MailboxController extends Controller
 
             return redirect()->route('admin.workspace.calendar.index')->with('success', 'Google Calendar authorized. Synchronization queued.');
         }
-        SyncMailbox::dispatch($account->id)->afterCommit();
+        SyncMailbox::dispatch($account->id)->onQueue('mail-history')->afterCommit();
 
-        return redirect()->route('admin.workspace.mailboxes.index')->with('success', 'Mailbox connected. Your recent mail is syncing privately to your account.');
+        return redirect()->route('admin.workspace.mailboxes.index')->with('success', 'Mailbox connected. Your email history is syncing privately in the background.');
+    }
+
+    public function progress(int $id)
+    {
+        $account = $this->own($id);
+
+        return response()->json(['address' => $account->address, 'status' => $account->status, 'messages' => MailLink::where('connection_id', $account->id)->count(), 'more_history' => ! empty($account->data['cursor']), 'last_error' => $account->data['last_error'] ?? null]);
+    }
+
+    public function history(int $id)
+    {
+        $account = $this->own($id);
+        abort_unless($account->provider === 'google', 422, 'Historical import currently supports Gmail.');
+        $data = request()->validate(['range' => 'required|in:all,year,90days', 'action' => 'nullable|in:import,pause']);
+        $middleware = (new WithoutOverlapping('mailbox:'.$id))->shared();
+        $lock = Cache::lock($middleware->getLockKey(new SyncMailbox($id)), 180);
+        if (! $lock->get()) {
+            throw ValidationException::withMessages(['mailbox' => 'An email page is being saved. Try again in a moment.']);
+        }
+        try {
+            $account->refresh();
+            if (($data['action'] ?? 'import') === 'pause') {
+                $account->update(['status' => 'paused']);
+
+                return back()->with('success', 'Email synchronization paused. Imported mail is still available.');
+            }
+            $state = $account->data ?? [];
+            unset($state['history_id'], $state['history_page'], $state['cursor'], $state['bootstrap_history_id'], $state['history_import_completed_at']);
+            $state['sync_since'] = match ($data['range']) {
+                'year' => now()->subYear()->timestamp, '90days' => now()->subDays(90)->timestamp, default => 0
+            };
+            $state['history_import'] = $data['range'];
+            $state['last_error'] = null;
+            $account->update(['data' => $state, 'status' => 'queued']);
+            SyncMailbox::dispatch($account->id)->onQueue('mail-history')->afterCommit();
+
+            return back()->with('success', 'Email history import queued. Existing copies are updated without duplicating messages.');
+        } finally {
+            $lock->release();
+        }
     }
 
     public function sync(int $id)
@@ -120,7 +166,7 @@ class MailboxController extends Controller
         $account = $this->own($id);
         if (! in_array($account->status, ['queued', 'syncing'])) {
             $account->update(['status' => 'queued']);
-            SyncMailbox::dispatch($account->id)->afterCommit();
+            SyncMailbox::dispatch($account->id)->onQueue('mail-history')->afterCommit();
         }
 
         return response()->json(['message' => 'Mailbox sync queued.']);

@@ -113,7 +113,7 @@ it('shows an open follow-up linked to a contact in the inbox', function () {
     $activity->persons()->attach($person->id);
 
     test()->actingAs(getDefaultAdmin(), 'user')
-        ->get(route('admin.workspace.inbox.index'))
+        ->get(route('admin.workspace.inbox.index', ['tab' => 'calls']))
         ->assertOk()
         ->assertSee($activity->title)
         ->assertSee($organization->name);

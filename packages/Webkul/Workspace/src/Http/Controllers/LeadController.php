@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\View\View;
 use Webkul\Activity\Repositories\ActivityRepository;
+use Webkul\Activity\Repositories\FileRepository;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Email\Repositories\EmailRepository;
@@ -26,9 +27,11 @@ use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadProfileRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
+use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Repositories\OpportunityProfileRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
+use Webkul\Workspace\Services\LeadMail;
 use Webkul\Workspace\Services\Presenter;
 
 /**
@@ -115,31 +118,37 @@ class LeadController extends Controller
 
         $opportunityIds = $opportunities->pluck('id')->all();
 
-        $activities = app(ActivityRepository::class)->getModel()->newQuery()
+        $activityQuery = app(ActivityRepository::class)->getModel()->newQuery()
             ->where(function ($query) use ($personIds, $opportunityIds, $id) {
                 $query->whereHas('persons', fn ($query) => $query->whereIn('persons.id', $personIds ?: [0]))
                     ->orWhereHas('leads', fn ($query) => $query->whereIn('leads.id', $opportunityIds ?: [0]))
                     ->orWhereIn('activities.id', DB::table('workspace_organization_activities')->where('organization_id', $id)->select('activity_id'));
-            })
-            ->with(['user'])
-            ->latest()
-            ->limit(200)
-            ->get();
+            });
+        $systemCount = (clone $activityQuery)->where('type', 'system')->count();
+        $activities = $activityQuery->when(! request()->boolean('updates'), fn ($q) => $q->where('type', '!=', 'system'))->with('user')->latest()->orderByDesc('id')->limit(200)->get();
 
         $this->loadActivityLinks($activities);
 
-        $emails = $this->emailRepository->getModel()->newQuery()
-            ->whereNull('parent_id')
-            ->where(function ($query) use ($personIds, $opportunityIds) {
-                $query->whereIn('person_id', $personIds ?: [0])->orWhereIn('lead_id', $opportunityIds ?: [0]);
-            })
-            ->latest()
-            ->limit(100)
-            ->get();
+        $mailContext = app(LeadMail::class);
+        $emailCount = $mailContext->query($organization)->count();
+        $emails = $mailContext->query($organization)->latest()->limit(100)->get();
+        $profileMailLinks = $mailContext->links($emails);
+        $emailFiles = app(MailLinkRepository::class)->getModel()
+            ->join('emails as file_email', 'file_email.id', '=', 'workspace_mail_links.email_id')
+            ->whereIn('workspace_mail_links.email_id', $mailContext->query($organization)->select('emails.id'))
+            ->whereIn('workspace_mail_links.connection_id', DB::table('workspace_connections')->where('kind', 'mailbox')->where('user_id', $this->currentUser()->id)->select('id'))
+            ->whereRaw("JSON_LENGTH(JSON_EXTRACT(workspace_mail_links.metadata, '$.attachments')) > 0")
+            ->select('workspace_mail_links.*', 'file_email.subject as message_subject', 'file_email.created_at as message_at')->orderByDesc('file_email.created_at')->paginate(25, ['*'], 'email_files_page')->withQueryString()->fragment('lead-files');
+        $activityFiles = app(FileRepository::class)->getModel()->whereHas('activity', function ($query) use ($personIds, $opportunityIds, $id) {
+            $query->where(function ($query) use ($personIds, $opportunityIds, $id) {
+                $query->whereHas('persons', fn ($q) => $q->whereIn('persons.id', $personIds ?: [0]))->orWhereHas('leads', fn ($q) => $q->whereIn('leads.id', $opportunityIds ?: [0]))->orWhereIn('activities.id', DB::table('workspace_organization_activities')->where('organization_id', $id)->select('activity_id'));
+            });
+        })->orderByDesc('id')->paginate(25, ['*'], 'activity_files_page')->withQueryString()->fragment('lead-files');
+
+        $leadDocuments = app(RecordRepository::class)->getModel()->where('kind', 'document')->where('organization_id', $id)->select(['id', 'title', 'created_at'])->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(data, '$.size')) as file_size")->latest()->get();
+        $activities->load('files');
 
         $showUpdates = request()->boolean('updates');
-
-        $systemCount = $activities->where('type', 'system')->count();
 
         $communications = app(CommunicationRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->limit(100)->get();
 
@@ -161,7 +170,7 @@ class LeadController extends Controller
             'sourceHistory' => app(AttributionRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest('id')->limit(30)->get(),
             'acquisitionSources' => app(AcquisitionSourceRepository::class)->all()->keyBy('id'),
             'labels' => DB::table('workspace_lead_labels')->where('organization_id', $id)->pluck('label')->all(),
-            'relatedRecords' => app(RecordRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->get(),
+            'relatedRecords' => app(RecordRepository::class)->getModel()->newQuery()->where('organization_id', $id)->where('kind', '!=', 'document')->latest()->get(),
             'workflows' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'workflow')->where('status', 'active')->get(),
             'schemas' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'object_schema')->get(),
             'voiceAgents' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'voice_agent')->where('status', 'active')->get(),
@@ -173,6 +182,7 @@ class LeadController extends Controller
             'opportunities' => $opportunities,
             'tasks' => $activities->where('is_done', 0)->where('type', '!=', 'note')->sortBy('schedule_from')->values(),
             'timeline' => $timeline,
+            'profileMailLinks' => $profileMailLinks, 'emailFiles' => $emailFiles, 'activityFiles' => $activityFiles, 'emailCount' => $emailCount, 'leadDocuments' => $leadDocuments, 'profileActivities' => $activities,
             'showUpdates' => $showUpdates,
             'systemCount' => $systemCount,
             'statuses' => $this->leadStatusRepository->ordered(),

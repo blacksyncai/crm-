@@ -283,6 +283,7 @@
                 </div>
             @endif
 
+            @include('workspace::leads._files')
             <div class="ws-timeline">
                 <div class="ws-lead-actionbar"><select class="ws-select" data-ws-timeline-filter aria-label="Activity filter"><option value="all">All activity</option><option value="important">Important</option><option value="conversations">Conversations</option><option value="notes">Notes & summaries</option></select><input class="ws-input" type="search" data-ws-timeline-search placeholder="Search activity"></div>
                 <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -300,11 +301,11 @@
                         @include('workspace::leads._communication')
                     @elseif ($entry['kind'] === 'email')
                         @php $email = $entry['record']; @endphp
-                        <div class="ws-event">
+                        <div class="ws-event" data-ws-timeline-kind="email">
                             <span class="ws-type-icon is-email">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14])</span>
                             <div>
                                 <div class="ws-event-head">
-                                    <a class="ws-event-title ws-link" href="{{ route('admin.mail.view', ['route' => collect($email->folders)->first() ?? 'inbox', 'id' => $email->id]) }}">{{ $email->subject }}</a>
+                                    <a class="ws-event-title ws-link" href="{{ $profileMailLinks->has($email->id) ? route('admin.workspace.inbox.index',['message'=>$profileMailLinks[$email->id]->id,'organization'=>$organization->id,'panel'=>request()->boolean('panel')?1:null]) : route('admin.mail.view', ['route' => collect($email->folders)->first() ?? 'inbox', 'id' => $email->id]) }}">{{ $email->subject }}</a>
                                     <span class="ws-muted">{{ $presenter::sender($email) }}</span>
                                     <span class="ws-event-time">{{ $email->created_at?->format('M j, Y g:ia') }}</span>
                                 </div>

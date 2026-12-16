@@ -3,6 +3,7 @@
     $cwPrimary = [
         ['Dashboard', route('admin.dashboard.index'), 'chart', $is('admin.dashboard.*'), 'dashboard'],
         ['Leads', route('admin.workspace.leads.index'), 'users', $is('admin.workspace.leads.*'), 'workspace'],
+        ['Dialer', route('admin.workspace.parallel.index'), 'phone', $is('admin.workspace.parallel.*'), 'workspace.edit'],
         ['Pipeline', route('admin.workspace.opportunities.index'), 'columns', $is('admin.workspace.opportunities.*'), 'workspace'],
         ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace'],
         ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace'],
@@ -30,7 +31,7 @@
         ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'],
     ];
     $cwPages = collect(array_merge($cwPrimary, $cwExtra))->keyBy(fn ($item) => $item[0]);
-    $cwDock = collect(['Industries', 'Tasks', 'Pipeline', 'Leads', 'Inbox', 'Customers', 'Reports', 'Settings'])->map(fn ($label) => $cwPages[$label])->all();
+    $cwDock = collect(['Dialer', 'Tasks', 'Pipeline', 'Leads', 'Inbox', 'Customers', 'Reports', 'Settings'])->map(fn ($label) => $cwPages[$label])->all();
 @endphp
 <header class="cw-header">
     <a href="{{ bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index') }}" class="cw-brand"><img src="{{ asset('branding/blacksync-icon.svg') }}" width="40" height="40" alt="BlackSync"><span><b>BlackSync</b><small>Your sales workspace</small></span></a>

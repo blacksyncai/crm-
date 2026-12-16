@@ -134,5 +134,14 @@
 @endif
 
 @stack('scripts')
+@if(request()->boolean('panel'))
+<script>
+document.addEventListener('click',event=>{const link=event.target.closest('a');if(!link||link.target||link.hasAttribute('download')||!link.getAttribute('href')||link.getAttribute('href').startsWith('#'))return;const url=new URL(link.href,location.origin);if(url.origin===location.origin&&url.pathname.startsWith(@json('/'.config('app.admin_path').'/workspace'))&&!url.searchParams.has('signature')){url.searchParams.set('panel','1');link.href=url.href}},true);
+document.addEventListener('submit',event=>{const form=event.target;if(!form.action)return;const url=new URL(form.action,location.origin);if(url.origin===location.origin&&url.pathname.startsWith(@json('/'.config('app.admin_path').'/workspace'))&&!url.searchParams.has('signature')){url.searchParams.set('panel','1');form.action=url.href}},true);
+</script>
+@endif
+<script>
+document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('[data-mailbox-progress]').forEach(element=>{let attempts=0;async function refresh(){if(document.hidden){setTimeout(refresh,10000);return}try{const data=await window.ws.request('GET',element.dataset.mailboxProgress);element.textContent=`${data.address} · ${data.status} · ${data.messages} messages stored${data.more_history?' · Older history importing':''}${data.last_error?' · '+data.last_error:''}`;attempts=0;if(['queued','syncing'].includes(data.status))setTimeout(refresh,5000)}catch(e){if(attempts++<12)setTimeout(refresh,10000)}}setTimeout(refresh,1500)})});
+</script>
 </body>
 </html>

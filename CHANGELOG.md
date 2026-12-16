@@ -7,6 +7,13 @@ This changelog consists of the bug & security fixes and new features being inclu
 * [feature] Added a public BlackSync website at the site root with a product tour of real CRM screens, calling, reports, tasks, AI agent and integration sections, and create-account and sign-in links.
 
 * [enhancement] Held accounts created from the website for admin approval: new Clerk sign-ups without an invitation start deactivated with no permissions, and admins are notified to activate them and pick a role.
+* [fixed] Downloaded native Gmail attachments using provider identifiers instead of legacy attachment model bindings, and kept imported notes visible above system updates.
+
+* [feature] Added native CSV preview and background imports to Dialer, pipeline/stage ponds and recorded-number selection, preserving existing contacts and opportunity stages.
+
+* [feature] Unified lead conversations with address-matched private email, email attachments, activity files and encrypted document uploads.
+
+* [feature] Added a dedicated Dialer navigation section and native Gmail history import controls with resumable background pages, real sync progress and a direct Gmail connection from Inbox.
 
 * [fixed] Kept the parallel dialer filters visible when long lead lists fill the workspace.
 

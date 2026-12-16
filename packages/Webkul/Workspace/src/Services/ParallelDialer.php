@@ -28,23 +28,26 @@ class ParallelDialer
         return [$user->id];
     }
 
-    public function phone($person): ?string
+    public function phones($person): array
     {
+        $phones = [];
         foreach ($person?->contact_numbers ?? [] as $row) {
             $value = is_array($row) ? ($row['value'] ?? '') : $row;
-            $digits = preg_replace('/\D/', '', (string) $value);
-            if (strlen($digits) === 10) {
-                $digits = '1'.$digits;
-            }
-            if (preg_match('/^[1-9][0-9]{7,14}$/', $digits)) {
-                return '+'.$digits;
+            $number = DialerNumbers::normalize((string) $value);
+            if ($number) {
+                $phones[] = $number;
             }
         }
 
-        return null;
+        return array_values(array_unique($phones));
     }
 
-    public function targets(array $ids, $user): array
+    public function phone($person): ?string
+    {
+        return $this->phones($person)[0] ?? null;
+    }
+
+    public function targets(array $ids, $user, array $destinations = []): array
     {
         abort_unless($user && $user->status && ($user->role?->permission_type === 'all' || $user->hasPermission('workspace.edit')), 403);
         $owners = $this->owners($user);
@@ -53,7 +56,8 @@ class ParallelDialer
         $targets = [];
         foreach ($leads as $lead) {
             $org = $lead->person?->organization;
-            $number = $this->phone($lead->person);
+            $number = $destinations[$lead->id] ?? $this->phone($lead->person);
+            abort_unless(in_array($number, $this->phones($lead->person), true), 422, 'Select a phone number recorded on this contact.');
             if (! $org || ! $number || in_array($lead->stage?->code, ['won', 'lost']) || ($owners !== null && ! in_array($org->user_id, $owners))) {
                 throw ValidationException::withMessages(['lead_ids' => 'Choose open opportunities with an accessible company and a valid phone number.']);
             }
@@ -67,9 +71,9 @@ class ParallelDialer
         return $targets;
     }
 
-    public function create(array $ids, $user, string $key)
+    public function create(array $ids, $user, string $key, array $destinations = [])
     {
-        $targets = $this->targets($ids, $user);
+        $targets = $this->targets($ids, $user, $destinations);
         $preferences = $this->plivo->preferences($user->id);
         abort_unless($this->plivo->configured() && $preferences['caller_id'], 422, 'Connect Plivo and select your caller ID first.');
         abort_unless($this->plivo->owns($preferences['caller_id']), 422, 'Select a caller ID owned by your Plivo account.');
@@ -77,17 +81,17 @@ class ParallelDialer
             abort_unless($preferences['my_number'], 422, 'Add your own phone number in the phone panel first.');
         }
 
-        return DB::transaction(function () use ($ids, $user, $key, $targets, $preferences) {
+        return DB::transaction(function () use ($ids, $user, $key, $targets, $preferences, $destinations) {
             app(UserRepository::class)->getModel()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $existing = $this->records->getModel()->where('external_key', 'parallel:'.$key)->first();
             if ($existing) {
-                abort_unless($existing->user_id === $user->id && $existing->data['lead_ids'] === $ids, 409);
+                abort_unless($existing->user_id === $user->id && $existing->data['lead_ids'] === $ids && ($existing->data['destinations'] ?? []) === $destinations, 409);
 
                 return $existing;
             }
             abort_if($this->records->getModel()->where('kind', 'parallel_call')->where('user_id', $user->id)->whereIn('status', ['ready', 'submitting', 'unconfirmed', 'ringing', 'connected', 'stopping'])->exists(), 409, 'Finish or stop your existing dialing round first.');
 
-            return $this->records->create(['kind' => 'parallel_call', 'user_id' => $user->id, 'title' => 'Parallel dialing round', 'status' => 'ready', 'external_key' => 'parallel:'.$key, 'data' => ['lead_ids' => $ids, 'targets' => $targets, 'mode' => $preferences['mode'], 'caller_id' => $preferences['caller_id'], 'my_number' => $preferences['my_number'], 'record' => $preferences['record'], 'winner' => null]]);
+            return $this->records->create(['kind' => 'parallel_call', 'user_id' => $user->id, 'title' => 'Parallel dialing round', 'status' => 'ready', 'external_key' => 'parallel:'.$key, 'data' => ['lead_ids' => $ids, 'targets' => $targets, 'destinations' => $destinations, 'mode' => $preferences['mode'], 'caller_id' => $preferences['caller_id'], 'my_number' => $preferences['my_number'], 'record' => $preferences['record'], 'winner' => null]]);
         });
     }
 
@@ -126,7 +130,7 @@ class ParallelDialer
             }
             $user = app(UserRepository::class)->find($batch->user_id);
             try {
-                $targets = $this->targets($batch->data['lead_ids'], $user);
+                $targets = $this->targets($batch->data['lead_ids'], $user, $batch->data['destinations'] ?? []);
             } catch (\Throwable $e) {
                 $batch->update(['status' => 'blocked']);
 

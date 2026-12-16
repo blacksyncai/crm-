@@ -1,0 +1,147 @@
+<?php
+
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
+use Webkul\User\Models\User;
+use Webkul\Workspace\Jobs\SyncMailbox;
+use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Models\MailLink;
+use Webkul\Workspace\Models\Record;
+use Webkul\Workspace\Platform\Gmail;
+use Webkul\Workspace\Services\Mailboxes;
+
+uses(DatabaseTransactions::class);
+beforeEach(function () {
+    Queue::fake();
+    Http::preventStrayRequests();
+    test()->actingAs(getDefaultAdmin(), 'user');
+});
+function historyAccount($user = null)
+{
+    return Connection::create(['kind' => 'mailbox', 'provider' => 'google', 'user_id' => ($user ?? getDefaultAdmin())->id, 'address' => uniqid().'@mail.test', 'status' => 'connected', 'credentials' => ['access_token' => 'test-token', 'expires_at' => time() + 3600], 'data' => []]);
+}
+function historyMessage(string $subject)
+{
+    return ['id' => 'message-'.$subject, 'threadId' => 'thread-'.$subject, 'internalDate' => '1577836800000', 'labelIds' => ['SENT'], 'payload' => ['mimeType' => 'text/plain', 'headers' => [['name' => 'From', 'value' => 'rep@mail.test'], ['name' => 'To', 'value' => 'buyer@history.test'], ['name' => 'Subject', 'value' => $subject]], 'body' => ['data' => rtrim(strtr(base64_encode('Old conversation'), '+/', '-_'), '=')], 'parts' => [['filename' => $subject.'.pdf', 'body' => ['attachmentId' => 'file-'.$subject, 'size' => 1200]]]]];
+}
+
+it('matches historical sent mail to shared leads while keeping other mailboxes private', function () {
+    $admin = getDefaultAdmin();
+    $teammate = User::create(['name' => 'Teammate', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => $admin->role_id, 'view_permission' => 'individual']);
+    $org = Organization::create(['name' => 'Shared buyer', 'user_id' => $teammate->id]);
+    Person::create(['name' => 'Buyer', 'organization_id' => $org->id, 'user_id' => $teammate->id, 'emails' => [['value' => 'buyer@history.test', 'label' => 'work']], 'contact_numbers' => []]);
+    app(Gmail::class)->persist(historyAccount(), historyMessage('Visible history'));
+    app(Gmail::class)->persist(historyAccount($teammate), historyMessage('Other mailbox secret'));
+    test()->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('Visible history')->assertSee('Visible history.pdf')->assertDontSee('Other mailbox secret');
+    test()->get(route('admin.workspace.inbox.index', ['organization' => $org->id]))->assertOk()->assertSee('Visible history')->assertDontSee('Other mailbox secret');
+});
+
+it('imports older Gmail pages using a stable cursor and an unrestricted date range', function () {
+    $account = historyAccount();
+    $account->update(['data' => ['sync_since' => 0, 'history_import' => 'all']]);
+    Http::fake(function ($r) {
+        $path = parse_url($r->url(), PHP_URL_PATH);
+        if (str_ends_with($path, '/profile')) {
+            return Http::response(['historyId' => 'anchor-1']);
+        }if (str_ends_with($path, '/messages')) {
+            return Http::response(['messages' => [['id' => 'old-1']], 'nextPageToken' => 'older-page']);
+        }
+
+        return Http::response(historyMessage('Old page'));
+    });
+    app(Mailboxes::class)->sync($account);
+    expect($account->fresh()->data['cursor'])->toBe('older-page');
+    expect($account->fresh()->status)->toBe('queued');
+    expect(MailLink::where('connection_id', $account->id)->count())->toBe(1);
+    Http::assertSent(fn ($r) => str_ends_with(parse_url($r->url(), PHP_URL_PATH), '/messages') && ! str_contains($r->url(), 'after%3A') && ! str_contains($r->url(), 'after:'));
+    (new SyncMailbox($account->id))->handle(app(Mailboxes::class));
+    Queue::assertPushed(SyncMailbox::class, fn ($job) => $job->queue === 'mail-history');
+    expect(MailLink::where('connection_id', $account->id)->count())->toBe(1);
+});
+
+it('queues full history for the owner and rejects another member', function () {
+    $account = historyAccount();
+    $account->update(['data' => ['history_id' => 'old-anchor']]);
+    test()->post(route('admin.workspace.mailboxes.history', $account->id), ['range' => 'all'])->assertRedirect();
+    expect($account->fresh()->data['sync_since'])->toBe(0);
+    expect($account->fresh()->data)->not->toHaveKey('history_id');
+    Queue::assertPushed(SyncMailbox::class);
+    $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
+    test()->actingAs($other, 'user')->postJson(route('admin.workspace.mailboxes.history', $account->id), ['range' => 'all'])->assertNotFound();
+});
+
+it('stores lead documents encrypted and protects download access', function () {
+    $org = Organization::create(['name' => 'Document client', 'user_id' => getDefaultAdmin()->id]);
+    test()->post(route('admin.workspace.documents.upload', $org->id), ['document' => UploadedFile::fake()->createWithContent('agreement.txt', 'Private agreement content')])->assertRedirect();
+    $doc = Record::where('kind', 'document')->where('organization_id', $org->id)->firstOrFail();
+    expect($doc->getRawOriginal('data'))->not->toContain('Private agreement content');
+    test()->get(route('admin.workspace.documents.download', [$org->id, $doc->id]))->assertOk()->assertContent('Private agreement content');
+    $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
+    test()->actingAs($other, 'user')->getJson(route('admin.workspace.documents.download', [$org->id, $doc->id]))->assertUnauthorized();
+});
+
+it('keeps an earlier matching conversation visible when its latest message is internal', function () {
+    $org = Organization::create(['name' => 'Buyer context', 'user_id' => getDefaultAdmin()->id]);
+    Person::create(['name' => 'Buyer', 'organization_id' => $org->id, 'user_id' => getDefaultAdmin()->id, 'emails' => [['value' => 'buyer@history.test', 'label' => 'work']], 'contact_numbers' => []]);
+    $account = historyAccount();
+    $old = historyMessage('Matching older message');
+    $old['threadId'] = 'same-thread';
+    app(Gmail::class)->persist($account, $old);
+    $new = historyMessage('Internal latest message');
+    $new['threadId'] = 'same-thread';
+    $new['internalDate'] = (string) (time() * 1000);
+    $new['payload']['headers'][1]['value'] = 'internal@company.test';
+    app(Gmail::class)->persist($account, $new);
+    test()->get(route('admin.workspace.inbox.index', ['organization' => $org->id]))->assertOk()->assertSee('Matching older message');
+    $link = MailLink::where('connection_id', $account->id)->where('remote_id', $old['id'])->first();
+    test()->get(route('admin.workspace.inbox.index', ['organization' => $org->id, 'message' => $link->id, 'panel' => 1]))->assertOk()->assertSee('Internal latest message')->assertSee('ws-embedded');
+});
+
+it('continues receiving new mail while older Gmail pages are importing', function () {
+    $account = historyAccount();
+    $account->update(['data' => ['sync_since' => 0, 'history_import' => 'all', 'cursor' => 'older-page', 'history_id' => 'anchor-0', 'bootstrap_history_id' => 'anchor-0']]);
+    Http::fake(function ($r) {
+        $path = parse_url($r->url(), PHP_URL_PATH);
+        if (str_ends_with($path, '/history')) {
+            return Http::response(['history' => [['messagesAdded' => [['message' => ['id' => 'new-message']]]]], 'historyId' => 'anchor-1']);
+        }
+        if (str_ends_with($path, '/messages')) {
+            return Http::response(['messages' => [['id' => 'old-message']], 'nextPageToken' => 'even-older-page']);
+        }
+        $message = historyMessage(str_ends_with($path, '/new-message') ? 'New during history' : 'Older message');
+        $message['id'] = basename($path);
+
+        return Http::response($message);
+    });
+    app(Mailboxes::class)->sync($account);
+    expect(MailLink::where('connection_id', $account->id)->count())->toBe(2);
+    expect($account->fresh()->data['history_id'])->toBe('anchor-1');
+    expect($account->fresh()->data['cursor'])->toBe('even-older-page');
+});
+
+it('downloads small inline Gmail attachments through the same private file access', function () {
+    $account = historyAccount();
+    $message = historyMessage('Inline agreement');
+    $message['payload']['parts'] = [['filename' => 'small.txt', 'mimeType' => 'text/plain', 'body' => ['data' => rtrim(strtr(base64_encode('Private inline file'), '+/', '-_'), '='), 'size' => 19]]];
+    app(Gmail::class)->persist($account, $message);
+    $link = MailLink::where('connection_id', $account->id)->first();
+    expect($link->metadata['attachments'][0]['id'])->toBe('inline:0.0');
+    Http::fake(['https://gmail.googleapis.com/gmail/v1/users/me/messages/*' => Http::response($message)]);
+    test()->get(route('admin.workspace.mail.attachment', [$link->id, 'inline:0.0']))->assertOk()->assertContent('Private inline file');
+});
+
+it('downloads provider attachments and rejects another mailbox owner before fetching bytes', function () {
+    $account = historyAccount();
+    $message = historyMessage('Download agreement');
+    app(Gmail::class)->persist($account, $message);
+    $link = MailLink::where('connection_id', $account->id)->first();
+    Http::fake(['https://gmail.googleapis.com/gmail/v1/users/me/messages/*/attachments/*' => Http::response(['data' => rtrim(strtr(base64_encode('Private PDF bytes'), '+/', '-_'), '=')])]);
+    test()->get(route('admin.workspace.mail.attachment', [$link->id, 'file-Download agreement']))->assertOk()->assertContent('Private PDF bytes');
+    $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
+    test()->actingAs($other, 'user')->getJson(route('admin.workspace.mail.attachment', [$link->id, 'file-Download agreement']))->assertNotFound();
+    Http::assertSentCount(1);
+});

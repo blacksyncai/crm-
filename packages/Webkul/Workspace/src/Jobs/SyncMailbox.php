@@ -27,19 +27,22 @@ class SyncMailbox implements ShouldQueue
 
     public function middleware(): array
     {
-        return [(new WithoutOverlapping('mailbox:'.$this->accountId))->expireAfter(180)->dontRelease()];
+        return [(new WithoutOverlapping('mailbox:'.$this->accountId))->shared()->expireAfter(180)->dontRelease()];
     }
 
     public function handle(Mailboxes $mailboxes): void
     {
         $account = Connection::query()->where('kind', 'mailbox')->find($this->accountId);
-        if (! $account) {
+        if (! $account || $account->status === 'paused') {
             return;
         }
         $account->update(['status' => 'syncing']);
         try {
             app(ConnectionAccess::class)->assertActive($account);
             $mailboxes->sync($account);
+            if (! empty($account->fresh()->data['cursor']) || ! empty($account->fresh()->data['history_page']) || ! empty($account->fresh()->data['reconcile_pending'])) {
+                self::dispatch($account->id)->onQueue('mail-history')->delay(now()->addSeconds(5));
+            }
         } catch (Throwable $exception) {
             $account->update(['status' => 'error', 'data' => array_merge($account->data ?? [], ['last_error' => 'Sync could not finish. Retry, or reconnect if access expired.'])]);
             throw $exception;

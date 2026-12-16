@@ -32,6 +32,7 @@ use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\StripeWebhookController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
+use Webkul\Workspace\Http\Middleware\EmbeddedWorkspace;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Platform\RecordObserver;
@@ -94,6 +95,7 @@ class WorkspaceServiceProvider extends ServiceProvider
             Route::post('authorize', [McpController::class, 'authorizeAccept'])->middleware('user')->name('admin.workspace.mcp.accept');
         });
         $this->app['router']->pushMiddlewareToGroup('web', ResumeMcpApproval::class);
+        $this->app['router']->pushMiddlewareToGroup('web', EmbeddedWorkspace::class);
         Route::get('/workspace-mcp/oauth/authorize', fn () => redirect()->to(route('admin.workspace.mcp.authorize').'?'.request()->getQueryString()))->middleware('web');
         Route::match(['get', 'post'], '/workspace-telephony/calls/{id}/{event}', [TelephonyController::class, 'callbackEvent'])->whereNumber('id')->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.callback');
         Route::match(['get', 'post'], '/workspace-telephony/inbound', [TelephonyController::class, 'incoming'])->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.inbound');

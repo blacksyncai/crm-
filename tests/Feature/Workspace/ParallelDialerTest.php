@@ -175,3 +175,12 @@ it('preserves the winning call when a connected callback arrives after hangup', 
     expect(Record::find($id)->status)->toBe('completed');
     expect(Record::find($id)->data['winner']['lead_id'])->toBe($target['lead_id']);
 });
+
+it('dials a selected recorded number and rejects an arbitrary override', function () {
+    $ids = parallelLeads(1);
+    $lead = Lead::find($ids[0]);
+    $lead->person->update(['contact_numbers' => [['value' => '+14155550101', 'label' => 'work'], ['value' => '+14155550888', 'label' => 'mobile']]]);
+    test()->postJson(route('admin.workspace.parallel.store'), ['lead_ids' => $ids, 'request_key' => (string) Str::uuid(), 'destinations' => [$ids[0] => '+14155550999']])->assertUnprocessable();
+    $id = test()->postJson(route('admin.workspace.parallel.store'), ['lead_ids' => $ids, 'request_key' => (string) Str::uuid(), 'destinations' => [$ids[0] => '+14155550888']])->assertOk()->json('id');
+    parallelCallback($id, 'answer', ['CallUUID' => 'agent-call-uuid-12345'])->assertOk()->assertSee('<Number>+14155550888</Number>', false)->assertDontSee('<Number>+14155550101</Number>', false);
+});

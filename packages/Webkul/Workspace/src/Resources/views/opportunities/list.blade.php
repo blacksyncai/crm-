@@ -16,7 +16,7 @@
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">@lang('workspace::app.opportunities.list-title')</h1>
             <div class="ws-page-actions">
-@if(bouncer()->hasPermission('settings.automation.data_transfer.imports.create'))<a class="ws-btn is-sm" href="{{ route('admin.settings.data_transfer.imports.create') }}">Upload leads CSV</a>@endif
+@if(bouncer()->hasPermission('workspace.edit'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.parallel.index',['source'=>'csv','pipeline'=>$pipeline->id]) }}">Upload leads CSV</a>@endif
 
 @if(bouncer()->hasPermission('workspace.edit'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.parallel.index', ['pipeline'=>$pipeline->id]) }}">Parallel dialer</a>@endif
 @if(bouncer()->hasPermission('workspace.settings'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Manage pipelines</a><a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">+ New pipeline</a>@endif

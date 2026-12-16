@@ -20,13 +20,16 @@ class Gmail
         return Http::withToken(app(Mailboxes::class)->token($account))->timeout(25)->withOptions(['allow_redirects' => false]);
     }
 
-    public function attachments(array $part): array
+    public function attachments(array $part, string $path = '0'): array
     {
         $items = [];
         if (! empty($part['filename']) && ! empty($part['body']['attachmentId'])) {
             $items[] = ['id' => $part['body']['attachmentId'], 'name' => mb_substr($part['filename'], 0, 255), 'mime' => $part['mimeType'] ?? 'application/octet-stream', 'size' => $part['body']['size'] ?? null];
-        }foreach ($part['parts'] ?? [] as $child) {
-            $items = array_merge($items, $this->attachments($child));
+        } elseif (! empty($part['filename']) && isset($part['body']['data'])) {
+            $items[] = ['id' => 'inline:'.$path, 'inline_path' => $path, 'name' => mb_substr($part['filename'], 0, 255), 'mime' => $part['mimeType'] ?? 'application/octet-stream', 'size' => $part['body']['size'] ?? null];
+        }
+        foreach ($part['parts'] ?? [] as $index => $child) {
+            $items = array_merge($items, $this->attachments($child, $path.'.'.$index));
         }
 
         return $items;
@@ -65,9 +68,12 @@ class Gmail
         }
         $response = $this->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/history', $query);
         if ($response->status() === 404) {
-            unset($state['history_id'],$state['history_page'],$state['cursor']);
-            $state['last_error'] = 'Gmail history cursor expired. A bounded reconciliation is queued.';
-            $account->update(['data' => $state, 'status' => 'degraded']);
+            unset($state['history_id'],$state['history_page'],$state['cursor'],$state['bootstrap_history_id']);
+            $state['sync_since'] = 0;
+            $state['history_import'] = 'all';
+            $state['reconcile_pending'] = true;
+            $state['last_error'] = 'Gmail history cursor expired. Mail history reconciliation is queued.';
+            $account->update(['data' => $state, 'status' => 'queued']);
 
             return 0;
         }

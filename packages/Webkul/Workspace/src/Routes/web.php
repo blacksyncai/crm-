@@ -14,6 +14,7 @@ use Webkul\Workspace\Http\Controllers\CustomerController;
 use Webkul\Workspace\Http\Controllers\EmailController;
 use Webkul\Workspace\Http\Controllers\IndustryController;
 use Webkul\Workspace\Http\Controllers\LeadController;
+use Webkul\Workspace\Http\Controllers\LeadDocumentController;
 use Webkul\Workspace\Http\Controllers\MailboxController;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\NativeAccountController;
@@ -274,9 +275,24 @@ Route::controller(CalendarController::class)->prefix('calendar')->group(function
 Route::controller(CommunicationCenterController::class)->prefix('mail-center')->group(function () {
     Route::post('compose', 'compose')->name('admin.workspace.mail.compose');
     Route::post('{id}/modify', 'modify')->whereNumber('id')->name('admin.workspace.mail.modify');
-    Route::get('{id}/attachments/{attachment}', 'attachment')->whereNumber('id')->name('admin.workspace.mail.attachment');
+    Route::get('{id}/attachments/{remoteAttachment}', 'attachment')->whereNumber('id')->name('admin.workspace.mail.attachment');
     Route::post('{id}/signature', 'signature')->whereNumber('id')->name('admin.workspace.mail.signature');
     Route::post('{id}/analyze', 'analyze')->whereNumber('id')->name('admin.workspace.mail.analyze');
     Route::post('{id}/draft', 'draftReply')->whereNumber('id')->name('admin.workspace.mail.draft');
     Route::post('actions/{id}', 'action')->whereNumber('id')->name('admin.workspace.mail.action');
 });
+
+Route::post('mailboxes/{id}/history', [MailboxController::class, 'history'])->whereNumber('id')->name('admin.workspace.mailboxes.history');
+Route::post('leads/{id}/documents', [LeadDocumentController::class, 'upload'])->whereNumber('id')->name('admin.workspace.documents.upload');
+Route::get('leads/{id}/documents/{documentId}', [LeadDocumentController::class, 'download'])->whereNumber(['id', 'documentId'])->name('admin.workspace.documents.download');
+Route::get('leads/{id}/activity-files/{legacyFileId}', [LeadDocumentController::class, 'legacy'])->whereNumber(['id', 'legacyFileId'])->name('admin.workspace.documents.legacy');
+
+Route::get('parallel-dialer-template', [ParallelDialerController::class, 'csvTemplate'])->name('admin.workspace.parallel.csv.template');
+Route::post('parallel-dialer-csv', [ParallelDialerController::class, 'csvPreview'])->name('admin.workspace.parallel.csv.upload');
+Route::get('parallel-dialer-csv/{id}', [ParallelDialerController::class, 'csvShow'])->whereNumber('id')->name('admin.workspace.parallel.csv.preview');
+Route::post('parallel-dialer-csv/{id}', [ParallelDialerController::class, 'csvCommit'])->whereNumber('id')->name('admin.workspace.parallel.csv.commit');
+Route::get('parallel-dialer-csv/{id}/progress', [ParallelDialerController::class, 'csvProgress'])->whereNumber('id')->name('admin.workspace.parallel.csv.progress');
+
+Route::post('parallel-dialer-ponds', [ParallelDialerController::class, 'savePond'])->name('admin.workspace.parallel.ponds.save');
+
+Route::get('mailboxes/{id}/progress', [MailboxController::class, 'progress'])->whereNumber('id')->name('admin.workspace.mailboxes.progress');
