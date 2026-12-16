@@ -9,10 +9,10 @@
 <summary style="cursor:pointer;font-size:20px;font-weight:600">{{ $pipeline?->name ?? 'New pipeline' }}</summary>
 <form method="POST" action="{{ $pipeline ? route('admin.workspace.pipelines.update',$pipeline->id) : route('admin.workspace.pipelines.store') }}" data-pipeline-editor>
 @csrf <input type="hidden" name="_pipeline_key" value="{{ $pipeline ? $pipeline->id : 'new' }}"> @if($pipeline) @method('PUT') @endif
-<div style="display:flex;flex-wrap:wrap;gap:16px;margin:20px 0"><label>Pipeline name<input class="ws-input" name="name" required maxlength="100" value="{{ $editing ? old('name') : $pipeline?->name }}"></label><label>Follow-up warning after (days)<input class="ws-input" name="rotten_days" type="number" required min="0" max="3650" value="{{ $editing ? old('rotten_days') : ($pipeline?->rotten_days ?? 14) }}"></label></div>
+<div style="display:flex;flex-wrap:wrap;gap:16px;margin:20px 0"><label>Pipeline name<input class="ws-input" name="name" required maxlength="100" value="{{ $editing ? old('name') : ($pipeline?->name ?? ($template ? $template['name'].' Sales' : '')) }}"></label><label>Follow-up warning after (days)<input class="ws-input" name="rotten_days" type="number" required min="0" max="3650" value="{{ $editing ? old('rotten_days') : ($pipeline?->rotten_days ?? 14) }}"></label></div>
 <p class="ws-muted">Each pipeline needs open stages, one Won outcome and one Lost outcome. Percentages determine weighted pipeline value. Stages with opportunities or history cannot be removed.</p>
 <div data-stage-rows>
-@foreach(($editing ? collect(old('stages', [])) : ($pipeline?->stages ?? collect([['name'=>'New prospect','code'=>'new','probability'=>10],['name'=>'Won','code'=>'won','probability'=>100],['name'=>'Lost','code'=>'lost','probability'=>0]]))) as $stage)
+@foreach(($editing ? collect(old('stages', [])) : ($pipeline?->stages ?? $templateStages ?? collect([['name'=>'New prospect','code'=>'new','probability'=>10],['name'=>'Won','code'=>'won','probability'=>100],['name'=>'Lost','code'=>'lost','probability'=>0]]))) as $stage)
 @php $row = (object)(is_array($stage)?$stage:$stage->toArray()); $type=$row->type ?? (in_array($row->code ?? '',['won','lost'])?$row->code:'open'); @endphp
 <div data-stage-row style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0">
 <input type="hidden" data-field="id" value="{{ $row->id ?? '' }}">

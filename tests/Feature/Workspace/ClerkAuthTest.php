@@ -11,6 +11,7 @@ use Webkul\User\Models\User;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Models\Invitation;
+use Webkul\Workspace\Models\Record;
 use Webkul\Workspace\Services\ClerkAuth;
 
 uses(DatabaseTransactions::class);
@@ -66,7 +67,7 @@ it('rejects unverified email and holds uninvited sign-ups for approval', functio
     Cache::flush();
     $token = clerkFixture('outsider@example.test');
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])
-        ->assertForbidden()->assertJsonPath('message', 'Your account is created. An admin needs to approve it before you can sign in; you can sign in as soon as they do.');
+        ->assertOk()->assertJsonPath('url', route('admin.workspace.onboarding.show'));
 
     $pending = User::where('email', 'outsider@example.test')->first();
     expect($pending->status)->toBe(0)
@@ -77,7 +78,13 @@ it('rejects unverified email and holds uninvited sign-ups for approval', functio
         ->and(DB::table('notifications')->where('user_id', getDefaultAdmin()->id)->where('action', 'signup_requested')->where('description', 'like', '%outsider@example.test%')->exists())->toBeTrue();
 
     // Trying again before approval still waits; once an admin activates them they are in.
-    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertForbidden();
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk()->assertJsonPath('url', route('admin.workspace.onboarding.show'));
+    test()->get(route('admin.workspace.onboarding.show'))->assertOk()->assertSee('awaiting review');
+    test()->post(route('admin.workspace.onboarding.save'), ['business_name' => 'Separate Mortgage Co', 'industry' => 'mortgage', 'team_size' => '2-5', 'goal' => 'inbound'])->assertRedirect();
+    expect(Record::where('kind', 'onboarding')->where('user_id', $pending->id)->first()->data['industry'])->toBe('mortgage');
+    expect(auth()->guard('user')->check())->toBeFalse();
+    test()->get(route('admin.workspace.leads.index'))->assertRedirect();
+    Record::where('kind', 'onboarding')->where('user_id', $pending->id)->delete();
     $pending->update(['status' => 1]);
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk();
 

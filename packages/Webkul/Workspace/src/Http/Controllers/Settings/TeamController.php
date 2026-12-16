@@ -15,6 +15,7 @@ use Webkul\User\Repositories\UserRepository;
 use Webkul\Workspace\Http\Controllers\Controller;
 use Webkul\Workspace\Mail\InvitationMail;
 use Webkul\Workspace\Repositories\InvitationRepository;
+use Webkul\Workspace\Repositories\RecordRepository;
 
 /**
  * Team members and invitations.
@@ -52,6 +53,7 @@ class TeamController extends Controller
 
         return view('workspace::settings.team', [
             'users' => $users,
+            'businessSetups' => $this->currentUser()->role?->permission_type === 'all' ? app(RecordRepository::class)->getModel()->where('kind', 'onboarding')->whereIn('user_id', $users->pluck('id'))->get()->keyBy('user_id') : collect(),
             'invitations' => $invitations,
             'roles' => $this->assignableRoles(),
             'allRoles' => $this->roleRepository->all(),

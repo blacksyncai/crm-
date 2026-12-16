@@ -310,7 +310,7 @@ it('invites teammates by email and lets them join', function () {
         'name' => 'New Person',
         'password' => 'a-strong-password',
         'password_confirmation' => 'a-strong-password',
-    ])->assertRedirect(route('admin.workspace.inbox.index'));
+    ])->assertRedirect(route('admin.workspace.onboarding.show'));
 
     $user = User::where('email', $email)->firstOrFail();
 

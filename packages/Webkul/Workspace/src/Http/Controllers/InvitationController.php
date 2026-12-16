@@ -86,7 +86,7 @@ class InvitationController extends Controller
 
         session()->flash('success', trans('workspace::app.team.join.welcome', ['app' => config('app.name')]));
 
-        return redirect()->route('admin.workspace.inbox.index');
+        return redirect()->route('admin.workspace.onboarding.show');
     }
 
     /**

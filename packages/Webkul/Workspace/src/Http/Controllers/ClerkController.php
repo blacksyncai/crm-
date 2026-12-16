@@ -5,6 +5,8 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
+use Webkul\Workspace\Repositories\InvitationRepository;
+use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\ClerkAuth;
 
 class ClerkController extends Controller
@@ -36,7 +38,14 @@ class ClerkController extends Controller
 
             return response()->json(['message' => $reason === 'setup_required' ? 'Complete your Clerk account setup before entering the CRM.' : 'Clerk could not verify this sign-in. Please sign in again.', 'reason' => $reason], 401);
         }
-        $user = $this->clerk->resolveUser($claims['sub']);
+        $user = $this->clerk->resolveUser($claims['sub'], true);
+        if (! $user->status) {
+            abort_if(auth()->guard('user')->check(), 409, 'Sign out before setting up a different account.');
+            request()->session()->regenerate();
+            session()->put('onboarding.identity', ['issuer' => $this->clerk->issuer(), 'subject' => $claims['sub'], 'sid' => $claims['sid'], 'expires' => time() + 3600]);
+
+            return response()->json(['url' => route('admin.workspace.onboarding.show')]);
+        }
         if (auth()->guard('user')->check() && auth()->guard('user')->id() !== $user->id) {
             return response()->json(['message' => 'Sign out of the current CRM account before connecting a different Clerk account.'], 409);
         }
@@ -46,6 +55,10 @@ class ClerkController extends Controller
 
         $resume = request()->session()->pull(ResumeMcpApproval::KEY);
         $url = is_string($resume) && str_starts_with($resume, route('admin.workspace.mcp.authorize').'?') ? $resume : (bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index'));
+
+        if (! $resume && app(InvitationRepository::class)->getModel()->where('user_id', $user->id)->whereNotNull('accepted_at')->exists() && ! app(RecordRepository::class)->getModel()->where('kind', 'onboarding')->where('user_id', $user->id)->exists()) {
+            $url = route('admin.workspace.onboarding.show');
+        }
 
         return response()->json(['url' => $url]);
     }

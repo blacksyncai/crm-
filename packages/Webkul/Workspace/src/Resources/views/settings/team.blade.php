@@ -25,6 +25,7 @@
         <div class="ws-callout">@include('workspace::partials.icon', ['name' => 'alert', 'size' => 16]) <span>@lang('workspace::app.team.mail-off')</span></div>
     @endif
 
+    <p class="ws-muted">Invitations add teammates to this CRM. Public sign-ups wait for approval; activating someone grants access according to the role and data scope you select. A new business requires a separate workspace.</p>
     <section class="ws-section">
         <header>
             <h2>@lang('workspace::app.team.members')</h2>
@@ -49,6 +50,7 @@
                                 <div>
                                     <strong>{{ $user->name }}</strong> @if ($user->id === $me->id)<span class="ws-tag">@lang('workspace::app.team.you')</span>@endif
                                     <small>{{ $user->email }}</small>
+                                    @if($setup = $businessSetups->get($user->id))<small>{{ $setup->data['business_name'] }} · {{ $setup->data['custom_industry'] ?: ((require base_path('packages/Webkul/Workspace/src/Config/onboarding.php'))[$setup->data['industry']]['name'] ?? $setup->data['industry']) }} · {{ $setup->data['team_size'] }} people</small>@endif
                                 </div>
                             </div>
                         </td>

@@ -17,7 +17,11 @@ class PipelineController extends Controller
     {
         abort_unless(bouncer()->hasPermission('workspace.settings'), 403);
 
-        return view('workspace::pipelines.index', ['pipelines' => $this->pipelines->getModel()->with('stages')->get()]);
+        $templates = require __DIR__.'/../../Config/onboarding.php';
+        $template = $templates[(string) request('template')] ?? null;
+        $templateStages = $template ? collect($template['stages'])->map(fn ($name, $index) => ['name' => $name, 'type' => 'open', 'probability' => min(90, 10 + $index * 15)])->push(['name' => $template['won'], 'type' => 'won', 'probability' => 100])->push(['name' => $template['lost'], 'type' => 'lost', 'probability' => 0]) : null;
+
+        return view('workspace::pipelines.index', ['template' => $template, 'templateStages' => $templateStages, 'pipelines' => $this->pipelines->getModel()->with('stages')->get()]);
     }
 
     public function save(?int $id = null)

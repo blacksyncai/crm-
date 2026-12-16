@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added business and industry onboarding with live stage previews, reviewed pipeline templates, and private administrator review of public access requests.
+
 * [feature] Added a public BlackSync website at the site root with a product tour of real CRM screens, calling, reports, tasks, AI agent and integration sections, and create-account and sign-in links.
 
 * [enhancement] Held accounts created from the website for admin approval: new Clerk sign-ups without an invitation start deactivated with no permissions, and admins are notified to activate them and pick a role.

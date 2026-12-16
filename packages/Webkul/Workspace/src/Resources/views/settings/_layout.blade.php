@@ -3,6 +3,7 @@
 @section('content')
     <div class="ws-settings">
         <nav class="ws-settings-nav">
+            <a href="{{ route('admin.workspace.onboarding.show') }}">Business & industry setup</a>
             <a href="{{ route('admin.workspace.mailboxes.index') }}">Email & calling</a>
             <a href="{{ route('admin.workspace.mcp.index') }}">ChatGPT & Claude</a>
             @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.phone_numbers.index') }}" class="{{ request()->routeIs('admin.workspace.phone_numbers.*') ? 'is-active' : '' }}">Phone numbers</a>@endif

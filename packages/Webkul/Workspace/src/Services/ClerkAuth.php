@@ -98,7 +98,7 @@ class ClerkAuth
         return $claims;
     }
 
-    public function resolveUser(string $subject)
+    public function resolveUser(string $subject, bool $allowPending = false)
     {
         $remote = $this->api('/users/'.rawurlencode($subject));
         abort_if(($remote['banned'] ?? false) || ($remote['locked'] ?? false), 403, 'This Clerk account is not active.');
@@ -107,7 +107,7 @@ class ClerkAuth
         $email = strtolower($primary['email_address']);
 
         $created = false;
-        $user = DB::transaction(function () use ($subject, $remote, $email, &$created) {
+        $user = DB::transaction(function () use ($subject, $remote, $email, $allowPending, &$created) {
             $identity = DB::table('workspace_clerk_identities')->where('issuer', $this->issuer())->where('clerk_user_id', $subject)->lockForUpdate()->first();
             $users = app(UserRepository::class);
             if ($identity) {
@@ -128,7 +128,7 @@ class ClerkAuth
                         $created = true;
                     }
                 }
-                abort_unless($created || (bool) $user->status, 403, 'Your CRM account is deactivated.');
+                abort_unless($created || ($allowPending && $user->role?->name === self::PENDING_ROLE) || (bool) $user->status, 403, 'Your CRM account is deactivated.');
                 $links = DB::table('workspace_clerk_identities')->where('user_id', $user->id)->lockForUpdate()->get();
                 if ($links->isNotEmpty()) {
                     // A different subject in the same instance must never replace an existing link.
@@ -149,6 +149,9 @@ class ClerkAuth
 
         if ($created) {
             $this->notifyAdmins($user);
+        }
+        if ($allowPending && ! $user->status && $user->role?->name === self::PENDING_ROLE) {
+            return $user;
         }
         if (! $user->status && $user->role?->name === self::PENDING_ROLE) {
             abort(403, 'Your account is created. An admin needs to approve it before you can sign in; you can sign in as soon as they do.');
