@@ -1,8 +1,9 @@
 @extends('workspace::layouts.app')
 @section('title', 'Parallel dialer')
 @section('content')
+<div style="flex:none;min-width:0">
 <div class="ws-page-head"><h1 class="ws-page-title">Parallel dialer</h1><p class="ws-muted">Ring up to ten selected leads. The first answer connects to you and the other calls are canceled. Voicemail can answer first.</p><a class="ws-btn" href="{{ route('admin.workspace.opportunities.index',['pipeline'=>$pipeline]) }}">Back to pipeline</a></div>
-<div class="ws-panel" style="padding:20px;margin:20px 0"><p>Choose This browser or Call my phone and a caller ID in the phone panel. With Call my phone, answer your own phone to begin ringing the selected leads.</p><form method="GET" class="ws-toolbar"><label>Pipeline<select class="ws-select" name="pipeline">@foreach($pipelines as $item)<option value="{{ $item->id }}" @selected($item->id==$pipeline)>{{ $item->name }}</option>@endforeach</select></label><input class="ws-input" name="q" value="{{ request('q') }}" placeholder="Search opportunities"><button class="ws-btn">Filter</button></form></div>
+<div style="padding:20px;margin:20px 0;border:1px solid var(--ws-border);border-radius:20px"><p>Choose This browser or Call my phone and a caller ID in the phone panel. With Call my phone, answer your own phone to begin ringing the selected leads.</p><form method="GET" class="ws-toolbar"><label>Pipeline<select class="ws-select" name="pipeline">@foreach($pipelines as $item)<option value="{{ $item->id }}" @selected($item->id==$pipeline)>{{ $item->name }}</option>@endforeach</select></label><input class="ws-input" name="q" value="{{ request('q') }}" placeholder="Search opportunities"><button class="ws-btn">Filter</button></form></div>
 <div class="ws-toolbar">
 @if(bouncer()->hasPermission('leads.create'))<a class="ws-btn" href="{{ route('admin.leads.create') }}">+ Add lead to a pipeline</a>@endif
 @if(bouncer()->hasPermission('settings.automation.data_transfer.imports.create'))<a class="ws-btn" href="{{ route('admin.settings.data_transfer.imports.create') }}">Upload leads CSV</a>@endif
@@ -10,7 +11,7 @@
 <p class="ws-muted">Add or import opportunities into the pipeline selected above, then select their phone numbers below. Choose Leads in the import wizard and use its sample CSV for the required columns.</p>
 <form id="parallel-form">
 <div class="ws-toolbar"><label>Maximum lines<select class="ws-select" id="parallel-lines"><option value="3">3 lines</option><option value="5" selected>5 lines</option><option value="8">8 lines</option><option value="10">10 lines</option></select></label><button class="ws-btn" type="button" id="parallel-select">Select next available</button><button class="ws-btn is-primary" id="parallel-start" type="submit">Start selected calls</button><button class="ws-btn" type="button" id="parallel-stop" hidden>Stop round</button></div>
-<p id="parallel-status" role="status">Select leads below. Up to 200 open opportunities are shown.</p><p id="parallel-error" class="ws-error" role="alert" hidden></p><div id="parallel-results" class="ws-panel" style="padding:16px;margin:16px 0" hidden></div>
+<p id="parallel-status" role="status">Select leads below. Up to 200 open opportunities are shown.</p><p id="parallel-error" class="ws-error" role="alert" hidden></p><div id="parallel-results" style="padding:16px;margin:16px 0" hidden></div>
 <div style="overflow-x:auto"><table class="ws-table" style="width:100%"><thead><tr><th>Select</th><th>Company / opportunity</th><th>Contact</th><th>Phone</th><th>Stage</th></tr></thead><tbody>@forelse($leads as $lead)<tr><td><input type="checkbox" name="lead_ids[]" value="{{ $lead->id }}" data-number="{{ app(\Webkul\Workspace\Services\ParallelDialer::class)->phone($lead->person) }}" aria-label="Select {{ $lead->person->organization->name }}"></td><td><a href="{{ route('admin.workspace.leads.view',$lead->person->organization_id) }}">{{ $lead->person->organization->name }}</a><div class="ws-muted">{{ $lead->title }}</div></td><td>{{ $lead->person->name }}</td><td>{{ app(\Webkul\Workspace\Services\ParallelDialer::class)->phone($lead->person) }}</td><td>{{ $lead->stage?->name }}</td></tr>@empty<tr><td colspan="5">No callable open opportunities match this pipeline.</td></tr>@endforelse</tbody></table></div>
 </form>
 <script>
@@ -55,4 +56,5 @@ window.addEventListener('DOMContentLoaded',()=>{
  if(batchId)poll();
 });
 </script>
+</div>
 @endsection

@@ -10,6 +10,7 @@ try{
  assert.deepEqual(await page.locator('#parallel-lines option').evaluateAll(options=>options.map(o=>o.value)),['3','5','8','10']);
  await page.locator('#parallel-lines').selectOption('3');await page.locator('#parallel-select').click();assert.equal(await page.locator('[name="lead_ids[]"]:checked').count(),3);
  await page.locator('#parallel-lines').selectOption('5');
+ assert.equal(await page.locator('form[method="GET"]').evaluate(form=>form.parentElement.scrollHeight<=form.parentElement.clientHeight+1),true,'Pipeline filters must not be clipped');
  await page.locator('#parallel-select').click();
  const selected=page.locator('[name="lead_ids[]"]:checked');assert.equal(await selected.count(),5);
  const targets=await selected.evaluateAll(boxes=>boxes.map((box,index)=>({lead_id:Number(box.value),organization_id:Number(new URL(box.closest('tr').querySelector('a').href).pathname.split('/').pop()),name:'Test company '+index,number:'+14155550'+(101+index)})));

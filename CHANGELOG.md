@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fixed] Kept the parallel dialer filters visible when long lead lists fill the workspace.
+
 * [enhancement] Added explicit three-, five-, eight- and ten-line dialing choices and direct lead creation and CSV import links from the dialing and pipeline screens.
 
 * [feature] Added selected-lead parallel dialing with five or ten lines, provider-managed first-answer bridging, caller-ID and suppression checks, call history, stop controls and automatic winner record display.
