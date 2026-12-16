@@ -27,6 +27,7 @@ use Webkul\Workspace\Exceptions\Handler;
 use Webkul\Workspace\Http\Controllers\IngestionController;
 use Webkul\Workspace\Http\Controllers\McpController;
 use Webkul\Workspace\Http\Controllers\NativeWebhookController;
+use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\StripeWebhookController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
@@ -93,6 +94,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::match(['get', 'post'], '/workspace-telephony/calls/{id}/{event}', [TelephonyController::class, 'callbackEvent'])->whereNumber('id')->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.callback');
         Route::match(['get', 'post'], '/workspace-telephony/inbound', [TelephonyController::class, 'incoming'])->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.inbound');
         Route::match(['get', 'post'], '/workspace-telephony/browser', [TelephonyController::class, 'browser'])->middleware(['signed', 'throttle:120,1'])->name('workspace.telephony.browser');
+
+        Route::post('/workspace-telephony/parallel/{id}/{event}', [ParallelDialerController::class, 'callback'])->whereNumber('id')->middleware(['signed', 'throttle:600,1'])->name('workspace.parallel.callback');
 
         // Personal mailbox copies stay private even when opened through older mail routes.
         $this->app->booted(function () {

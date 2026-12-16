@@ -22,6 +22,7 @@ use Webkul\Workspace\Http\Controllers\OperationsController;
 use Webkul\Workspace\Http\Controllers\OpportunityAgentController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
 use Webkul\Workspace\Http\Controllers\OpportunityProfileController;
+use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\PhoneController;
 use Webkul\Workspace\Http\Controllers\PipelineController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
@@ -37,6 +38,11 @@ use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 
 Route::get('', [CommunicationCenterController::class, 'index'])->name('admin.workspace.inbox.index');
+
+Route::get('parallel-dialer', [ParallelDialerController::class, 'index'])->name('admin.workspace.parallel.index');
+Route::post('parallel-dialer', [ParallelDialerController::class, 'store'])->name('admin.workspace.parallel.store');
+Route::get('parallel-dialer/{id}', [ParallelDialerController::class, 'show'])->whereNumber('id')->name('admin.workspace.parallel.show');
+Route::delete('parallel-dialer/{id}', [ParallelDialerController::class, 'stop'])->whereNumber('id')->name('admin.workspace.parallel.stop');
 
 Route::get('pipelines', [PipelineController::class, 'index'])->name('admin.workspace.pipelines.index');
 Route::post('pipelines', [PipelineController::class, 'save'])->name('admin.workspace.pipelines.store');

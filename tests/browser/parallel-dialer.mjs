@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {chromium} from '@playwright/test';
+const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(15000);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/phone/state',r=>r.fulfill({json:{configured:false,preferences:{}}}));
+ await page.goto('http://localhost:3000/admin/login');await page.locator('[name=email]').fill('admin@example.com');await page.locator('[name=password]').fill('admin123');await page.getByRole('button',{name:'Sign In',exact:true}).click();await page.waitForURL(/admin\/(dashboard|workspace)/);
+ await page.goto('http://localhost:3000/admin/workspace/parallel-dialer?pipeline=2');
+ await page.locator('#parallel-select').click();
+ const selected=page.locator('[name="lead_ids[]"]:checked');assert.equal(await selected.count(),5);
+ const targets=await selected.evaluateAll(boxes=>boxes.map((box,index)=>({lead_id:Number(box.value),organization_id:Number(new URL(box.closest('tr').querySelector('a').href).pathname.split('/').pop()),name:'Test company '+index,number:'+14155550'+(101+index)})));
+ let posts=0,stops=0;
+ const payload={id:777,status:'ready',mode:'browser',targets,winner:null,winner_url:null};
+ await page.route('**/parallel-dialer',async r=>{if(r.request().method()==='POST'){posts++;assert.equal(r.request().postDataJSON().lead_ids.length,5);return r.fulfill({json:payload})}return r.continue()});
+ await page.route('**/parallel-dialer/777',r=>{if(r.request().method()==='DELETE'){stops++;return r.fulfill({json:{status:'canceled'}})}return r.fulfill({json:{...payload,status:'connected',winner:targets[2],winner_url:'http://localhost:3000/admin/workspace/leads/'+targets[2].organization_id}})});
+ await page.evaluate(()=>{window.dialed=[];window.wsPhone.dialBatch=async id=>window.dialed.push(id);window.wsPhone.hangup=()=>{window.didHangup=true}});
+ await page.locator('#parallel-start').click();
+ await page.locator('#ws-lead-overlay:not([hidden])').waitFor();
+ assert.match(await page.locator('#ws-lead-frame').getAttribute('src'),new RegExp('/leads/'+targets[2].organization_id+'\\?panel=1'));
+ await page.frameLocator('#ws-lead-frame').locator('body.ws-embedded').waitFor();
+ assert.equal(await page.frame({url:/panel=1/}).evaluate(()=>window.wsPhone===window.parent.wsPhone),true,'The record drawer must reuse the active parent phone');
+ assert.deepEqual(await page.evaluate(()=>window.dialed),[777]);assert.equal(posts,1);
+ assert.match(page.url(),/parallel-dialer/,'The active phone page must not navigate away');
+ await page.getByRole('button',{name:'Close lead details',exact:true}).click();
+ await page.locator('#parallel-stop').click();await page.getByRole('status').filter({hasText:'Round stopped.'}).waitFor();assert.equal(stops,1);assert.equal(await page.evaluate(()=>window.didHangup),true);
+ await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.deepEqual(errors,[]);
+ console.log('PASS five selected calls, one submission, winner drawer without navigation, stop and mobile layout; provider mocked');
+}finally{await browser.close()}

@@ -51,6 +51,7 @@ return [
         'key' => 'workspace.edit',
         'name' => 'workspace::app.acl.edit',
         'route' => [
+            'admin.workspace.parallel.index', 'admin.workspace.parallel.store', 'admin.workspace.parallel.show', 'admin.workspace.parallel.stop',
             'admin.workspace.industries.store', 'admin.workspace.industries.update', 'admin.workspace.industries.bulk', 'admin.workspace.industries.classify',
             'admin.workspace.operations.profile', 'admin.workspace.customers.create', 'admin.workspace.customers.save', 'admin.workspace.assets.save', 'admin.workspace.assets.sync',
             'admin.workspace.calendar.update', 'admin.workspace.calendar.create', 'admin.workspace.calendar.cancel',

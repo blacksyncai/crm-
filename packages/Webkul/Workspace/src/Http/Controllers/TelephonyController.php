@@ -14,6 +14,7 @@ use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\Connections;
+use Webkul\Workspace\Services\ParallelDialer;
 use Webkul\Workspace\Services\Plivo;
 
 class TelephonyController extends Controller
@@ -114,6 +115,11 @@ class TelephonyController extends Controller
         $plivo = app(Plivo::class);
         $userId = $plivo->userForEndpoint((string) request('From'));
         abort_unless($userId, 403);
+        if ($batchId = request('X-PH-Batch')) {
+            abort_unless(ctype_digit((string) $batchId), 422);
+
+            return $this->xml(app(ParallelDialer::class)->answer((int) $batchId, $userId));
+        }
         $digits = preg_replace('/\D/', '', (string) (request('X-PH-Dest') ?: preg_replace('/@.*/', '', (string) request('To'))));
         $to = '+'.$digits;
         abort_unless(preg_match('/^\+[1-9][0-9]{7,14}$/', $to), 422);

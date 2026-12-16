@@ -11,7 +11,9 @@
     <div class="ws-page-head">
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">@lang('workspace::app.opportunities.title', ['pipeline' => $pipeline->name])</h1>
-            <div class="ws-page-actions">@if(bouncer()->hasPermission('workspace.settings'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Manage pipelines</a><a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">+ New pipeline</a>@endif
+            <div class="ws-page-actions">
+@if(bouncer()->hasPermission('workspace.edit'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.parallel.index', ['pipeline'=>$pipeline->id]) }}">Parallel dialer</a>@endif
+@if(bouncer()->hasPermission('workspace.settings'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Manage pipelines</a><a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">+ New pipeline</a>@endif
 @if($canEdit)<form method="POST" action="{{ route('admin.workspace.assets.sync') }}">@csrf<input type="hidden" name="pipeline_id" value="{{ $pipeline->id }}"><button class="ws-btn is-sm" title="Refresh company images from recorded websites">Sync logos</button></form>@endif
                 <div class="ws-btn-group">
                     <a class="ws-btn is-sm is-active" href="{{ route('admin.workspace.opportunities.index', $filters) }}">@include('workspace::partials.icon', ['name' => 'columns', 'size' => 14]) @lang('workspace::app.nav.pipeline')</a>

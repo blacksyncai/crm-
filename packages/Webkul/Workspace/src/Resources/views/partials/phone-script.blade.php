@@ -2,6 +2,11 @@
 (function () {
     'use strict';
 
+    if (document.body.classList.contains('ws-embedded')) {
+        try { window.wsPhone = window.parent.wsPhone; } catch (e) {}
+        return;
+    }
+
     const root = document.querySelector('[data-ws-phone]');
     if (! root || ! window.ws) return;
 
@@ -369,6 +374,19 @@
     }
 
     window.wsPhone = {
+        dialBatch: async function (id) {
+            if (placingCall || activeCall) throw new Error('Finish the current call first.');
+            placingCall = true;
+            try {
+                openPanel();
+                if (! state) await load();
+                if (! state || state.preferences.mode !== 'browser') throw new Error('Select browser calling in the phone panel.');
+                await login();
+                showCall('Parallel dialing');
+                if (! client.call('parallel', { 'X-PH-Batch': String(id) })) { endCall(); throw new Error('The browser call could not start.'); }
+            } finally { placingCall = false; }
+        },
+        hangup: function () { if (client) client.hangup(); endCall('Call ended'); },
         dial: function (number, organizationId) {
             openPanel();
             numberInput.value = number || '';

@@ -15,7 +15,9 @@
     <div class="ws-page-head">
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">@lang('workspace::app.opportunities.list-title')</h1>
-            <div class="ws-page-actions">@if(bouncer()->hasPermission('workspace.settings'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Manage pipelines</a><a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">+ New pipeline</a>@endif
+            <div class="ws-page-actions">
+@if(bouncer()->hasPermission('workspace.edit'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.parallel.index', ['pipeline'=>$pipeline->id]) }}">Parallel dialer</a>@endif
+@if(bouncer()->hasPermission('workspace.settings'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Manage pipelines</a><a class="ws-btn is-sm" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">+ New pipeline</a>@endif
                 <div class="ws-btn-group">
                     <a class="ws-btn is-sm" href="{{ route('admin.workspace.opportunities.index', \Illuminate\Support\Arr::except($filters, ['stage'])) }}">@include('workspace::partials.icon', ['name' => 'columns', 'size' => 14]) @lang('workspace::app.nav.pipeline')</a>
                     <a class="ws-btn is-sm is-active" href="{{ route('admin.workspace.opportunities.list', $filters) }}">@include('workspace::partials.icon', ['name' => 'list', 'size' => 14]) @lang('workspace::app.nav.list')</a>
