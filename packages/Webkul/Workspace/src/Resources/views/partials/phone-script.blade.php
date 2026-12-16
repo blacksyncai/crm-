@@ -210,6 +210,7 @@
     function login() {
         if (loginPromise) return loginPromise;
         loginPromise = (async function () {
+            if (navigator.onLine === false) throw new Error('Your browser is reporting that it is offline. Reconnect your browser, then try again, or choose Call my phone to use phone-to-phone calling instead.');
             await loadSdk();
             const credentials = await ws.request('POST', urls.token);
             const sdk = new window.Plivo({ debug: 'ERROR', permOnClick: true, enableTracking: true, closeProtection: true, codecs: ['OPUS', 'PCMU'] });
@@ -218,7 +219,7 @@
             await new Promise(function (resolve, reject) {
                 const timeout = setTimeout(() => reject(new Error('Signing in to the phone service timed out. Try again.')), 15000);
                 client.on('onLogin', function () { clearTimeout(timeout); resolve(); });
-                client.on('onLoginFailed', function (cause) { clearTimeout(timeout); reject(new Error('The phone service refused the sign-in' + (cause ? ' (' + cause + ')' : '') + '.')); });
+                client.on('onLoginFailed', function (cause) { clearTimeout(timeout); reject(new Error(String(cause || '').toLowerCase().includes('no internet') ? 'The browser phone cannot reach the calling service. Reconnect your browser or choose Call my phone. VPN, firewall or browser offline settings may block this connection.' : 'The phone service refused the sign-in' + (cause ? ' (' + cause + ')' : '') + '.')); });
                 client.login(credentials.username, credentials.password);
             });
             applyDevices();

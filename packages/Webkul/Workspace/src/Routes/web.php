@@ -23,6 +23,7 @@ use Webkul\Workspace\Http\Controllers\OpportunityAgentController;
 use Webkul\Workspace\Http\Controllers\OpportunityController;
 use Webkul\Workspace\Http\Controllers\OpportunityProfileController;
 use Webkul\Workspace\Http\Controllers\PhoneController;
+use Webkul\Workspace\Http\Controllers\PipelineController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
@@ -36,6 +37,10 @@ use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 
 Route::get('', [CommunicationCenterController::class, 'index'])->name('admin.workspace.inbox.index');
+
+Route::get('pipelines', [PipelineController::class, 'index'])->name('admin.workspace.pipelines.index');
+Route::post('pipelines', [PipelineController::class, 'save'])->name('admin.workspace.pipelines.store');
+Route::put('pipelines/{id}', [PipelineController::class, 'save'])->whereNumber('id')->name('admin.workspace.pipelines.update');
 
 Route::get('search', SearchController::class)->name('admin.workspace.search');
 

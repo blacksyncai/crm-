@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added pipeline creation and stage management to the workspace, including ordering, probabilities and protected historical stages.
+
+* [fixed] Detected browser offline state before phone registration and explained the available phone-to-phone calling alternative.
+
 * [fixed] Completed Clerk organization selection, password-reset and MFA tasks before attempting CRM sign-in, preventing pending sessions from getting stuck on a generic verification error.
 
 * [fixed] Added a bounded Clerk application migration using verified matching email addresses, preserving existing CRM accounts, roles and original identity links. Provider sessions and caches are isolated by application, and identity writes from older replicas retain their source application during deployment.
