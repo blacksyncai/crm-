@@ -282,7 +282,7 @@ abstract class Toolkit
     /** Applies tag changes to a company, contact or deal and returns the resulting tag list. */
     protected function applyTags(string $entity, int $id, ?array $set, array $add = [], array $remove = []): array
     {
-        $clean = fn (array $tags) => collect($tags)->map(fn ($tag) => trim(mb_substr((string) $tag, 0, 60)))->filter()->unique(fn ($tag) => mb_strtolower($tag))->values();
+        $clean = fn ($tags) => collect($tags)->map(fn ($tag) => trim(mb_substr((string) $tag, 0, 60)))->filter()->unique(fn ($tag) => mb_strtolower($tag))->values();
 
         if ($entity === 'company') {
             $current = DB::table('workspace_lead_labels')->where('organization_id', $id)->pluck('label');

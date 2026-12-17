@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Webkul\Activity\Models\ActivityProxy;
 use Webkul\Contact\Repositories\OrganizationRepository;
-use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Workspace\Mcp\Context;
 use Webkul\Workspace\Mcp\S;
 use Webkul\Workspace\Mcp\Snapshot;
@@ -154,7 +153,7 @@ class Companies extends Toolkit
         Event::dispatch('contacts.organization.create.before');
         $organization = app(OrganizationRepository::class)->create(['entity_type' => 'organizations', 'name' => trim($a['name']), 'user_id' => $owner, 'address' => isset($a['address']) ? ['address' => $a['address']] : null]);
         Event::dispatch('contacts.organization.create.after', $organization);
-        app(AttributionService::class)->touch($organization->id, $this->sourceCode($a['source'] ?? null) ?? 'ai_assistant', 'mcp:'.$organization->id, 'lead.created');
+        app(AttributionService::class)->touch($organization->id, $this->sourceCode($a['source'] ?? null) ?? 'api', 'mcp:'.$organization->id, 'lead.created');
         app(LeadStatusRepository::class)->assign([$organization->id], $statusId ?? app(LeadStatusRepository::class)->ordered()->first()?->id);
         $this->saveProfile($organization->id, $a);
         $tags = $this->touchesTags($a) ? $this->applyTags('company', $organization->id, $a['tags'] ?? null, $a['add_tags'] ?? []) : [];

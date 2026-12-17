@@ -81,7 +81,7 @@ it('advertises itself to ChatGPT and Claude', function () {
     mcp($key, 'initialize', ['protocolVersion' => '2025-06-18'])
         ->assertOk()
         ->assertJsonPath('result.protocolVersion', '2025-06-18')
-        ->assertJsonPath('result.serverInfo.name', 'BlackSync CRM');
+        ->assertJsonPath('result.serverInfo.name', 'blacksync-crm');
 
     $tools = collect(mcp($key, 'tools/list')->json('result.tools'))->keyBy('name');
 
@@ -217,7 +217,7 @@ it('sends a signed-out user back to the approval page after login', function () 
 
     test()->actingAs($user, 'user');
 
-    test()->get($authorize)->assertOk()->assertSee('Also allow changes');
+    test()->get($authorize)->assertOk()->assertSee('Make changes')->assertSee('grant_write', false);
 
     $approval = test()->post(route('admin.workspace.mcp.accept'), ['client_id' => $client, 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback', 'response_type' => 'code', 'code_challenge' => str_repeat('A', 43), 'code_challenge_method' => 'S256', 'state' => 's', 'decision' => 'allow', 'grant_write' => 1]);
 
@@ -245,4 +245,56 @@ it('exposes scoped sources and customers while keeping finance and native accoun
     expect(mcpTool($key, 'get_native_snapshot', ['connection_id' => $account->id, 'resource' => 'calls'])['error'])->toBeTrue();
     expect(mcpTool($key, 'get_revenue_metrics')['error'])->toBeTrue();
     Http::assertNothingSent();
+});
+
+it('manages companies, contacts, opportunities and tasks over MCP with audit and undo', function () {
+    $user = mcpUser();
+    securityTestPipeline();
+    test()->actingAs($user, 'user')->postJson(route('admin.workspace.mcp.create'), ['name' => 'Manager', 'access' => 'manage'])->assertOk();
+    $key = session('mcp_new_key');
+    auth()->guard('user')->logout();
+
+    $names = collect(mcp($key, 'tools/list')->json('result.tools'))->pluck('name');
+    expect($names)->toContain('create_company', 'update_opportunity', 'merge_contacts', 'create_pipeline', 'undo_ai_change');
+
+    $company = mcpTool($key, 'create_company', ['name' => 'Fred Brokers '.uniqid(), 'contact' => ['name' => 'Fred Stone', 'email' => uniqid('fred-').'@example.test'], 'opportunity' => ['title' => 'Fred onboarding', 'value' => 900]]);
+    expect($company['error'])->toBeFalse()->and($company['structured']['action'])->toBe('created');
+    $dealId = $company['structured']['opportunity_id'];
+
+    $again = mcpTool($key, 'create_company', ['name' => $company['structured']['name']]);
+    expect($again['structured']['duplicate'])->toBeTrue();
+
+    $won = mcpTool($key, 'move_opportunity', ['opportunity_id' => $dealId, 'stage' => 'won']);
+    expect($won['structured']['changes']['status'])->toBe(['from' => 'open', 'to' => 'won']);
+
+    $task = mcpTool($key, 'create_task', ['title' => 'Onboard Fred', 'opportunity_id' => $dealId, 'due_at' => now()->addDay()->toDateString()]);
+    expect($task['error'])->toBeFalse()->and(DB::table('lead_activities')->where('lead_id', $dealId)->where('activity_id', $task['structured']['id'])->exists())->toBeTrue();
+
+    $update = mcpTool($key, 'update_company', ['company_id' => $company['structured']['id'], 'lifecycle' => 'customer', 'add_tags' => ['vip']]);
+    expect($update['structured']['changes']['lifecycle']['to'])->toBe('customer');
+
+    $preview = mcpTool($key, 'delete_company', ['company_id' => $company['structured']['id']]);
+    expect($preview['structured']['status'])->toBe('confirmation_required')
+        ->and(DB::table('organizations')->where('id', $company['structured']['id'])->exists())->toBeTrue();
+    $deleted = mcpTool($key, 'delete_company', ['company_id' => $company['structured']['id'], 'confirm_token' => $preview['structured']['confirm_token']]);
+    expect(DB::table('organizations')->where('id', $company['structured']['id'])->exists())->toBeFalse();
+
+    $undo = mcpTool($key, 'undo_ai_change', ['audit_id' => $deleted['structured']['audit_id']]);
+    mcpTool($key, 'undo_ai_change', ['audit_id' => $deleted['structured']['audit_id'], 'confirm_token' => $undo['structured']['confirm_token']]);
+    expect(DB::table('organizations')->where('id', $company['structured']['id'])->exists())->toBeTrue()
+        ->and(DB::table('workspace_mcp_calls')->where('user_id', $user->id)->where('tool', 'create_company')->where('status', 'ok')->exists())->toBeTrue();
+});
+
+it('keeps read-only connections from changing records and replays idempotent calls', function () {
+    $user = mcpUser();
+    $read = mcpKey($user, false);
+    expect(collect(mcp($read, 'tools/list')->json('result.tools'))->pluck('name'))->not->toContain('create_company');
+    $denied = mcpTool($read, 'create_company', ['name' => 'Nope '.uniqid()]);
+    expect($denied['error'])->toBeTrue();
+
+    $write = mcpKey($user, true);
+    $first = mcpTool($write, 'create_company', ['name' => 'Idem '.uniqid(), 'idempotency_key' => 'key-'.uniqid()]);
+    $args = ['name' => $first['structured']['name'], 'idempotency_key' => DB::table('workspace_mcp_calls')->where('tool', 'create_company')->latest('id')->value('idempotency_key')];
+    $second = mcpTool($write, 'create_company', $args);
+    expect($second['structured']['id'])->toBe($first['structured']['id'])->and($second['structured']['replayed'] ?? false)->toBeTrue();
 });

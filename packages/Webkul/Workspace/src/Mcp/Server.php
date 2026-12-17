@@ -14,10 +14,7 @@ use Webkul\Workspace\Mcp\Tools\Activities;
 use Webkul\Workspace\Mcp\Tools\Companies;
 use Webkul\Workspace\Mcp\Tools\Contacts;
 use Webkul\Workspace\Mcp\Tools\Deals;
-use Webkul\Workspace\Mcp\Tools\Insights;
 use Webkul\Workspace\Mcp\Tools\Legacy;
-use Webkul\Workspace\Mcp\Tools\Services;
-use Webkul\Workspace\Mcp\Tools\Views;
 use Webkul\Workspace\Mcp\Tools\Workspace;
 
 /**
@@ -28,7 +25,7 @@ class Server
 {
     public const VERSION = '2.0.0';
 
-    public const PROVIDERS = [Legacy::class, Workspace::class, Companies::class, Contacts::class, Deals::class, Activities::class, Views::class, Services::class, Insights::class];
+    public const PROVIDERS = [Legacy::class, Workspace::class, Companies::class, Contacts::class, Deals::class, Activities::class];
 
     /** Keys whose values never leave the server or enter the audit log. */
     protected const SECRET = '/pass(word)?|secret|token|api[_-]?key|credential|authorization|refresh|cookie|signature/i';

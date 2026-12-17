@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Webkul\Activity\Models\ActivityProxy;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Contact\Repositories\PersonRepository;
@@ -470,7 +471,7 @@ class Contacts extends Toolkit
                     }
                 });
             } catch (\Throwable $e) {
-                $report['errors'][] = ['row' => $index + 1, 'name' => $row['name'], 'error' => $e instanceof \Symfony\Component\HttpKernel\Exception\HttpException ? $e->getMessage() : 'Could not import this row.'];
+                $report['errors'][] = ['row' => $index + 1, 'name' => $row['name'], 'error' => $e instanceof HttpException ? $e->getMessage() : 'Could not import this row.'];
             }
         }
         if ($c && ! $dry && $undo) {

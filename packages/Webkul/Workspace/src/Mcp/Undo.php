@@ -42,10 +42,10 @@ class Undo
     {
         $done = [];
         foreach ($undo['steps'] ?? [] as $step) {
-            if (! Schema::hasTable($step['table'])) {
+            if ($step['op'] !== 'snapshot' && ! Schema::hasTable($step['table'])) {
                 continue;
             }
-            $columns = array_flip(Schema::getColumnListing($step['table']));
+            $columns = $step['op'] === 'snapshot' ? [] : array_flip(Schema::getColumnListing($step['table']));
             switch ($step['op']) {
                 case 'update':
                     $values = array_intersect_key($step['values'], $columns);

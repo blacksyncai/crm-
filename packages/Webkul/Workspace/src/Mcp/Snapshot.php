@@ -15,7 +15,7 @@ class Snapshot
     public static function company(int $id): array
     {
         $tables = ['organizations' => ['id' => $id], 'attribute_values' => ['entity_type' => 'organizations', 'entity_id' => $id]];
-        foreach (['workspace_organization_statuses', 'workspace_lead_labels', 'workspace_lead_profiles', 'workspace_communications', 'workspace_attribution_events', 'workspace_organization_activities', 'workspace_ai_briefs', 'workspace_records', 'workspace_customers', 'workspace_blacksync_fits', 'workspace_industry_assignments'] as $table) {
+        foreach (['workspace_organization_statuses', 'workspace_lead_labels', 'workspace_lead_profiles', 'workspace_communications', 'workspace_attribution_events', 'workspace_organization_activities', 'workspace_ai_briefs', 'workspace_records', 'workspace_customers', 'workspace_blacksync_fits'] as $table) {
             $tables[$table] = ['organization_id' => $id];
         }
 

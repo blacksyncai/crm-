@@ -3,14 +3,11 @@
 namespace Webkul\Workspace\Http\Controllers;
 
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Contact\Repositories\PersonRepository;
@@ -19,6 +16,7 @@ use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\OpportunityAgent;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Mcp\Context;
+use Webkul\Workspace\Mcp\Dashboard;
 use Webkul\Workspace\Mcp\Server;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Platform\NativeClient;
@@ -230,7 +228,7 @@ class McpController extends Controller
 
     public function index()
     {
-        return view('workspace::settings.mcp', app(\Webkul\Workspace\Mcp\Dashboard::class)->data($this->currentUser()));
+        return view('workspace::settings.mcp', app(Dashboard::class)->data($this->currentUser()));
     }
 
     /** Runs one of the original tools; used by the Legacy tool provider. */

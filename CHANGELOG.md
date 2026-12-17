@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Expanded the MCP server for ChatGPT, Claude and other AI agents with read, change and full-management access: search, create, update, delete and merge companies and contacts, create and move opportunities, mark them won or lost, design pipelines, add notes, calls, tasks, follow-ups and tickets, assign records and bulk-import contacts with duplicate detection. Every change returns record ids with previous and new values, is logged, can be repeated safely with an idempotency key and can be undone; deletes, merges and large bulk changes ask for confirmation first.
+
+* [feature] Added Settings → AI Integrations with connection status, setup steps, per-connection access, revoke, available tools, recent AI activity and diagnostics.
+
+* [bug] Fixed AI connector approval granting read-only access even when "allow changes" was ticked.
+
 * [feature] Added business and industry onboarding with live stage previews, reviewed pipeline templates, and private administrator review of public access requests.
 
 * [feature] Added a public BlackSync website at the site root with a product tour of real CRM screens, calling, reports, tasks, AI agent and integration sections, and create-account and sign-in links.
