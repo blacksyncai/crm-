@@ -22,6 +22,7 @@ return [
             'admin.workspace.mcp.index',
             'admin.workspace.mcp.create',
             'admin.workspace.mcp.revoke',
+            'admin.workspace.mcp.access',
             'admin.workspace.mcp.authorize',
             'admin.workspace.mcp.accept',
             'admin.workspace.inbox.index',

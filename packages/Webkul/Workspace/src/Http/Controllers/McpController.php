@@ -18,6 +18,8 @@ use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\OpportunityAgent;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
+use Webkul\Workspace\Mcp\Context;
+use Webkul\Workspace\Mcp\Server;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Platform\NativeClient;
 use Webkul\Workspace\Platform\RevenueMetrics;
@@ -29,11 +31,20 @@ use Webkul\Workspace\Services\WebsiteScanner;
 /** Stateless Streamable HTTP MCP, with revocable tokens and OAuth 2.1 / PKCE. */
 class McpController extends Controller
 {
+    /** read: look only. write: routine record changes. manage: deletes, merges, bulk, pipelines, sending and billing actions. */
+    public const SCOPES = ['read', 'write', 'manage'];
+
     public function __construct(protected ConnectionRepository $connections) {}
+
+    /** The most a user's role allows a connection to be granted. */
+    public static function grantable(): array
+    {
+        return bouncer()->hasPermission('workspace.edit') ? self::SCOPES : ['read'];
+    }
 
     public function protectedResource()
     {
-        return response()->json(['resource' => url('/mcp'), 'authorization_servers' => [url('/')], 'scopes_supported' => ['read', 'write'], 'bearer_methods_supported' => ['header']]);
+        return response()->json(['resource' => url('/mcp'), 'authorization_servers' => [url('/')], 'scopes_supported' => self::SCOPES, 'bearer_methods_supported' => ['header'], 'resource_name' => 'BlackSync CRM', 'resource_documentation' => route('admin.workspace.mcp.index')]);
     }
 
     public function metadata()
@@ -42,7 +53,8 @@ class McpController extends Controller
             'issuer' => url('/'), 'authorization_endpoint' => route('admin.workspace.mcp.authorize'), 'token_endpoint' => url('/workspace-mcp/oauth/token'),
             'registration_endpoint' => url('/workspace-mcp/oauth/register'), 'response_types_supported' => ['code'],
             'grant_types_supported' => ['authorization_code', 'refresh_token'], 'code_challenge_methods_supported' => ['S256'],
-            'token_endpoint_auth_methods_supported' => ['none'], 'scopes_supported' => ['read', 'write'],
+            'token_endpoint_auth_methods_supported' => ['none'], 'scopes_supported' => self::SCOPES,
+            'revocation_endpoint' => url('/workspace-mcp/oauth/revoke'), 'revocation_endpoint_auth_methods_supported' => ['none'],
         ]);
     }
 
@@ -66,13 +78,13 @@ class McpController extends Controller
         $client = $this->connections->getModel()->newQuery()->where('kind', 'oauth_client')->where('address', request('client_id'))->firstOrFail();
         abort_unless(in_array(request('redirect_uri'), $client->data['redirect_uris'] ?? [], true), 400, 'Unregistered redirect URI.');
         abort_if(request('resource') && request('resource') !== url('/mcp'), 400, 'Invalid resource.');
-        $scopes = array_values(array_unique(array_merge(['read'], array_filter(explode(' ', request('scope', 'read'))))));
-        abort_unless(! array_diff($scopes, ['read', 'write']), 400, 'Unsupported scope.');
-        if (in_array('write', $scopes)) {
-            abort_unless(bouncer()->hasPermission('workspace.edit'), 403);
-        }
+        $requested = array_values(array_unique(array_merge(['read'], array_filter(explode(' ', (string) request('scope', ''))))));
+        // Unknown scopes (for example openid) are ignored rather than failing the connection.
+        $requested = array_values(array_intersect($requested, self::SCOPES));
+        // Offer everything the user's role allows; the consent page lets them narrow it.
+        $scopes = request()->filled('scope') && request('scope') !== 'read' ? array_values(array_intersect(self::grantable(), $requested)) : self::grantable();
 
-        return [$client, $scopes];
+        return [$client, $scopes ?: ['read']];
     }
 
     public function authorizeView()
@@ -95,10 +107,12 @@ class McpController extends Controller
         if (request('decision') !== 'allow') {
             $query['error'] = 'access_denied';
         } else {
+            $scopes = ['read'];
             if (request()->boolean('grant_write') && bouncer()->hasPermission('workspace.edit')) {
-                $scopes = array_values(array_unique(array_merge($scopes, ['write'])));
-            } elseif (request()->has('decision') && ! request()->boolean('grant_write')) {
-                $scopes = array_values(array_diff($scopes, ['write']));
+                $scopes[] = 'write';
+                if (request()->boolean('grant_manage')) {
+                    $scopes[] = 'manage';
+                }
             }
             $code = Str::random(64);
             Cache::put('mcp-code:'.hash('sha256', $code), [
@@ -116,7 +130,7 @@ class McpController extends Controller
         $id = $existing?->address ?? Str::lower(Str::random(20));
         $secret = Str::random(64);
         $refresh = Str::random(64);
-        $values = ['kind' => 'mcp_token', 'user_id' => $userId, 'provider' => 'mcp', 'address' => $id, 'credentials' => ['token_hash' => hash('sha256', $secret), 'refresh_hash' => hash('sha256', $refresh)], 'data' => ['client_id' => $clientId ?? $existing?->data['client_id'] ?? null, 'scopes' => $scopes, 'name' => $name, 'expires_at' => time() + $lifetime, 'refresh_expires_at' => time() + 30 * 86400], 'status' => 'connected'];
+        $values = ['kind' => 'mcp_token', 'user_id' => $userId, 'provider' => 'mcp', 'address' => $id, 'credentials' => ['token_hash' => hash('sha256', $secret), 'refresh_hash' => hash('sha256', $refresh)], 'data' => ['client_id' => $clientId ?? $existing?->data['client_id'] ?? null, 'scopes' => $scopes, 'name' => $name, 'expires_at' => time() + $lifetime, 'refresh_expires_at' => time() + 30 * 86400, 'last_used_at' => $existing?->data['last_used_at'] ?? null, 'last_client' => $existing?->data['last_client'] ?? null, 'kind' => $existing?->data['kind'] ?? ($clientId ? 'oauth' : 'key')], 'status' => 'connected'];
         if ($existing) {
             $existing->fill($values)->save();
         } else {
@@ -162,18 +176,49 @@ class McpController extends Controller
         return response()->json($result)->header('Cache-Control', 'no-store');
     }
 
+    /** RFC 7009 token revocation for clients that disconnect. */
+    public function revokeToken()
+    {
+        $token = (string) request('token');
+        $record = $this->findToken($token) ?? $this->findToken($token, true);
+        $record?->delete();
+
+        return response()->json([], 200);
+    }
+
     public function createKey()
     {
-        $data = request()->validate(['name' => 'required|string|max:100', 'write' => 'nullable|boolean']);
+        $data = request()->validate(['name' => 'required|string|max:100', 'write' => 'nullable|boolean', 'access' => 'nullable|in:read,write,manage']);
+        $access = $data['access'] ?? (request()->boolean('write') ? 'write' : 'read');
         $scopes = ['read'];
-        if (request()->boolean('write')) {
+        if ($access !== 'read') {
             abort_unless(bouncer()->hasPermission('workspace.edit'), 403);
             $scopes[] = 'write';
+            if ($access === 'manage') {
+                $scopes[] = 'manage';
+            }
         }
         $key = $this->issue($this->currentUser()->id, $scopes, $data['name'], null, 90 * 86400);
         session()->flash('mcp_new_key', $key['access_token']);
 
         return response()->json(['message' => 'Key created. Copy it from this page after it reloads.']);
+    }
+
+    /** Changes what an existing connection may do, within what the user's role allows. */
+    public function updateAccess(int $id)
+    {
+        $data = request()->validate(['access' => 'required|in:read,write,manage']);
+        $token = $this->connections->getModel()->newQuery()->where('kind', 'mcp_token')->where('user_id', $this->currentUser()->id)->findOrFail($id);
+        $scopes = match ($data['access']) {
+            'read' => ['read'],
+            'write' => ['read', 'write'],
+            'manage' => ['read', 'write', 'manage'],
+        };
+        abort_if(array_diff($scopes, self::grantable()), 403, 'Your role does not allow granting that access.');
+        $token->data = array_merge($token->data ?? [], ['scopes' => $scopes]);
+        $token->save();
+
+        return response()->json(['message' => 'Access updated to '.implode(' + ', $scopes).'. It applies to the next request; refresh the connector in ChatGPT if new tools do not appear.']);
     }
 
     public function revoke(int $id)
@@ -185,7 +230,13 @@ class McpController extends Controller
 
     public function index()
     {
-        return view('workspace::settings.mcp', ['tokens' => $this->connections->getModel()->newQuery()->where('kind', 'mcp_token')->where('user_id', $this->currentUser()->id)->latest()->get()]);
+        return view('workspace::settings.mcp', app(\Webkul\Workspace\Mcp\Dashboard::class)->data($this->currentUser()));
+    }
+
+    /** Runs one of the original tools; used by the Legacy tool provider. */
+    public function runLegacy(string $name, array $args): mixed
+    {
+        return $this->runTool($name, $args);
     }
 
     /**
@@ -220,105 +271,94 @@ class McpController extends Controller
         ];
     }
 
-    protected function tools(bool $write): array
-    {
-        $tools = [];
-
-        foreach ($this->definitions() as $name => [$description, $properties, $required, $scope, $readOnly]) {
-            if ($name === 'get_revenue_metrics' && ! bouncer()->hasPermission('workspace.finance')) {
-                continue;
-            }
-            if ($scope === 'write' && ! $write) {
-                continue;
-            }
-
-            $tools[] = [
-                'name' => $name,
-                'title' => ucfirst(str_replace('_', ' ', $name)),
-                'description' => $description,
-                'inputSchema' => ['type' => 'object', 'properties' => (object) $properties, 'required' => $required, 'additionalProperties' => false],
-                'annotations' => ['readOnlyHint' => $readOnly, 'destructiveHint' => false, 'idempotentHint' => $readOnly, 'openWorldHint' => $name === 'analyze_blacksync_fit'],
-            ];
-        }
-
-        return $tools;
-    }
-
     /**
-     * The MCP endpoint only speaks JSON-RPC over POST; no server-sent event stream.
+     * The MCP endpoint speaks JSON-RPC over POST (Streamable HTTP, JSON responses).
+     * It offers no server-initiated SSE stream, so GET answers 405 as the spec allows.
      */
     public function stream()
     {
-        return response()->json(['error' => 'Use POST for MCP requests.'], 405)->header('Allow', 'POST');
+        return response()->json(['error' => 'This MCP server answers POST requests with JSON and offers no SSE stream.'], 405)->header('Allow', 'POST');
     }
 
-    public function handle()
+    public function handle(Server $server)
     {
         $token = $this->findToken((string) request()->bearerToken());
         if (! $token) {
-            return response()->json(['error' => 'unauthorized'], 401)->header('WWW-Authenticate', 'Bearer resource_metadata="'.url('/.well-known/oauth-protected-resource').'"');
+            return response()->json(['error' => 'invalid_token', 'error_description' => 'Sign in again: the access token is missing, expired or revoked.'], 401)
+                ->header('WWW-Authenticate', 'Bearer resource_metadata="'.url('/.well-known/oauth-protected-resource/mcp').'", scope="read write manage"');
         }
         $user = UserProxy::modelClass()::query()->where('status', 1)->find($token->user_id);
-        abort_unless($user, 401);
+        if (! $user) {
+            return response()->json(['error' => 'invalid_token', 'error_description' => 'This CRM user is deactivated.'], 401);
+        }
         auth()->guard('user')->setUser($user);
-        abort_unless(bouncer()->hasPermission('workspace'), 403);
-        if (array_is_list(request()->json()->all()) && request()->json()->count()) {
+        abort_unless(bouncer()->hasPermission('workspace'), 403, 'Your CRM role has no workspace access.');
+
+        $body = json_decode(request()->getContent(), true);
+        if (! is_array($body)) {
+            return response()->json(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32700, 'message' => 'Parse error: send one JSON-RPC 2.0 object.']], 400);
+        }
+        if (array_is_list($body)) {
             return response()->json(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32600, 'message' => 'Batch requests are not supported.']], 400);
         }
-        $id = request('id');
-        if (str_starts_with((string) request('method'), 'notifications/')) {
+        $id = $body['id'] ?? null;
+        $method = (string) ($body['method'] ?? '');
+        if (str_starts_with($method, 'notifications/') || ($method === '' && (isset($body['result']) || isset($body['error'])))) {
             return response('', 202);
         }
-        $write = in_array('write', $token->data['scopes'] ?? []) && bouncer()->hasPermission('workspace.edit');
-        $method = request('method');
-        try {
-            $result = match ($method) {
-                'initialize' => [
-                    'protocolVersion' => in_array(request('params.protocolVersion'), ['2025-03-26', '2025-06-18', '2025-11-25']) ? request('params.protocolVersion') : '2025-03-26',
-                    'capabilities' => ['tools' => ['listChanged' => false]],
-                    'serverInfo' => ['name' => 'BlackSync CRM', 'title' => 'BlackSync CRM', 'version' => '1.1.0'],
-                    'instructions' => 'This is the BlackSync sales CRM. "Leads" are companies; "opportunities" are deals. Use search then fetch to look things up, '
-                        .'blacksync_opportunities to find the companies most likely to buy BlackSync and how to pitch them, and list_my_tasks for what is due. '
-                        .($write ? 'Write tools only add internal records; nothing you do here calls, texts or emails anyone.' : 'This connection is read-only.'),
-                ],
-                'ping' => (object) [],
-                'tools/list' => ['tools' => $this->tools($write)],
-                'tools/call' => $this->callTool((string) request('params.name'), (array) request('params.arguments', []), $write),
-                default => null,
-            };
-            if ($result === null) {
-                return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => -32601, 'message' => 'Method not found']]);
-            }
 
-            return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]);
-        } catch (ValidationException $exception) {
-            return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'result' => ['isError' => true, 'content' => [['type' => 'text', 'text' => implode(' ', $exception->validator->errors()->all())]]]]);
-        } catch (ModelNotFoundException|HttpException $exception) {
-            return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'result' => ['isError' => true, 'content' => [['type' => 'text', 'text' => $exception instanceof ModelNotFoundException ? 'No such record, or it is outside your access.' : ($exception->getMessage() ?: 'Not allowed.')]]]]);
-        } catch (\Throwable $exception) {
-            report($exception);
+        $this->touch($token);
+        $scopes = array_values(array_intersect($token->data['scopes'] ?? ['read'], self::grantable()));
+        $context = new Context($user, $scopes ?: ['read'], $token->id, mb_substr((string) request()->userAgent(), 0, 95) ?: ($token->data['name'] ?? null));
+        $params = (array) ($body['params'] ?? []);
 
-            return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'result' => ['isError' => true, 'content' => [['type' => 'text', 'text' => 'The request could not be completed. Check record access and required fields.']]]]);
+        $result = match ($method) {
+            'initialize' => [
+                'protocolVersion' => in_array($params['protocolVersion'] ?? null, self::VERSIONS, true) ? $params['protocolVersion'] : '2025-06-18',
+                'capabilities' => ['tools' => ['listChanged' => false]],
+                'serverInfo' => ['name' => 'blacksync-crm', 'title' => 'BlackSync CRM', 'version' => Server::VERSION, 'websiteUrl' => url('/')],
+                'instructions' => $this->instructions($context),
+            ],
+            'ping' => (object) [],
+            'tools/list' => ['tools' => $server->list($context)],
+            'tools/call' => $server->call((string) ($params['name'] ?? ''), (array) ($params['arguments'] ?? []), $context),
+            'resources/list' => ['resources' => []],
+            'prompts/list' => ['prompts' => []],
+            default => null,
+        };
+
+        if ($result === null) {
+            return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => -32601, 'message' => "Method not found: {$method}"]]);
         }
+
+        return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result], 200, [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
-    protected function callTool(string $name, array $args, bool $write): array
+    public const VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+
+    protected function instructions(Context $context): string
     {
-        abort_unless(in_array($name, array_column($this->tools($write), 'name')), 403, 'Unknown tool, or this connection lacks write access.');
+        $access = $context->allows('manage') ? 'full management' : ($context->allows('write') ? 'read and routine changes' : 'read-only');
 
-        $data = $this->runTool($name, $args);
+        return 'BlackSync CRM. Companies are the main records ("leads" in older tools); contacts belong to companies; opportunities are deals in pipeline stages. '
+            .'Start with search or search_companies / search_contacts / search_opportunities, then act by id. get_crm_schema lists pipelines, stages, sources, statuses, tags and custom fields; list_team_members gives user ids for assignment. '
+            .'Every change returns what changed (previous and new values), the record ids and an audit_id; undo_ai_change reverses most changes. '
+            .'Pass idempotency_key on creates when retrying so nothing is duplicated; creates also detect existing duplicates. '
+            .'Deletes, merges, bulk changes, sending email, campaign actions and Stripe imports answer confirmation_required first: show the preview to the user and repeat the call with confirm_token only after they agree. '
+            ."This connection has {$access} access".($context->allows('manage') ? '.' : '; more can be granted in CRM Settings → AI Integrations.');
+    }
 
-        $text = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-
-        $result = ['content' => [['type' => 'text', 'text' => $text]]];
-
-        $decoded = json_decode($text, true);
-
-        if (is_array($decoded) && ! array_is_list($decoded)) {
-            $result['structuredContent'] = $decoded;
+    /** Records when and by which client a connection was last used (at most once a minute). */
+    protected function touch($token): void
+    {
+        $data = $token->data ?? [];
+        if (($data['last_used_at'] ?? 0) > time() - 60) {
+            return;
         }
-
-        return $result;
+        $data['last_used_at'] = time();
+        $data['last_client'] = mb_substr((string) request()->userAgent(), 0, 95);
+        $token->data = $data;
+        $token->saveQuietly();
     }
 
     protected function organizations()

@@ -196,6 +196,7 @@ Route::delete('mailboxes/{id}', [MailboxController::class, 'destroy'])->whereNum
 Route::get('settings/ai-connections', [McpController::class, 'index'])->name('admin.workspace.mcp.index');
 Route::post('settings/ai-connections', [McpController::class, 'createKey'])->name('admin.workspace.mcp.create');
 Route::delete('settings/ai-connections/{id}', [McpController::class, 'revoke'])->whereNumber('id')->name('admin.workspace.mcp.revoke');
+Route::put('settings/ai-connections/{id}/access', [McpController::class, 'updateAccess'])->whereNumber('id')->name('admin.workspace.mcp.access');
 
 Route::post('leads/{id}/important', [PlatformController::class, 'important'])->whereNumber('id')->name('admin.workspace.leads.important');
 

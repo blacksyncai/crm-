@@ -85,10 +85,11 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::get('/.well-known/oauth-protected-resource', [McpController::class, 'protectedResource']);
         Route::get('/.well-known/oauth-protected-resource/mcp', [McpController::class, 'protectedResource']);
         Route::get('/.well-known/oauth-authorization-server', [McpController::class, 'metadata']);
-        Route::post('/mcp', [McpController::class, 'handle'])->middleware('throttle:120,1');
+        Route::post('/mcp', [McpController::class, 'handle'])->middleware('throttle:240,1');
         Route::match(['get', 'delete'], '/mcp', [McpController::class, 'stream']);
         Route::post('/workspace-mcp/oauth/register', [McpController::class, 'register'])->middleware('throttle:10,1');
         Route::post('/workspace-mcp/oauth/token', [McpController::class, 'token'])->middleware('throttle:30,1');
+        Route::post('/workspace-mcp/oauth/revoke', [McpController::class, 'revokeToken'])->middleware('throttle:30,1');
         // The approval page asks guests to sign in, then ResumeMcpApproval brings them back.
         Route::middleware(['web', 'admin_locale'])->prefix(config('app.admin_path').'/workspace/mcp')->group(function () {
             Route::get('authorize', [McpController::class, 'authorizeView'])->name('admin.workspace.mcp.authorize');
