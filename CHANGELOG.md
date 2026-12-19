@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Businesses can now sign up from the website and start right away: each one gets its own private workspace and database on a 30-day free trial with no card, then $14 per user a month through Stripe Checkout, with seats kept in step with active users. Owners manage billing under Settings → Plan & billing; the main CRM lists every workspace under Settings → Workspaces & trials, where trials can be extended and workspaces suspended or resumed.
+
+* [feature] Each self-serve workspace has its own MCP address (`/t/{workspace}/mcp`), webhooks and phone callbacks, and scheduled work runs in every workspace.
+
 * [feature] Expanded the MCP server for ChatGPT, Claude and other AI agents with read, change and full-management access: search, create, update, delete and merge companies and contacts, create and move opportunities, mark them won or lost, design pipelines, add notes, calls, tasks, follow-ups and tickets, assign records and bulk-import contacts with duplicate detection. Every change returns record ids with previous and new values, is logged, can be repeated safely with an idempotency key and can be undone; deletes, merges and large bulk changes ask for confirmation first.
 
 * [feature] Added Settings → AI Integrations with connection status, setup steps, per-connection access, revoke, available tools, recent AI activity and diagnostics.

@@ -28,6 +28,13 @@
     @include('workspace::partials.corbel-navigation')
     <div class="ws-main">
         <main class="ws-panel">
+            @php($wsPlan = app(\Webkul\Workspace\Tenancy\Tenancy::class)->current())
+            @if($wsPlan && $wsPlan->status === 'trialing' && ! request()->routeIs('admin.workspace.subscription.*'))
+                @php($wsDays = app(\Webkul\Workspace\Tenancy\Tenancy::class)->trialDaysLeft($wsPlan))
+                <div class="ws-trial-bar" style="display:flex;gap:12px;align-items:center;justify-content:center;padding:8px 16px;background:#fff4ec;border-bottom:1px solid #f5d6c3;font-size:13px">{{ $wsDays }} {{ \Illuminate\Support\Str::plural('day', $wsDays) }} left in your free trial. <a href="{{ route('admin.workspace.subscription.index') }}" style="font-weight:600">Add billing</a></div>
+            @elseif($wsPlan && $wsPlan->status === 'past_due' && ! request()->routeIs('admin.workspace.subscription.*'))
+                <div class="ws-trial-bar" style="display:flex;gap:12px;align-items:center;justify-content:center;padding:8px 16px;background:#fde8e4;font-size:13px">Your last payment failed. <a href="{{ route('admin.workspace.subscription.index') }}" style="font-weight:600">Update billing</a></div>
+            @endif
             @yield('content')
         </main>
     </div>

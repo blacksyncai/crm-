@@ -133,4 +133,12 @@ return [
     'invitations' => [
         'expires_days' => 7,
     ],
+
+    /*
+    | Self-serve workspaces: STRIPE_SECRET overrides the Stripe account connected
+    | in the main CRM for charging workspace subscriptions.
+    */
+    'saas' => [
+        'stripe_secret' => env('STRIPE_SECRET'),
+    ],
 ];

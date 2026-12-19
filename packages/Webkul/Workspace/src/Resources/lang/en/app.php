@@ -454,9 +454,9 @@ return [
                 'title' => ':name joined the team',
             ],
             'signup_requested' => [
-                'label' => 'Someone signs up and asks to join',
-                'title' => ':name wants to join the team',
-                'body' => ':email signed up from the website. Activate them and pick a role in Settings → Team.',
+                'label' => 'Someone signs up from the website',
+                'title' => ':name signed up',
+                'body' => ':email signed up from the website. If they set up a business, it gets its own trial workspace (Settings → Workspaces & trials). To add them to this team instead, activate them in Settings → Team.',
             ],
             'sync_completed' => [
                 'label' => 'A sync I started finishes',

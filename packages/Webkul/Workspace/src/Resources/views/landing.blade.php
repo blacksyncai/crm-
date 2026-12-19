@@ -22,7 +22,7 @@
         <noscript>
             <h1>BlackSync CRM</h1>
             <p>The CRM that calls, follows up and closes.</p>
-            <a href="{{ $config['signUpUrl'] }}">Create account</a> · <a href="{{ $config['signInUrl'] }}">Sign in</a>
+            <a href="{{ $config['signUpUrl'] }}">Start free trial</a> · <a href="{{ $config['signInUrl'] }}">Sign in</a>
         </noscript>
     </div>
     <script type="application/json" id="bs-landing-config">@json($config)</script>

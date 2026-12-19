@@ -37,6 +37,7 @@ use Webkul\Workspace\Http\Controllers\Settings\TeamController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
 use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
+use Webkul\Workspace\Tenancy\BillingController;
 
 Route::get('', [CommunicationCenterController::class, 'index'])->name('admin.workspace.inbox.index');
 
@@ -297,3 +298,10 @@ Route::get('parallel-dialer-csv/{id}/progress', [ParallelDialerController::class
 Route::post('parallel-dialer-ponds', [ParallelDialerController::class, 'savePond'])->name('admin.workspace.parallel.ponds.save');
 
 Route::get('mailboxes/{id}/progress', [MailboxController::class, 'progress'])->whereNumber('id')->name('admin.workspace.mailboxes.progress');
+
+// Self-serve workspace subscription, and the main CRM's list of workspaces.
+Route::get('subscription', [BillingController::class, 'index'])->name('admin.workspace.subscription.index');
+Route::post('subscription/checkout', [BillingController::class, 'checkout'])->name('admin.workspace.subscription.checkout');
+Route::post('subscription/portal', [BillingController::class, 'portal'])->name('admin.workspace.subscription.portal');
+Route::get('settings/workspaces', [BillingController::class, 'tenants'])->name('admin.workspace.tenants.index');
+Route::put('settings/workspaces/{id}', [BillingController::class, 'updateTenant'])->whereNumber('id')->name('admin.workspace.tenants.update');

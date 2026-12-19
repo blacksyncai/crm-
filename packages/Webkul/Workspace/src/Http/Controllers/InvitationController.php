@@ -10,6 +10,7 @@ use Illuminate\View\View;
 use Webkul\User\Repositories\UserRepository;
 use Webkul\Workspace\Notifications\Notifier;
 use Webkul\Workspace\Repositories\InvitationRepository;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 /**
  * Public pages where an invitee sets up their account.
@@ -44,7 +45,7 @@ class InvitationController extends Controller
         $invitation = $this->find($token);
 
         if (! $invitation?->isPending()) {
-            return redirect()->route('admin.workspace.join.show', $token);
+            return redirect()->route('admin.workspace.join.show', ['token' => $token] + app(Tenancy::class)->query());
         }
 
         $data = $this->validate(request(), [

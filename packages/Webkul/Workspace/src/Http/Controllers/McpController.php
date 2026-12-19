@@ -25,6 +25,7 @@ use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\WebsiteScanner;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 /** Stateless Streamable HTTP MCP, with revocable tokens and OAuth 2.1 / PKCE. */
 class McpController extends Controller
@@ -42,13 +43,13 @@ class McpController extends Controller
 
     public function protectedResource()
     {
-        return response()->json(['resource' => url('/mcp'), 'authorization_servers' => [url('/')], 'scopes_supported' => self::SCOPES, 'bearer_methods_supported' => ['header'], 'resource_name' => 'BlackSync CRM', 'resource_documentation' => route('admin.workspace.mcp.index')]);
+        return response()->json(['resource' => url('/mcp'), 'authorization_servers' => [app(Tenancy::class)->base()], 'scopes_supported' => self::SCOPES, 'bearer_methods_supported' => ['header'], 'resource_name' => 'BlackSync CRM', 'resource_documentation' => route('admin.workspace.mcp.index')]);
     }
 
     public function metadata()
     {
         return response()->json([
-            'issuer' => url('/'), 'authorization_endpoint' => route('admin.workspace.mcp.authorize'), 'token_endpoint' => url('/workspace-mcp/oauth/token'),
+            'issuer' => app(Tenancy::class)->base(), 'authorization_endpoint' => route('admin.workspace.mcp.authorize'), 'token_endpoint' => url('/workspace-mcp/oauth/token'),
             'registration_endpoint' => url('/workspace-mcp/oauth/register'), 'response_types_supported' => ['code'],
             'grant_types_supported' => ['authorization_code', 'refresh_token'], 'code_challenge_methods_supported' => ['S256'],
             'token_endpoint_auth_methods_supported' => ['none'], 'scopes_supported' => self::SCOPES,

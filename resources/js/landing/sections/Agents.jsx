@@ -125,10 +125,10 @@ export function Closing() {
             <Reveal className="bs-wrap bs-closing-inner">
                 <Mark src={asset('icon')} className="big" />
                 <h2>Start selling from<br /><span className="bs-gradient">one workspace</span></h2>
-                <p>Create your account. Your admin approves it and picks your role, then you’re in.</p>
+                <p>30 days free, no card needed. Then $14 per user a month. Your business gets its own private workspace.</p>
                 <div className="bs-actions">
                     {appUrl ? <a className="bs-button primary" href={appUrl}>Open your CRM <Arrow /></a> : <>
-                        <a className="bs-button primary" href={signUpUrl}>Create your account <Arrow /></a>
+                        <a className="bs-button primary" href={signUpUrl}>Start free trial <Arrow /></a>
                         <a className="bs-button" href={signInUrl}>Sign in</a>
                     </>}
                 </div>
@@ -142,7 +142,7 @@ export function Footer() {
     const columns = [
         ['Product', [['Workspace', '#product'], ['Calling', '#calling'], ['Reports', '#reports'], ['AI agents', '#agents']]],
         ['Connect', [['Integrations', '#integrations'], ['MCP setup', '#agents']]],
-        ['Account', [['Create account', signUpUrl], ['Sign in', signInUrl]]],
+        ['Account', [['Start free trial', signUpUrl], ['Sign in', signInUrl]]],
     ];
 
     return (

@@ -4,6 +4,7 @@ use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -13,6 +14,8 @@ use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Models\Invitation;
 use Webkul\Workspace\Models\Record;
 use Webkul\Workspace\Services\ClerkAuth;
+use Webkul\Workspace\Tenancy\ProvisionTenant;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 uses(DatabaseTransactions::class);
 beforeEach(function () {
@@ -60,7 +63,10 @@ it('denies an expired Clerk token', function () {
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertUnauthorized();
 });
 
-it('rejects unverified email and holds uninvited sign-ups for approval', function () {
+it('rejects unverified email and starts a trial workspace for new sign-ups', function () {
+    $central = app(Tenancy::class)->central();
+    $central->table('workspace_tenants')->whereIn('id', $central->table('workspace_tenant_members')->where('email', 'outsider@example.test')->pluck('tenant_id'))->delete();
+    $central->table('workspace_tenant_members')->where('email', 'outsider@example.test')->delete();
     $token = clerkFixture(getDefaultAdmin()->email, [], 'unverified');
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertForbidden();
     Http::swap(new Factory);
@@ -79,9 +85,13 @@ it('rejects unverified email and holds uninvited sign-ups for approval', functio
 
     // Trying again before approval still waits; once an admin activates them they are in.
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk()->assertJsonPath('url', route('admin.workspace.onboarding.show'));
-    test()->get(route('admin.workspace.onboarding.show'))->assertOk()->assertSee('awaiting review');
-    test()->post(route('admin.workspace.onboarding.save'), ['business_name' => 'Separate Mortgage Co', 'industry' => 'mortgage', 'team_size' => '2-5', 'goal' => 'inbound'])->assertRedirect();
-    expect(Record::where('kind', 'onboarding')->where('user_id', $pending->id)->first()->data['industry'])->toBe('mortgage');
+    test()->get(route('admin.workspace.onboarding.show'))->assertOk()->assertSee('30-day free trial');
+    Bus::fake([ProvisionTenant::class]);
+    test()->post(route('admin.workspace.onboarding.save'), ['business_name' => 'Separate Mortgage Co', 'industry' => 'mortgage', 'team_size' => '2-5', 'goal' => 'inbound'])->assertRedirect(route('admin.workspace.onboarding.setup'));
+    $workspace = app(Tenancy::class)->forEmail('outsider@example.test');
+    expect($workspace->name)->toBe('Separate Mortgage Co')->and($workspace->status)->toBe('provisioning');
+    Bus::assertDispatched(ProvisionTenant::class, fn ($job) => $job->tenantId === $workspace->id);
+    expect(json_decode($workspace->data, true)['onboarding']['industry'])->toBe('mortgage');
     expect(auth()->guard('user')->check())->toBeFalse();
     test()->get(route('admin.workspace.leads.index'))->assertRedirect();
     Record::where('kind', 'onboarding')->where('user_id', $pending->id)->delete();
@@ -91,6 +101,8 @@ it('rejects unverified email and holds uninvited sign-ups for approval', functio
     DB::table('notifications')->where('action', 'signup_requested')->where('description', 'like', '%outsider@example.test%')->delete();
     DB::table('workspace_clerk_identities')->where('user_id', $pending->id)->delete();
     $pending->delete();
+    app(Tenancy::class)->central()->table('workspace_tenant_members')->where('tenant_id', $workspace->id)->delete();
+    app(Tenancy::class)->central()->table('workspace_tenants')->where('id', $workspace->id)->delete();
 });
 
 it('accepts an invitation with exactly its assigned permissions', function () {

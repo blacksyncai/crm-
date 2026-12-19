@@ -28,7 +28,7 @@
                 <h1>@lang('workspace::app.team.join.title', ['app' => config('app.name')])</h1>
                 <p>@lang('workspace::app.team.join.intro', ['name' => $invitation->inviter?->name ?? config('app.name'), 'role' => $invitation->role?->name])</p>
 
-                <form method="POST" action="{{ route('admin.workspace.join.accept', $token) }}">
+                <form method="POST" action="{{ route('admin.workspace.join.accept', ['token' => $token] + app(\Webkul\Workspace\Tenancy\Tenancy::class)->query()) }}">
                     @csrf
                     <div class="ws-field">
                         <label>@lang('workspace::app.team.join.email')</label>

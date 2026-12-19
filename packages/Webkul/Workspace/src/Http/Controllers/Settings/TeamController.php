@@ -16,6 +16,7 @@ use Webkul\Workspace\Http\Controllers\Controller;
 use Webkul\Workspace\Mail\InvitationMail;
 use Webkul\Workspace\Repositories\InvitationRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 /**
  * Team members and invitations.
@@ -154,7 +155,7 @@ class TeamController extends Controller
         ]);
 
         return response()->json([
-            'url' => route('admin.workspace.join.show', $token),
+            'url' => route('admin.workspace.join.show', ['token' => $token] + app(Tenancy::class)->query()),
             'message' => trans('workspace::app.team.link-copied'),
         ]);
     }
@@ -245,7 +246,7 @@ class TeamController extends Controller
     protected function sendInvitation($invitation, string $token): bool
     {
         try {
-            Mail::send(new InvitationMail($invitation, route('admin.workspace.join.show', $token), $this->currentUser()->name));
+            Mail::send(new InvitationMail($invitation, route('admin.workspace.join.show', ['token' => $token] + app(Tenancy::class)->query()), $this->currentUser()->name));
 
             return true;
         } catch (Throwable $exception) {

@@ -8,6 +8,8 @@ use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Repositories\InvitationRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\ClerkAuth;
+use Webkul\Workspace\Tenancy\Tenancy;
+use Webkul\Workspace\Tenancy\TenantSession;
 
 class ClerkController extends Controller
 {
@@ -37,6 +39,31 @@ class ClerkController extends Controller
             logger()->warning('Clerk sign-in verification failed', ['exception' => get_class($exception), 'reason' => $reason, 'configured_origin' => rtrim((string) config('app.url'), '/')]);
 
             return response()->json(['message' => $reason === 'setup_required' ? 'Complete your Clerk account setup before entering the CRM.' : 'Clerk could not verify this sign-in. Please sign in again.', 'reason' => $reason], 401);
+        }
+        // Members of a self-serve workspace sign in to that workspace's own database.
+        $tenancy = app(Tenancy::class);
+        $remote = $this->clerk->api('/users/'.rawurlencode($claims['sub']));
+        $email = collect($remote['email_addresses'] ?? [])->firstWhere('id', $remote['primary_email_address_id'] ?? '')['email_address'] ?? null;
+        $tenant = $email ? $tenancy->forEmail($email) : null;
+        if ($tenant) {
+            abort_if(in_array($tenant->status, ['suspended', 'deleted']), 403, 'This workspace is suspended. Contact BlackSync support.');
+            if (auth()->guard('user')->check() && session(TenantSession::KEY) !== $tenant->slug) {
+                return response()->json(['message' => 'Sign out of the current CRM account before signing in to another workspace.'], 409);
+            }
+            if (! $tenant->ready_at) {
+                request()->session()->regenerate();
+                session()->put(['onboarding.identity' => ['issuer' => $this->clerk->issuer(), 'subject' => $claims['sub'], 'sid' => $claims['sid'], 'expires' => time() + 3600], 'onboarding.tenant' => $tenant->id]);
+
+                return response()->json(['url' => route('admin.workspace.onboarding.setup')]);
+            }
+            // A sign-up that never opened its finished workspace leaves a pending main-CRM account behind.
+            $pending = $tenancy->central()->table('users')->whereRaw('LOWER(email) = ?', [strtolower($email)])->where('status', 0)->value('id');
+            if ($pending) {
+                $tenancy->central()->table('workspace_clerk_identities')->where('user_id', $pending)->delete();
+                $tenancy->central()->table('workspace_records')->where('kind', 'onboarding')->where('user_id', $pending)->delete();
+                $tenancy->central()->table('users')->where('id', $pending)->where('status', 0)->delete();
+            }
+            $tenancy->activate($tenant);
         }
         $user = $this->clerk->resolveUser($claims['sub'], true);
         if (! $user->status) {

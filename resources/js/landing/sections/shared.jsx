@@ -63,7 +63,7 @@ export function Header() {
                 <div className="bs-accounts">
                     {appUrl ? <a className="bs-button small primary" href={appUrl}>Open CRM</a> : <>
                         <a className="bs-signin" href={signInUrl}>Sign in</a>
-                        <a className="bs-button small primary" href={signUpUrl}>Create account</a>
+                        <a className="bs-button small primary" href={signUpUrl}>Start free trial</a>
                     </>}
                 </div>
                 <button className="bs-burger" type="button" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(! open)}><span /><span /></button>
@@ -73,7 +73,7 @@ export function Header() {
                     {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
                     {appUrl ? <a className="bs-button primary" href={appUrl}>Open CRM</a> : <>
                         <a className="bs-button" href={signInUrl}>Sign in</a>
-                        <a className="bs-button primary" href={signUpUrl}>Create account</a>
+                        <a className="bs-button primary" href={signUpUrl}>Start free trial</a>
                     </>}
                 </div>
             )}

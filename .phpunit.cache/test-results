@@ -1,1 +1,1 @@
-{"version":"pest_3.8.6","defects":[],"times":[]}
+{"version":"pest_3.8.7","defects":[],"times":{"P\\Tests\\Feature\\Workspace\\OnboardingTest::__pest_evaluable_it_requires_authentication_or_a_verified_restricted_signup_session":0.054,"P\\Tests\\Feature\\Workspace\\OnboardingTest::__pest_evaluable_it_saves_private_industry_preferences_without_modifying_pipelines_and_previews_an_editable_template":0.095,"P\\Tests\\Feature\\Workspace\\OnboardingTest::__pest_evaluable_it_validates_supported_industries_and_custom_business_descriptions":0.044}}

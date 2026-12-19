@@ -126,7 +126,7 @@ export function CtaBand() {
                     <p>Create your account, get approved by your admin, and your leads, inbox and phone are ready.</p>
                     <div className="bs-actions">
                         {appUrl ? <a className="bs-button light" href={appUrl}>Open your CRM</a> : <>
-                            <a className="bs-button light" href={signUpUrl}>Create your account</a>
+                            <a className="bs-button light" href={signUpUrl}>Start free trial</a>
                             <a className="bs-button ghost" href={signInUrl}>Sign in</a>
                         </>}
                     </div>

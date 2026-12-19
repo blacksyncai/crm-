@@ -28,6 +28,7 @@ done
 
 php artisan package:discover --ansi
 php artisan migrate --force
+php artisan workspace:tenants migrate || echo "Workspace migrations reported a problem; continuing."
 
 # First boot: seed the default data, then replace the well-known default admin login.
 if [ "$(php artisan tinker --execute='echo \Webkul\User\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
@@ -76,6 +77,7 @@ if [ "${RUN_WORKERS:-true}" = "true" ]; then
     run_forever "php artisan queue:work --queue=enrichment --sleep=3 --tries=2 --timeout=90 --max-time=3600" &
     run_forever "php artisan queue:work --queue=imports --sleep=5 --tries=1 --timeout=7300" &
     run_forever "php artisan queue:work --queue=default,notifications --sleep=3 --tries=3 --timeout=120 --max-time=3600" &
+    run_forever "php artisan queue:work --queue=tenants --sleep=3 --tries=2 --timeout=900 --max-time=3600" &
     run_forever "php artisan schedule:work" &
 fi
 

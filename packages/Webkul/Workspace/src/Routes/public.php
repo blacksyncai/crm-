@@ -18,3 +18,6 @@ Route::get('clerk/account', [ClerkController::class, 'account'])->name('admin.wo
 
 Route::get('onboarding', [OnboardingController::class, 'show'])->name('admin.workspace.onboarding.show');
 Route::post('onboarding', [OnboardingController::class, 'save'])->middleware('throttle:10,1')->name('admin.workspace.onboarding.save');
+Route::get('onboarding/setup', [OnboardingController::class, 'setup'])->name('admin.workspace.onboarding.setup');
+Route::get('onboarding/setup/status', [OnboardingController::class, 'status'])->middleware('throttle:120,1')->name('admin.workspace.onboarding.status');
+Route::get('onboarding/enter', [OnboardingController::class, 'enter'])->middleware('throttle:20,1')->name('admin.workspace.onboarding.enter');

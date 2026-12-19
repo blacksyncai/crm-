@@ -1,0 +1,93 @@
+<?php
+
+namespace Webkul\Workspace\Tenancy;
+
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Throwable;
+use Webkul\Installer\Helpers\DatabaseManager;
+
+/** Creates a self-serve workspace: its registry row, database, schema and owner. */
+class Provisioner
+{
+    public const TRIAL_DAYS = 30;
+
+    public function __construct(protected Tenancy $tenancy) {}
+
+    /** Registers the workspace and its owner; the database is built by provision(). */
+    public function register(string $name, string $email, ?string $ownerName, array $data = []): object
+    {
+        $central = $this->tenancy->central();
+        $email = mb_strtolower(trim($email));
+        abort_if($central->table('workspace_tenant_members')->whereRaw('LOWER(email) = ?', [$email])->exists(), 409, 'This email already belongs to a BlackSync workspace. Sign in instead.');
+        $base = Str::slug(Str::limit($name, 24, '')) ?: 'workspace';
+
+        return $central->transaction(function () use ($central, $name, $email, $ownerName, $data, $base) {
+            do {
+                $slug = $base.'-'.Str::lower(Str::random(5));
+            } while ($central->table('workspace_tenants')->where('slug', $slug)->exists());
+            $id = $central->table('workspace_tenants')->insertGetId([
+                'slug' => $slug, 'name' => mb_substr($name, 0, 150), 'database' => 'ws_'.str_replace('-', '_', $slug),
+                'owner_email' => $email, 'owner_name' => $ownerName, 'status' => 'provisioning', 'data' => json_encode($data),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $central->table('workspace_tenant_members')->insert(['tenant_id' => $id, 'email' => $email, 'role' => 'owner', 'created_at' => now(), 'updated_at' => now()]);
+
+            return $central->table('workspace_tenants')->find($id);
+        });
+    }
+
+    /** Builds the database. Safe to retry: every step is idempotent. */
+    public function provision(object $tenant): object
+    {
+        $central = $this->tenancy->central();
+        abort_unless(preg_match('/^ws_[a-z0-9_]{3,60}$/', $tenant->database), 500, 'Invalid workspace database name.');
+        try {
+            $central->statement('CREATE DATABASE IF NOT EXISTS `'.$tenant->database.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+            $this->tenancy->run($tenant, function () use ($tenant) {
+                Artisan::call('migrate', ['--force' => true]);
+                if (! DB::table('users')->exists()) {
+                    Artisan::call('db:seed', ['--force' => true]);
+                }
+                $data = json_decode($tenant->data ?? '[]', true) ?: [];
+                $owner = DB::table('users')->orderBy('id')->first();
+                $adminRole = DB::table('roles')->where('permission_type', 'all')->orderBy('id')->value('id') ?? $owner->role_id;
+                DB::table('users')->where('id', $owner->id)->update([
+                    'name' => $tenant->owner_name ?: Str::before($tenant->owner_email, '@'), 'email' => $tenant->owner_email,
+                    'password' => Hash::make(Str::random(64)), 'status' => 1, 'role_id' => $adminRole, 'view_permission' => 'global', 'updated_at' => now(),
+                ]);
+                app(DatabaseManager::class)->markInstallationCompleted();
+                if (! empty($data['onboarding']) && ! DB::table('workspace_records')->where('kind', 'onboarding')->exists()) {
+                    DB::table('workspace_records')->insert(['kind' => 'onboarding', 'user_id' => $owner->id, 'title' => $tenant->name, 'status' => 'complete',
+                        'data' => json_encode($data['onboarding'] + ['completed_at' => now()->toIso8601String()]), 'created_at' => now(), 'updated_at' => now()]);
+                }
+            });
+            $central->table('workspace_tenants')->where('id', $tenant->id)->update([
+                'status' => $tenant->status === 'provisioning' ? 'trialing' : $tenant->status,
+                'trial_ends_at' => $tenant->trial_ends_at ?? now()->addDays(self::TRIAL_DAYS), 'ready_at' => $tenant->ready_at ?? now(), 'error' => null, 'updated_at' => now(),
+            ]);
+        } catch (Throwable $exception) {
+            report($exception);
+            $central->table('workspace_tenants')->where('id', $tenant->id)->update(['status' => 'failed', 'error' => Str::limit($exception->getMessage(), 1000), 'updated_at' => now()]);
+            throw $exception;
+        }
+
+        return $central->table('workspace_tenants')->find($tenant->id);
+    }
+
+    /** Brings every workspace database up to the current schema (run after deploys). */
+    public function migrateAll(?callable $report = null): void
+    {
+        foreach ($this->tenancy->central()->table('workspace_tenants')->whereNotNull('ready_at')->whereNotIn('status', ['failed', 'deleted'])->get() as $tenant) {
+            try {
+                $this->tenancy->run($tenant, fn () => Artisan::call('migrate', ['--force' => true]));
+                $report && $report($tenant->slug.': migrated');
+            } catch (Throwable $exception) {
+                report($exception);
+                $report && $report($tenant->slug.': '.$exception->getMessage());
+            }
+        }
+    }
+}

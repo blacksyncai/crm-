@@ -101,7 +101,7 @@ export default function Hero() {
                     <div className="bs-intro-right">
                         <p>Leads, email, calling, tasks and AI agents in one workspace. Your reps stop switching tabs and start closing.</p>
                         <div className="bs-actions">
-                            {appUrl ? <a className="bs-button primary" href={appUrl}>Open your CRM</a> : <a className="bs-button primary" href={signUpUrl}>Create your account</a>}
+                            {appUrl ? <a className="bs-button primary" href={appUrl}>Open your CRM</a> : <a className="bs-button primary" href={signUpUrl}>Start 30-day free trial</a>}
                             {! appUrl && <a className="bs-button" href={signInUrl}>Sign in</a>}
                         </div>
                     </div>

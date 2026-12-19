@@ -7,7 +7,7 @@ use Webkul\Workspace\Services\ClerkAuth;
 
 /**
  * The public website at /. New people create an account through Clerk; the
- * account waits for an admin to approve it (see ClerkAuth::resolveUser).
+ * business then gets its own workspace on a 30-day free trial.
  */
 class LandingController extends BaseController
 {

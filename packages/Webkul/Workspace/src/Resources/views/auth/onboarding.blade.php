@@ -4,7 +4,7 @@
 <header><img src="{{ asset('branding/blacksync-logo.svg') }}" alt="BlackSync"><span class="muted">{{ $person->email }}</span></header>
 <h1>Make BlackSync fit your business</h1><p>Pick your industry and how you work. We’ll recommend a pipeline you can review and customize.</p>
 @if(session('success'))<div class="notice" role="status">{{ session('success') }}</div>@endif
-@if($pending)<div class="notice"><strong>Access request · awaiting review</strong><p>Your setup stays private while an administrator reviews it. This does not grant access to the BlackSync team’s leads or create a separate business workspace yet.</p></div>@endif
+@if($pending)<div class="notice"><strong>Start your 30-day free trial</strong><p>No card needed. You get your own private CRM workspace: only you and the teammates you invite can see it. After the trial it's $14 per user per month.</p></div>@endif
 @if($errors->any())<div role="alert" class="error">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 <form method="POST" action="{{ route('admin.workspace.onboarding.save') }}" class="panel">@csrf
 <label class="field">Business name<input type="text" name="business_name" maxlength="150" required value="{{ old('business_name',$profile?->data['business_name'] ?? '') }}" autocomplete="organization"></label>
@@ -12,7 +12,7 @@
 <label class="field" id="custom-field">Your industry<input type="text" name="custom_industry" maxlength="100" value="{{ old('custom_industry',$profile?->data['custom_industry'] ?? '') }}"></label>
 <div class="split"><label class="field">Team size<select name="team_size">@foreach(['1'=>'Just me','2-5'=>'2–5 people','6-10'=>'6–10 people','11+'=>'11+ people'] as $key=>$name)<option value="{{ $key }}" @selected(old('team_size',$profile?->data['team_size'] ?? '1')===(string)$key)>{{ $name }}</option>@endforeach</select></label><label class="field">Your focus<select name="goal">@foreach(['outbound'=>'Outbound sales','inbound'=>'Inbound inquiries / front desk','both'=>'Both'] as $key=>$name)<option value="{{ $key }}" @selected(old('goal',$profile?->data['goal'] ?? 'both')===$key)>{{ $name }}</option>@endforeach</select></label></div>
 <h2>Your recommended pipeline</h2><ol class="stages" id="stage-preview"></ol><p class="muted">Suggested stages, not performance predictions. No existing pipeline or lead is changed by saving your setup.</p>
-<button type="submit">{{ $pending ? 'Save business setup' : 'Save my setup' }}</button>
+<button type="submit">{{ $pending ? 'Start my free trial' : 'Save my setup' }}</button>
 </form>
 @if(!$pending && $profile)
 <section class="panel"><h2>{{ $industries[$profile->data['industry']]['name'] ?? 'Your business' }} setup</h2><p>Start with the suggested stages, connect your mailbox, and bring in your leads.</p>
