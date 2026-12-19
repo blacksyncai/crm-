@@ -8,7 +8,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 * [bugfix] Gmail sync no longer stops on a single failure: expired access is refreshed and the request retried, Google rate limits and temporary errors are retried with backoff, one unreadable message is skipped instead of failing the whole sync, and errors now say which HTTP status and reason Google returned. Mailbox accounts in an error state show Retry and Reconnect in the inbox.
 
-* [bugfix] The inbox's AI reply, shorten, improve and tone buttons work again, and email bodies no longer show CSS left over from stripped style tags.
+* [bugfix] The inbox's AI reply, shorten, improve and tone buttons work again, and email bodies no longer show CSS left over from stripped style tags or double-encoded characters such as `&zwnj;`.
 
 * [feature] Businesses can now sign up from the website and start right away: each one gets its own private workspace and database on a 30-day free trial with no card, then $14 per user a month through Stripe Checkout, with seats kept in step with active users. Owners manage billing under Settings → Plan & billing; the main CRM lists every workspace under Settings → Workspaces & trials, where trials can be extended and workspaces suspended or resumed.
 

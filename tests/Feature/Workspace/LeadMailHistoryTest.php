@@ -185,7 +185,7 @@ it('recovers from an expired token and Google rate limits, and skips one unreada
 it('serves the inbox list and a thread as JSON for the mail app, without CSS left from stripped styles', function () {
     $account = historyAccount();
     $message = historyMessage('Pricing question');
-    $message['payload']['body']['data'] = rtrim(strtr(base64_encode('@media only screen{.x{}}Hi Sarah, can you send {pricing}?'), '+/', '-_'), '=');
+    $message['payload']['body']['data'] = rtrim(strtr(base64_encode('@media only screen{.x{}}Hi Sarah, can you send {pricing}? &amp;zwnj;'), '+/', '-_'), '=');
     app(Gmail::class)->persist($account, $message);
     $link = MailLink::where('connection_id', $account->id)->where('remote_id', $message['id'])->firstOrFail();
 
@@ -194,7 +194,7 @@ it('serves the inbox list and a thread as JSON for the mail app, without CSS lef
         ->assertJsonStructure(['threads' => [['id', 'from', 'subject', 'preview', 'date', 'isRead']], 'page', 'hasMore', 'total']);
 
     $thread = test()->getJson(route('admin.workspace.mail.thread', $link->id))->assertOk()->json();
-    expect(collect($thread['messages'])->pluck('body')->implode(' '))->toContain('Hi Sarah, can you send {pricing}?')->not->toContain('@media');
+    expect(collect($thread['messages'])->pluck('body')->implode(' '))->toContain('Hi Sarah, can you send {pricing}?')->not->toContain('@media')->not->toContain('zwnj');
 
     $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
     test()->actingAs($other, 'user')->getJson(route('admin.workspace.mail.thread', $link->id))->assertNotFound();

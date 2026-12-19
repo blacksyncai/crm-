@@ -190,7 +190,11 @@ class CommunicationCenterController extends Controller
     {
         $html = preg_replace('#<(style|script|head|title)\b[^>]*>.*?</\1>#is', ' ', (string) $html);
         $html = preg_replace('#<(br|/p|/div|/li|/tr|/h[1-6])\b[^>]*>#i', "\n", $html);
-        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = strip_tags($html);
+        // Some stored bodies are entity-encoded twice (e.g. "&amp;zwnj;").
+        for ($i = 0; $i < 3 && ($decoded = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')) !== $text; $i++) {
+            $text = $decoded;
+        }
         $text = preg_replace('/[\x{200B}-\x{200D}\x{2060}\x{FEFF}\x{00AD}\x{034F}]/u', '', $text);
         // CSS left behind by a stripped <style> tag (e.g. "@media only screen{...}").
         $text = preg_replace('/@(?:media|font-face|import|supports|keyframes)[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/', ' ', $text);
