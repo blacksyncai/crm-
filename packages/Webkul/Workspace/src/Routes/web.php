@@ -305,4 +305,5 @@ Route::get('subscription', [BillingController::class, 'index'])->name('admin.wor
 Route::post('subscription/checkout', [BillingController::class, 'checkout'])->name('admin.workspace.subscription.checkout');
 Route::post('subscription/portal', [BillingController::class, 'portal'])->name('admin.workspace.subscription.portal');
 Route::get('settings/workspaces', [BillingController::class, 'tenants'])->name('admin.workspace.tenants.index');
+Route::put('settings/workspaces/stripe', [BillingController::class, 'stripeKey'])->name('admin.workspace.tenants.stripe');
 Route::put('settings/workspaces/{id}', [BillingController::class, 'updateTenant'])->whereNumber('id')->name('admin.workspace.tenants.update');

@@ -2,6 +2,9 @@
 
 namespace Webkul\Workspace\Tenancy;
 
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Stripe\StripeClient;
 use Throwable;
 use Webkul\Workspace\Http\Controllers\Controller;
 
@@ -73,7 +76,29 @@ class BillingController extends Controller
         abort_unless($this->tenancy->isMain(), 404);
         $tenants = $this->tenancy->central()->table('workspace_tenants')->orderByDesc('id')->get();
 
-        return view('workspace::subscription.tenants', ['tenants' => $tenants, 'mrr' => $tenants->where('status', 'active')->sum('seats') * SaasBilling::PRICE_CENTS / 100, 'stripeReady' => $this->billing->configured()]);
+        return view('workspace::subscription.tenants', ['tenants' => $tenants, 'mrr' => $tenants->where('status', 'active')->sum('seats') * SaasBilling::PRICE_CENTS / 100, 'stripeReady' => $this->billing->configured(), 'stripeSource' => $this->billing->keySource(), 'stripeSaved' => $this->billing->savedKey()]);
+    }
+
+    /** Main CRM only: save, replace or remove the Stripe secret key used for workspace subscriptions. */
+    public function stripeKey()
+    {
+        abort_unless($this->tenancy->isMain(), 404);
+        if (request()->boolean('remove')) {
+            $this->billing->saveKey(null);
+
+            return redirect()->route('admin.workspace.tenants.index')->with('success', 'Stripe key removed.');
+        }
+        $data = request()->validate(['stripe_key' => ['required', 'string', 'max:255', 'regex:/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/']], ['stripe_key.regex' => 'Paste a Stripe secret key that starts with sk_live_ (or sk_test_ for testing).']);
+        $key = trim($data['stripe_key']);
+        try {
+            $account = (new StripeClient(['api_key' => $key]))->accounts->retrieve();
+        } catch (Throwable $exception) {
+            throw ValidationException::withMessages(['stripe_key' => 'Stripe did not accept this key: '.Str::limit($exception->getMessage(), 160)]);
+        }
+        $this->billing->saveKey($key);
+        $name = $account->settings->dashboard->display_name ?? $account->business_profile->name ?? $account->id;
+
+        return redirect()->route('admin.workspace.tenants.index')->with('success', 'Stripe connected ('.$name.', '.(str_contains($key, '_live_') ? 'live' : 'test').' mode). New workspaces can now add billing.');
     }
 
     public function updateTenant(int $id)

@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Webkul\Workspace\Tenancy\Provisioner;
+use Webkul\Workspace\Tenancy\SaasBilling;
 use Webkul\Workspace\Tenancy\Tenancy;
 use Webkul\Workspace\Tenancy\TenantSession;
 
@@ -111,4 +112,32 @@ it('keeps the workspace list to the main CRM', function () {
     $this->withSession(tenancySession($tenant))
         ->get(route('admin.workspace.tenants.index'))
         ->assertNotFound();
+});
+
+it('lets the main CRM save, use and remove the Stripe key for subscriptions without showing it', function () {
+    config(['workspace.saas.stripe_secret' => null]);
+    $billing = app(SaasBilling::class);
+    $previous = $billing->savedKey();
+    $key = 'sk_test_'.str_repeat('a', 20).'WXYZ';
+
+    try {
+        $this->actingAs(getDefaultAdmin(), 'user')
+            ->put(route('admin.workspace.tenants.stripe'), ['stripe_key' => 'pk_live_not-a-secret'])
+            ->assertSessionHasErrors('stripe_key');
+
+        $billing->saveKey($key);
+        expect($billing->key())->toBe($key)->and($billing->keySource())->toBe('settings')
+            ->and(DB::table('core_config')->where('code', SaasBilling::KEY_CONFIG)->value('value'))->not->toContain($key);
+
+        $this->get(route('admin.workspace.tenants.index'))->assertOk()->assertSee('…WXYZ')->assertDontSee($key)->assertDontSee('Stripe is not connected');
+
+        $this->put(route('admin.workspace.tenants.stripe'), ['remove' => 1])->assertRedirect(route('admin.workspace.tenants.index'));
+        expect($billing->savedKey())->toBeNull();
+
+        $tenant = tenancyTestWorkspace();
+        $this->withSession(tenancySession($tenant))->put(route('admin.workspace.tenants.stripe'), ['remove' => 1])->assertNotFound();
+    } finally {
+        app(Tenancy::class)->activateMain();
+        $billing->saveKey($previous);
+    }
 });

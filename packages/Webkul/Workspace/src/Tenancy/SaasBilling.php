@@ -20,10 +20,19 @@ class SaasBilling
 
     public function __construct(protected Tenancy $tenancy) {}
 
-    /** The Stripe secret key: STRIPE_SECRET, else the main CRM's connected Stripe account. */
+    /** Where the key saved under Settings → Workspaces & trials is kept (encrypted) in core_config. */
+    public const KEY_CONFIG = 'workspace.saas.stripe_secret';
+
+    /**
+     * The Stripe secret key: STRIPE_SECRET, else the key saved in Settings, else the
+     * main CRM's connected Stripe account.
+     */
     public function key(): ?string
     {
         if ($key = config('workspace.saas.stripe_secret')) {
+            return $key;
+        }
+        if ($key = $this->savedKey()) {
             return $key;
         }
         $row = $this->tenancy->central()->table('workspace_connections')->where('kind', 'billing')->where('provider', 'stripe')->where('status', 'connected')->orderBy('id')->first();
@@ -34,6 +43,40 @@ class SaasBilling
             return json_decode(Crypt::decryptString($row->credentials), true)['api_key'] ?? null;
         } catch (Throwable) {
             return null;
+        }
+    }
+
+    /** Where the key in use comes from: env, settings, connection or null. */
+    public function keySource(): ?string
+    {
+        return match (true) {
+            (bool) config('workspace.saas.stripe_secret') => 'env',
+            (bool) $this->savedKey() => 'settings',
+            (bool) $this->key() => 'connection',
+            default => null,
+        };
+    }
+
+    public function savedKey(): ?string
+    {
+        $value = $this->tenancy->central()->table('core_config')->where('code', self::KEY_CONFIG)->value('value');
+        if (! $value) {
+            return null;
+        }
+        try {
+            return Crypt::decryptString($value);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** Saves (or with null, removes) the Stripe secret key, encrypted. */
+    public function saveKey(?string $key): void
+    {
+        $table = $this->tenancy->central()->table('core_config');
+        $table->where('code', self::KEY_CONFIG)->delete();
+        if ($key) {
+            $table->insert(['code' => self::KEY_CONFIG, 'value' => Crypt::encryptString($key), 'created_at' => now(), 'updated_at' => now()]);
         }
     }
 

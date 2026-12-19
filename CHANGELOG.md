@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Settings → Workspaces & trials now has a place to paste the Stripe secret key used for workspace subscriptions. The key is checked with Stripe before saving, stored encrypted, shown only as its last four characters, and can be replaced or removed. A STRIPE_SECRET server variable still takes priority.
+
 * [feature] Rebuilt the inbox as a full email app: a resizable three-pane layout (mailboxes and accounts, conversation list, reader) that switches to list and detail on phones, with unread counts, search, CRM filters, sorting, collapsible messages, the linked company beside each thread, inline reply, reply all and forward, drafts, AI writing help and a two-step send confirmation.
 
 * [bugfix] Gmail sync no longer stops on a single failure: expired access is refreshed and the request retried, Google rate limits and temporary errors are retried with backoff, one unreadable message is skipped instead of failing the whole sync, and errors now say which HTTP status and reason Google returned. Mailbox accounts in an error state show Retry and Reconnect in the inbox.

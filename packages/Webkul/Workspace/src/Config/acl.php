@@ -111,6 +111,7 @@ return [
             'admin.workspace.subscription.portal',
             'admin.workspace.tenants.index',
             'admin.workspace.tenants.update',
+            'admin.workspace.tenants.stripe',
             'admin.workspace.pipelines.index', 'admin.workspace.pipelines.store', 'admin.workspace.pipelines.update',
             'admin.workspace.settings.test_email',
             'admin.workspace.settings.integrations.index',
