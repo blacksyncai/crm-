@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Rebuilt the inbox as a full email app: a resizable three-pane layout (mailboxes and accounts, conversation list, reader) that switches to list and detail on phones, with unread counts, search, CRM filters, sorting, collapsible messages, the linked company beside each thread, inline reply, reply all and forward, drafts, AI writing help and a two-step send confirmation.
+
+* [bugfix] Gmail sync no longer stops on a single failure: expired access is refreshed and the request retried, Google rate limits and temporary errors are retried with backoff, one unreadable message is skipped instead of failing the whole sync, and errors now say which HTTP status and reason Google returned. Mailbox accounts in an error state show Retry and Reconnect in the inbox.
+
+* [bugfix] The inbox's AI reply, shorten, improve and tone buttons work again, and email bodies no longer show CSS left over from stripped style tags.
+
 * [feature] Businesses can now sign up from the website and start right away: each one gets its own private workspace and database on a 30-day free trial with no card, then $14 per user a month through Stripe Checkout, with seats kept in step with active users. Owners manage billing under Settings → Plan & billing; the main CRM lists every workspace under Settings → Workspaces & trials, where trials can be extended and workspaces suspended or resumed.
 
 * [feature] Each self-serve workspace has its own MCP address (`/t/{workspace}/mcp`), webhooks and phone callbacks, and scheduled work runs in every workspace.

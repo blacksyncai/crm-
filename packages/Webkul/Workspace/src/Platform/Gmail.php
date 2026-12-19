@@ -3,7 +3,6 @@
 namespace Webkul\Workspace\Platform;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Webkul\Workspace\Jobs\SyncMailbox;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Repositories\MailLinkRepository;
@@ -17,7 +16,7 @@ class Gmail
             throw new IntegrationException('This operation requires a connected Gmail account.');
         }
 
-        return Http::withToken(app(Mailboxes::class)->token($account))->timeout(25)->withOptions(['allow_redirects' => false]);
+        return app(Mailboxes::class)->google($account);
     }
 
     public function attachments(array $part, string $path = '0'): array
@@ -78,7 +77,7 @@ class Gmail
             return 0;
         }
         if (! $response->successful()) {
-            throw new IntegrationException('Gmail incremental history failed.');
+            throw new IntegrationException('Gmail incremental history failed (HTTP '.$response->status().': '.app(Mailboxes::class)->googleReason($response).').');
         }
         $ids = [];
         foreach ($response->json('history', []) as $change) {

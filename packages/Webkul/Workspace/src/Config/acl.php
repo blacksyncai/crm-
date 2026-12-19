@@ -13,7 +13,7 @@ return [
             'admin.workspace.calendar.index', 'admin.workspace.calendar.connect', 'admin.workspace.calendar.sync', 'admin.workspace.calendar.select', 'admin.workspace.calendar.availability',
             'admin.workspace.native.index', 'admin.workspace.native.connect', 'admin.workspace.native.callback', 'admin.workspace.native.show', 'admin.workspace.native.sync', 'admin.workspace.native.webhook', 'admin.workspace.native.disconnect', 'admin.workspace.native.call',
             'admin.workspace.platform.index',
-            'admin.workspace.mail.attachment', 'admin.workspace.mail.signature',
+            'admin.workspace.mail.attachment', 'admin.workspace.mail.thread', 'admin.workspace.mail.signature',
             'admin.workspace.mailboxes.index',
             'admin.workspace.mailboxes.connect',
             'admin.workspace.mailboxes.callback',

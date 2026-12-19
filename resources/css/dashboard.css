@@ -71,3 +71,54 @@ body.ws:has(.cb-live) .ws-panel{margin:0}
 .cb-live .cb-ocean .cb-btn{color:#14202a;background:#f3f7f8;box-shadow:none}
 .cb-live-more-links{display:grid;grid-template-columns:1fr 1fr;gap:7px;border-bottom:1px solid var(--cb-line);padding-bottom:16px;margin-bottom:16px}
 .cb-live-more-links a{padding:7px 0;font-size:13px}
+
+/* ---------- Inbox (components/ui/blacksync-inbox.tsx): shadcn tokens on the workspace theme ---------- */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+body.ws-mail-app {
+  --background: var(--cb-surface);
+  --foreground: var(--cb-text);
+  --card: color-mix(in srgb, var(--cb-surface) 92%, var(--cb-text) 3%);
+  --popover: var(--cb-float);
+  --primary: var(--cb-pill);
+  --primary-foreground: var(--cb-on-pill);
+  --secondary: var(--cb-well);
+  --muted: var(--cb-well);
+  --muted-foreground: var(--cb-muted);
+  --accent: color-mix(in srgb, var(--cb-primary) 12%, var(--cb-surface));
+  --destructive: #c4321b;
+  --border: var(--cb-line);
+  --input: var(--cb-line-2);
+  --ring: var(--cb-primary);
+}
+@layer base {
+  body.ws-mail-app :where(.bs-mail, .bs-mail-popup, .bs-mail *, .bs-mail-popup *) { box-sizing: border-box; border-width: 0; border-style: solid; border-color: var(--border); }
+  body.ws-mail-app :where(.bs-mail, .bs-mail-popup) :where(button, input, select, textarea) { font: inherit; color: inherit; background-color: transparent; margin: 0; letter-spacing: inherit; }
+  body.ws-mail-app :where(.bs-mail, .bs-mail-popup) :where(h1, h2, h3, p) { margin: 0; }
+  body.ws-mail-app :where(.bs-mail, .bs-mail-popup) a { color: inherit; text-decoration: inherit; }
+}
+body.ws-mail-app .ws-panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+body.ws-mail-app .bs-mail-root { flex: 1; min-height: 0; display: flex; flex-direction: column; height: calc(100dvh - 150px); }
+body.ws-mail-app .bs-mail-root > .bs-mail { flex: 1; }
+.ws-mail-flash { margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; background: var(--cb-well); font-size: 13px; }
+.ws-mail-flash.is-error { background: #fde8e4; color: #8a2414; }
+@media (max-width: 1023px) { body.ws-mail-app .bs-mail-root { height: calc(100dvh - 190px); } }
+/* Legacy unlayered CSS (e.g. `button{color:inherit}`) must not override the inbox's own utilities. */
+body.ws-mail-app :is(.bs-mail *, .bs-mail-popup, .bs-mail-popup *) { all: revert-layer; }

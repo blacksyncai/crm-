@@ -4,6 +4,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
 use Webkul\User\Models\User;
@@ -144,4 +145,57 @@ it('downloads provider attachments and rejects another mailbox owner before fetc
     $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
     test()->actingAs($other, 'user')->getJson(route('admin.workspace.mail.attachment', [$link->id, 'file-Download agreement']))->assertNotFound();
     Http::assertSentCount(1);
+});
+
+it('recovers from an expired token and Google rate limits, and skips one unreadable message', function () {
+    Sleep::fake();
+    config(['workspace.mailboxes.google' => ['client_id' => 'client', 'client_secret' => 'secret']]);
+    $account = historyAccount();
+    $account->update(['credentials' => ['access_token' => 'stale-token', 'refresh_token' => 'refresh', 'expires_at' => time() + 3600], 'data' => ['sync_since' => 0, 'history_import' => 'all', 'bootstrap_history_id' => 'anchor-1']]);
+    $calls = [];
+    Http::fake(function ($r) use (&$calls) {
+        $path = parse_url($r->url(), PHP_URL_PATH);
+        if (str_contains($r->url(), 'oauth2.googleapis.com/token')) {
+            return Http::response(['access_token' => 'fresh-token', 'expires_in' => 3600]);
+        }
+        if (str_ends_with($path, '/messages')) {
+            return Http::response(['messages' => [['id' => 'expired'], ['id' => 'limited'], ['id' => 'broken']]]);
+        }
+        $id = basename($path);
+        $calls[$id] = ($calls[$id] ?? 0) + 1;
+        if ($id === 'expired' && $r->header('Authorization')[0] === 'Bearer stale-token') {
+            return Http::response(['error' => ['status' => 'UNAUTHENTICATED']], 401);
+        }
+        if ($id === 'limited' && $calls[$id] === 1) {
+            return Http::response(['error' => ['errors' => [['reason' => 'rateLimitExceeded']]]], 429);
+        }
+        if ($id === 'broken') {
+            return Http::response(['error' => ['errors' => [['reason' => 'backendError']]]], 500);
+        }
+
+        return Http::response(historyMessage('Recovered '.$id));
+    });
+
+    app(Mailboxes::class)->sync($account);
+
+    expect(MailLink::where('connection_id', $account->id)->count())->toBe(2)
+        ->and($account->fresh()->credentials['access_token'])->toBe('fresh-token');
+});
+
+it('serves the inbox list and a thread as JSON for the mail app, without CSS left from stripped styles', function () {
+    $account = historyAccount();
+    $message = historyMessage('Pricing question');
+    $message['payload']['body']['data'] = rtrim(strtr(base64_encode('@media only screen{.x{}}Hi Sarah, can you send {pricing}?'), '+/', '-_'), '=');
+    app(Gmail::class)->persist($account, $message);
+    $link = MailLink::where('connection_id', $account->id)->where('remote_id', $message['id'])->firstOrFail();
+
+    test()->getJson(route('admin.workspace.inbox.index', ['account' => $account->id]))->assertOk()
+        ->assertJsonPath('threads.0.subject', 'Pricing question')
+        ->assertJsonStructure(['threads' => [['id', 'from', 'subject', 'preview', 'date', 'isRead']], 'page', 'hasMore', 'total']);
+
+    $thread = test()->getJson(route('admin.workspace.mail.thread', $link->id))->assertOk()->json();
+    expect(collect($thread['messages'])->pluck('body')->implode(' '))->toContain('Hi Sarah, can you send {pricing}?')->not->toContain('@media');
+
+    $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
+    test()->actingAs($other, 'user')->getJson(route('admin.workspace.mail.thread', $link->id))->assertNotFound();
 });

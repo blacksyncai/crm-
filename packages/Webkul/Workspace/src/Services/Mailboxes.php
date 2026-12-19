@@ -2,9 +2,14 @@
 
 namespace Webkul\Workspace\Services;
 
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 use Webkul\Contact\Models\PersonProxy;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Models\Connection;
@@ -15,10 +20,39 @@ class Mailboxes
 {
     public function __construct(protected Connections $settings, protected EmailRepository $emails, protected MailLinkRepository $links) {}
 
-    public function token(Connection $account): string
+    /**
+     * A Gmail API client that refreshes an expired token once and retries
+     * rate limits and Google's temporary errors before giving up.
+     */
+    public function google(Connection $account, int $timeout = 25): PendingRequest
+    {
+        $refreshed = false;
+
+        return Http::withToken($this->token($account))->timeout($timeout)->withOptions(['allow_redirects' => false])
+            ->retry(4, fn (int $attempt) => min(8000, 500 * 2 ** $attempt), function (Throwable $exception, PendingRequest $request) use ($account, &$refreshed) {
+                if ($exception instanceof ConnectionException) {
+                    return true;
+                }
+                $status = $exception instanceof RequestException ? $exception->response->status() : 0;
+                if ($status === 401 && ! $refreshed) {
+                    $refreshed = true;
+                    try {
+                        $request->withToken($this->token($account, true));
+                    } catch (Throwable) {
+                        return false; // The refresh token is revoked: report Google's 401.
+                    }
+
+                    return true;
+                }
+
+                return in_array($status, [429, 500, 502, 503, 504], true) || ($status === 403 && str_contains($exception->response->body(), 'ateLimitExceeded'));
+            }, throw: false);
+    }
+
+    public function token(Connection $account, bool $refresh = false): string
     {
         $credentials = $account->credentials;
-        if (($credentials['expires_at'] ?? 0) > time() + 60) {
+        if (! $refresh && ($credentials['expires_at'] ?? 0) > time() + 60) {
             return $credentials['access_token'];
         }
         $client = $this->settings->settings($account->provider);
@@ -33,6 +67,12 @@ class Mailboxes
         $account->save();
 
         return $account->credentials['access_token'];
+    }
+
+    /** Google's short error reason, never the response body. */
+    public function googleReason(Response $response): string
+    {
+        return (string) ($response->json('error.errors.0.reason') ?? $response->json('error.status') ?? $response->json('error') ?? 'unknown');
     }
 
     public function send(Connection $account, string $to, array $cc, string $subject, string $body): string
@@ -83,22 +123,31 @@ class Mailboxes
                 $since = $state['sync_since'] ?? 0;
             }
             if (empty($state['bootstrap_history_id'])) {
-                $profile = Http::withToken($token)->timeout(20)->get('https://gmail.googleapis.com/gmail/v1/users/me/profile');
+                $profile = $this->google($account, 20)->get('https://gmail.googleapis.com/gmail/v1/users/me/profile');
                 if ($profile->successful()) {
                     $state['bootstrap_history_id'] = $profile->json('historyId');
                 }
             }
-            $response = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages', array_filter(['q' => ($since > 0 ? 'after:'.max(0, $since - 300).' ' : '').'-in:trash -in:spam', 'maxResults' => 50, 'pageToken' => $state['cursor'] ?? null]));
+            $response = $this->google($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages', array_filter(['q' => ($since > 0 ? 'after:'.max(0, $since - 300).' ' : '').'-in:trash -in:spam', 'maxResults' => 50, 'pageToken' => $state['cursor'] ?? null]));
             if (! $response->successful()) {
-                throw new \RuntimeException('Google mailbox sync failed.');
+                throw new \RuntimeException('Google mailbox sync failed (HTTP '.$response->status().': '.$this->googleReason($response).').');
             }
-            foreach ($response->json('messages', []) as $message) {
-                $detail = Http::withToken($token)->timeout(25)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($message['id']), ['format' => 'full']);
+            $failed = 0;
+            $listed = $response->json('messages', []);
+            foreach ($listed as $message) {
+                $detail = $this->google($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($message['id']), ['format' => 'full']);
                 if ($detail->status() === 404) {
                     continue;
                 }
                 if (! $detail->successful()) {
-                    throw new \RuntimeException('Google message fetch failed.');
+                    // One unreadable message must not stop the whole mailbox from syncing.
+                    $failed++;
+                    logger()->warning('Gmail message skipped.', ['connection_id' => $account->id, 'status' => $detail->status(), 'reason' => $this->googleReason($detail)]);
+                    if (in_array($detail->status(), [401, 403], true) || $failed === count($listed)) {
+                        throw new \RuntimeException('Google message fetch failed (HTTP '.$detail->status().': '.$this->googleReason($detail).').');
+                    }
+
+                    continue;
                 }
                 $value = $detail->json();
                 $headers = collect($value['payload']['headers'] ?? [])->mapWithKeys(fn ($header) => [strtolower($header['name']) => $header['value']]);

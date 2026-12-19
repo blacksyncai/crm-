@@ -276,6 +276,7 @@ Route::controller(CalendarController::class)->prefix('calendar')->group(function
 
 Route::controller(CommunicationCenterController::class)->prefix('mail-center')->group(function () {
     Route::post('compose', 'compose')->name('admin.workspace.mail.compose');
+    Route::get('{id}/thread', 'thread')->whereNumber('id')->name('admin.workspace.mail.thread');
     Route::post('{id}/modify', 'modify')->whereNumber('id')->name('admin.workspace.mail.modify');
     Route::get('{id}/attachments/{remoteAttachment}', 'attachment')->whereNumber('id')->name('admin.workspace.mail.attachment');
     Route::post('{id}/signature', 'signature')->whereNumber('id')->name('admin.workspace.mail.signature');
