@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Storage;
 use Webkul\Activity\Repositories\FileRepository;
 use Webkul\Lead\Models\LeadProxy;
 use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Services\FileResponse;
 
 class LeadDocumentController extends Controller
 {
@@ -19,18 +20,17 @@ class LeadDocumentController extends Controller
         $file = $data['document'];
         app(RecordRepository::class)->create(['kind' => 'document', 'organization_id' => $id, 'user_id' => $this->currentUser()->id, 'title' => mb_substr(basename($file->getClientOriginalName()), 0, 255), 'status' => 'available', 'data' => ['content' => Crypt::encryptString(base64_encode($file->getContent())), 'size' => $file->getSize(), 'mime' => $file->getMimeType()]]);
 
-        return back()->with('success', 'Document added to this lead.');
+        return redirect()->to(strtok(url()->previous(), '#').'#files')->with('success', 'File added to this company.');
     }
 
     public function download(int $id, int $documentId)
     {
         app(PlatformController::class)->organization($id);
         $record = app(RecordRepository::class)->getModel()->where('kind', 'document')->where('organization_id', $id)->findOrFail($documentId);
-        $name = str_replace(["\r", "\n", '"', '/', '\\'], '_', basename($record->title));
         $body = base64_decode(Crypt::decryptString($record->data['content']), true);
         abort_if($body === false, 404);
 
-        return response($body, 200, ['Content-Type' => 'application/octet-stream', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private,no-store']);
+        return FileResponse::make($body, $record->title);
     }
 
     public function legacy(int $id, int $legacyFileId)
@@ -43,6 +43,8 @@ class LeadDocumentController extends Controller
         }))->firstOrFail();
         abort_unless(Storage::exists($record->path), 404);
 
-        return Storage::download($record->path, basename($record->name), ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private,no-store']);
+        abort_if(Storage::size($record->path) > 52428800, 413, 'This file is too large to open here.');
+
+        return FileResponse::make(Storage::get($record->path), basename($record->name));
     }
 }

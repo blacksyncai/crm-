@@ -9,10 +9,12 @@ use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
 use Webkul\User\Models\User;
 use Webkul\Workspace\Jobs\SyncMailbox;
+use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Models\MailLink;
 use Webkul\Workspace\Models\Record;
 use Webkul\Workspace\Platform\Gmail;
+use Webkul\Workspace\Services\FileResponse;
 use Webkul\Workspace\Services\Mailboxes;
 
 uses(DatabaseTransactions::class);
@@ -198,4 +200,45 @@ it('serves the inbox list and a thread as JSON for the mail app, without CSS lef
 
     $other = User::create(['name' => 'Other', 'email' => uniqid().'@example.test', 'password' => bcrypt('test'), 'status' => 1, 'role_id' => getDefaultAdmin()->role_id, 'view_permission' => 'individual']);
     test()->actingAs($other, 'user')->getJson(route('admin.workspace.mail.thread', $link->id))->assertNotFound();
+});
+
+it('shows emails, calls with transcripts and every file on the company profile', function () {
+    $org = Organization::create(['name' => 'Profile client', 'user_id' => getDefaultAdmin()->id]);
+    Person::create(['name' => 'Buyer', 'organization_id' => $org->id, 'user_id' => getDefaultAdmin()->id, 'emails' => [['value' => 'buyer@history.test', 'label' => 'work']], 'contact_numbers' => [['value' => '+14155550123', 'label' => 'work']]]);
+    $account = historyAccount();
+    app(Gmail::class)->persist($account, historyMessage('Signed agreement'));
+    Communication::create(['organization_id' => $org->id, 'user_id' => getDefaultAdmin()->id, 'kind' => 'call', 'direction' => 'outbound', 'status' => 'completed', 'from_number' => '+14155550999', 'to_number' => '+14155550123', 'remote_id' => uniqid(), 'request_key' => uniqid(), 'body' => 'We need the security questionnaire.', 'data' => ['recording_url' => 'https://media.example.test/call.mp3', 'duration_seconds' => 95, 'analysis' => ['summary' => 'Buyer wants the questionnaire.']]]);
+    Communication::create(['organization_id' => $org->id, 'user_id' => getDefaultAdmin()->id, 'kind' => 'call', 'direction' => 'outbound', 'status' => 'completed', 'from_number' => '+1', 'to_number' => '+2', 'remote_id' => uniqid(), 'request_key' => uniqid(), 'data' => ['recording_url' => 'javascript:alert(1)']]);
+    test()->post(route('admin.workspace.documents.upload', $org->id), ['document' => UploadedFile::fake()->createWithContent('proposal.pdf', '%PDF-1.4 proposal')])->assertRedirectContains('#files');
+
+    test()->get(route('admin.workspace.leads.view', $org->id))->assertOk()
+        ->assertSee('data-ws-tab="files"', false)
+        ->assertSee('Signed agreement')
+        ->assertSee('Outbound call · Buyer')
+        ->assertSee('We need the security questionnaire.')
+        ->assertSee('Buyer wants the questionnaire.')
+        ->assertSee('src="https://media.example.test/call.mp3"', false)
+        ->assertDontSee('javascript:alert(1)', false)
+        ->assertSee('Signed agreement.pdf')
+        ->assertSee('proposal.pdf');
+});
+
+it('opens previewable lead files in the browser and always downloads anything else', function () {
+    $org = Organization::create(['name' => 'Preview client', 'user_id' => getDefaultAdmin()->id]);
+    foreach (['deck.pdf' => '%PDF-1.4', 'photo.png' => 'png', 'page.html' => '<script>alert(1)</script>', 'vector.svg' => '<svg onload="alert(1)"/>'] as $name => $body) {
+        test()->post(route('admin.workspace.documents.upload', $org->id), ['document' => UploadedFile::fake()->createWithContent($name, $body)]);
+    }
+    $documents = Record::where('kind', 'document')->where('organization_id', $org->id)->get()->keyBy('title');
+    $open = fn ($name) => test()->get(route('admin.workspace.documents.download', [$org->id, $documents[$name]->id, 'inline' => 1]));
+
+    if ($documents->has('deck.pdf')) {
+        $open('deck.pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', 'inline; filename="deck.pdf"');
+    }
+    if ($documents->has('photo.png')) {
+        expect($open('photo.png')->headers->get('Content-Security-Policy'))->toContain('sandbox');
+    }
+    $risky = FileResponse::make('<script>alert(1)</script>', 'page.html', true);
+    expect($risky->headers->get('Content-Type'))->toBe('application/octet-stream')->and($risky->headers->get('Content-Disposition'))->toStartWith('attachment');
+    expect(FileResponse::make('<svg/>', 'vector.svg', true)->headers->get('Content-Disposition'))->toStartWith('attachment');
+    test()->get(route('admin.workspace.documents.download', [$org->id, $documents->first()->id]))->assertHeader('Content-Type', 'application/octet-stream');
 });

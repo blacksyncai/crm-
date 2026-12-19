@@ -18,6 +18,7 @@ use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Services\FileResponse;
 use Webkul\Workspace\Services\LeadMail;
 
 class CommunicationCenterController extends Controller
@@ -364,9 +365,8 @@ class CommunicationCenterController extends Controller
         }
         $body = base64_decode(strtr($encoded, '-_', '+/'), true);
         abort_if($body === false || strlen($body) > 20971520, 413);
-        $filename = str_replace(["\r", "\n", '"', '/', '\\'], '_', basename($item['name']));
 
-        return response($body, 200, ['Content-Type' => 'application/octet-stream', 'Content-Disposition' => 'attachment; filename="'.$filename.'"', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private,no-store']);
+        return FileResponse::make($body, $item['name']);
     }
 
     public function signature(int $id)

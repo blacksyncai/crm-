@@ -8,57 +8,19 @@
     $address = is_array($organization->address) ? collect($organization->address)->only(['address', 'city', 'state', 'postcode', 'country'])->filter(fn ($value) => is_string($value) && $value !== '')->implode(', ') : null;
     $openValue = $opportunities->filter(fn ($lead) => ! in_array($lead->stage?->code, ['won', 'lost']))->sum('lead_value');
     $defaultFrom = now()->addDay()->setTime(10, 0)->format('Y-m-d\TH:i');
+    // Last 10 digits of each contact number → name (pairs first: flatMap would renumber numeric keys).
+    $phoneNames = $organization->persons->flatMap(fn ($person) => collect($person->contact_numbers)->pluck('value')->filter()->map(fn ($number) => [substr(preg_replace('/\D/', '', (string) $number), -10), $person->name]))->filter(fn ($pair) => strlen($pair[0]) >= 7)->mapWithKeys(fn ($pair) => [$pair[0] => $pair[1]])->all();
     $defaultTo = now()->addDay()->setTime(10, 30)->format('Y-m-d\TH:i');
 @endphp
 
 @section('title', $organization->name)
 
 @section('content')
-    <div class="ws-record">
-        {{-- Left: about, contacts, opportunities --}}
+    <a href="{{ route('admin.workspace.leads.index') }}" class="ws-btn is-ghost is-sm ws-profile-back">@include('workspace::partials.icon', ['name' => 'chevron-left', 'size' => 14]) @lang('workspace::app.leads.title')</a>
+    @include('workspace::leads._header')
+    <div class="ws-record ws-profile">
+        {{-- Left: people, deals, tasks, then everything else about the company --}}
         <aside class="ws-record-side">
-            <a href="{{ route('admin.workspace.leads.index') }}" class="ws-btn is-ghost is-sm" style="margin-left: -8px;">@include('workspace::partials.icon', ['name' => 'chevron-left', 'size' => 14]) @lang('workspace::app.leads.title')</a>
-
-            <div style="display: flex; align-items: center; gap: 12px; margin-top: 12px;">
-                <span class="ws-avatar is-lg" style="background: {{ $presenter::avatarColor($organization->name) }}">{{ $presenter::initials($organization->name) }}</span>
-                <h1 class="ws-record-name" style="margin: 0;">{{ $organization->name }}</h1>
-            </div>
-
-            <div style="margin-top: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                @if ($canEdit)
-                    <span class="ws-status-picker {{ $status ? '' : 'is-empty' }}" style="--dot: {{ $status?->color ?? '#cbd5e1' }}"><select data-ws-status-url="{{ route('admin.workspace.leads.status', $organization->id) }}" aria-label="@lang('workspace::app.common.status')">
-                        <option value="" data-color="#cbd5e1">@lang('workspace::app.leads.no-status')</option>
-                        @foreach ($statuses as $option)
-                            <option value="{{ $option->id }}" data-color="{{ $option->color }}" @selected($statusId == $option->id)>{{ $option->name }}</option>
-                        @endforeach
-                    </select></span>
-                @elseif ($status)
-                    <span class="ws-status" style="--dot: {{ $status->color }}">{{ $status->name }}</span>
-                @endif
-                @if ($openValue > 0)
-                    <span class="ws-value-pill">{{ $presenter::money($openValue, true) }}</span>
-                @endif
-            </div>
-
-            <section class="ws-card-box" style="margin-top:16px"><header class="ws-card-box-head">Industry</header><div class="ws-card-box-body"><a class="ws-link" href="{{ route('admin.workspace.industries.show',$industry?->id ?? 'unclassified') }}">{{ $industry?->name ?? 'Unclassified' }}</a>
-            @if($canEdit)<details style="margin-top:10px"><summary>Assign industry</summary><form method="POST" action="{{ route('admin.workspace.industries.bulk') }}">@csrf<input type="hidden" name="records[]" value="organization:{{ $organization->id }}"><input type="hidden" name="set_industry" value="1"><select class="ws-select" name="industry_id" aria-label="Industry"><option value="">Unclassified</option>@foreach($industries as $option)<option value="{{ $option->id }}" @selected($industry?->id===$option->id)>{{ $option->name }}</option>@endforeach</select><button class="ws-btn is-sm" type="submit">Save industry</button></form></details>@endif</div></section>
-            @include('workspace::leads._qualification')
-            @include('workspace::leads._opportunity-financials')
-            <dl class="ws-kv">
-                <dt>@lang('workspace::app.leads.view.owner')</dt>
-                <dd>{{ $organization->user?->name ?? trans('workspace::app.common.unassigned') }}</dd>
-                <dt>@lang('workspace::app.leads.view.created')</dt>
-                <dd>{{ $organization->created_at?->format('M j, Y') }}</dd>
-                @if ($address)
-                    <dt>@lang('workspace::app.leads.view.address')</dt>
-                    <dd>{{ $address }}</dd>
-                @endif
-            </dl>
-
-            @if (bouncer()->hasPermission('contacts.organizations.view'))
-                <a class="ws-link" style="font-size: 12.5px;" href="{{ route('admin.contacts.organizations.edit', $organization->id) }}">@include('workspace::partials.icon', ['name' => 'external', 'size' => 12]) @lang('workspace::app.leads.view.open-classic')</a>
-            @endif
-
             <section class="ws-card-box">
                 <header class="ws-card-box-head">
                     <span>@lang('workspace::app.leads.view.contacts')<span class="ws-count">{{ $organization->persons->count() }}</span></span>
@@ -117,27 +79,7 @@
                     @endforelse
                 </div>
             </section>
-            @include('workspace::leads._platform-side')
-            @include('workspace::blacksync._card', ['fit' => $blacksyncFit, 'organization' => $organization])
-            @if ($wsAi)
-                <section class="ws-ai-card" style="margin-top: 0; margin-bottom: 16px;" data-ws-brief>
-                    <header class="ws-card-box-head">
-                        <span>@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 14]) @lang('workspace::app.ai.brief.title')</span>
-                        <button type="button" class="ws-btn is-ai is-sm" data-ws-ai-brief="{{ route('admin.workspace.ai.brief', $organization->id) }}">
-                            @include('workspace::partials.icon', ['name' => 'refresh', 'size' => 12]) {{ $brief ? trans('workspace::app.ai.brief.refresh') : trans('workspace::app.ai.brief.generate') }}
-                        </button>
-                    </header>
-                    <div class="ws-card-box-body" data-ws-brief-body>
-                        @include('workspace::leads._brief', [
-                            'brief' => $brief?->content,
-                            'generatedAt' => $brief?->updated_at,
-                            'generatedBy' => $brief?->generator?->name,
-                        ])
-                    </div>
-                </section>
-            @endif
-
-            <section class="ws-card-box" style="margin-top: 0;">
+            <section class="ws-card-box" >
                 <header class="ws-card-box-head">
                     <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>
                 </header>
@@ -163,11 +105,53 @@
                     @endforelse
                 </div>
             </section>
+            <details class="ws-card-box ws-side-details" open>
+                <summary class="ws-card-box-head">About</summary>
+                <div class="ws-card-box-body">
+                    <dl class="ws-kv">
+                        <dt>@lang('workspace::app.leads.view.owner')</dt>
+                        <dd>{{ $organization->user?->name ?? trans('workspace::app.common.unassigned') }}</dd>
+                        <dt>@lang('workspace::app.leads.view.created')</dt>
+                        <dd>{{ $organization->created_at?->format('M j, Y') }}</dd>
+                        @if ($address)
+                            <dt>@lang('workspace::app.leads.view.address')</dt>
+                            <dd>{{ $address }}</dd>
+                        @endif
+                        <dt>Industry</dt>
+                        <dd><a class="ws-link" href="{{ route('admin.workspace.industries.show', $industry?->id ?? 'unclassified') }}">{{ $industry?->name ?? 'Unclassified' }}</a></dd>
+                    </dl>
+                    @if ($canEdit)<details style="margin-top: 10px;"><summary class="ws-link">Change industry</summary><form method="POST" action="{{ route('admin.workspace.industries.bulk') }}" style="margin-top: 8px; display: flex; gap: 6px;">@csrf<input type="hidden" name="records[]" value="organization:{{ $organization->id }}"><input type="hidden" name="set_industry" value="1"><select class="ws-select" name="industry_id" aria-label="Industry"><option value="">Unclassified</option>@foreach ($industries as $option)<option value="{{ $option->id }}" @selected($industry?->id === $option->id)>{{ $option->name }}</option>@endforeach</select><button class="ws-btn is-sm" type="submit">Save</button></form></details>@endif
+                    @if (bouncer()->hasPermission('contacts.organizations.view'))
+                        <a class="ws-link" style="font-size: 12.5px; display: inline-flex; gap: 4px; margin-top: 10px;" href="{{ route('admin.contacts.organizations.edit', $organization->id) }}" target="_top">@include('workspace::partials.icon', ['name' => 'external', 'size' => 12]) @lang('workspace::app.leads.view.open-classic')</a>
+                    @endif
+                </div>
+            </details>
+            @include('workspace::leads._qualification')
+            @include('workspace::leads._opportunity-financials')
+            @include('workspace::leads._platform-side')
+            @include('workspace::blacksync._card', ['fit' => $blacksyncFit, 'organization' => $organization])
+            @if ($wsAi)
+                <section class="ws-ai-card" style="margin-top: 0; margin-bottom: 16px;" data-ws-brief>
+                    <header class="ws-card-box-head">
+                        <span>@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 14]) @lang('workspace::app.ai.brief.title')</span>
+                        <button type="button" class="ws-btn is-ai is-sm" data-ws-ai-brief="{{ route('admin.workspace.ai.brief', $organization->id) }}">
+                            @include('workspace::partials.icon', ['name' => 'refresh', 'size' => 12]) {{ $brief ? trans('workspace::app.ai.brief.refresh') : trans('workspace::app.ai.brief.generate') }}
+                        </button>
+                    </header>
+                    <div class="ws-card-box-body" data-ws-brief-body>
+                        @include('workspace::leads._brief', [
+                            'brief' => $brief?->content,
+                            'generatedAt' => $brief?->updated_at,
+                            'generatedBy' => $brief?->generator?->name,
+                        ])
+                    </div>
+                </section>
+            @endif
+
         </aside>
 
         {{-- Center: composer and timeline --}}
         <div class="ws-record-main">
-            @include('workspace::leads._platform-actions')
             @if ($canEdit)
                 @php
                     $emailOptions = $organization->persons->flatMap(fn ($person) => collect($person->emails)->pluck('value')->filter()->map(fn ($email) => ['email' => $email, 'person' => $person]))->values();
@@ -283,7 +267,26 @@
                 </div>
             @endif
 
-            @include('workspace::leads._files')
+            <nav class="ws-profile-tabs" role="tablist" aria-label="Company history">
+                <button type="button" role="tab" data-ws-tab="activity" class="is-active">@include('workspace::partials.icon', ['name' => 'bolt', 'size' => 14]) Activity</button>
+                <button type="button" role="tab" data-ws-tab="emails">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14]) Emails <span>{{ number_format($emailCount) }}</span></button>
+                <button type="button" role="tab" data-ws-tab="calls">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) Calls & texts <span>{{ $communications->count() }}</span></button>
+                <button type="button" role="tab" data-ws-tab="files">@include('workspace::partials.icon', ['name' => 'paperclip', 'size' => 14]) Files <span>{{ $files->count() }}</span></button>
+            </nav>
+            <section data-ws-tab-panel="emails" role="tabpanel" hidden>@include('workspace::leads._emails')</section>
+            <section data-ws-tab-panel="calls" role="tabpanel" hidden>
+                <div class="ws-tab-toolbar"><input class="ws-input" type="search" data-ws-list-search="calls" placeholder="Search calls, numbers, transcripts"><span class="ws-spacer"></span>@if ($canEdit)<button type="button" class="ws-btn is-sm is-primary" data-ws-open="ws-call">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 13]) Call</button><button type="button" class="ws-btn is-sm" data-ws-open="ws-sms">@include('workspace::partials.icon', ['name' => 'chat', 'size' => 13]) Text</button>@endif</div>
+                <div data-ws-list="calls">
+                    @forelse ($communications as $message)
+                        @include('workspace::leads._communication', ['message' => $message])
+                    @empty
+                        <div class="ws-empty" style="padding: 40px 0;"><div class="ws-empty-icon">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 24])</div><p>No calls or texts yet. Calls placed from the CRM are logged here with their recording, transcript and AI summary.</p></div>
+                    @endforelse
+                    <p class="ws-muted ws-tab-note" data-ws-list-empty hidden>No calls match your search.</p>
+                </div>
+            </section>
+            <section data-ws-tab-panel="files" role="tabpanel" hidden>@include('workspace::leads._files')</section>
+            <section data-ws-tab-panel="activity" role="tabpanel">
             <div class="ws-timeline">
                 <div class="ws-lead-actionbar"><select class="ws-select" data-ws-timeline-filter aria-label="Activity filter"><option value="all">All activity</option><option value="important">Important</option><option value="conversations">Conversations</option><option value="notes">Notes & summaries</option></select><input class="ws-input" type="search" data-ws-timeline-search placeholder="Search activity"></div>
                 <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -298,7 +301,7 @@
 
                 @forelse ($timeline as $entry)
                     @if ($entry['kind'] === 'communication')
-                        @include('workspace::leads._communication')
+                        @include('workspace::leads._communication', ['message' => $entry['record']])
                     @elseif ($entry['kind'] === 'email')
                         @php $email = $entry['record']; @endphp
                         <div class="ws-event" data-ws-timeline-kind="email">
@@ -309,7 +312,7 @@
                                     <span class="ws-muted">{{ $presenter::sender($email) }}</span>
                                     <span class="ws-event-time">{{ $email->created_at?->format('M j, Y g:ia') }}</span>
                                 </div>
-                                <details><summary class="ws-link">Read email</summary><div class="ws-event-body">{{ strip_tags($email->reply) }}</div></details>
+                                <details><summary class="ws-link">Read email</summary><div class="ws-event-body">{{ \Webkul\Workspace\Http\Controllers\CommunicationCenterController::plain($email->reply) }}</div></details>
                             </div>
                         </div>
                     @else
@@ -339,13 +342,48 @@
                     </div>
                 @endforelse
             </div>
+            </section>
         </div>
-
-
     </div>
     @include('workspace::leads._platform-modals')
 @endsection
 
 @push('scripts')
+<script>
+(() => {
+    const tabs = [...document.querySelectorAll('[data-ws-tab]')];
+    const show = (name, scroll) => {
+        if (!tabs.some(tab => tab.dataset.wsTab === name)) name = 'activity';
+        tabs.forEach(tab => { const on = tab.dataset.wsTab === name; tab.classList.toggle('is-active', on); tab.setAttribute('aria-selected', on ? 'true' : 'false'); });
+        document.querySelectorAll('[data-ws-tab-panel]').forEach(panel => { panel.hidden = panel.dataset.wsTabPanel !== name; });
+        history.replaceState(null, '', name === 'activity' ? location.pathname + location.search : '#' + name);
+        if (scroll) document.querySelector('.ws-profile-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    tabs.forEach(tab => tab.addEventListener('click', () => show(tab.dataset.wsTab)));
+    document.querySelectorAll('[data-ws-tab-go]').forEach(button => button.addEventListener('click', () => show(button.dataset.wsTabGo, true)));
+    const hash = location.hash.replace('#', '').replace('lead-files', 'files');
+    if (hash) show(hash);
+
+    document.querySelectorAll('[data-ws-list-search]').forEach(input => input.addEventListener('input', () => filter(input.dataset.wsListSearch)));
+    document.querySelectorAll('[data-ws-file-filter]').forEach(chip => chip.addEventListener('click', () => {
+        document.querySelectorAll('[data-ws-file-filter]').forEach(other => other.classList.toggle('is-active', other === chip));
+        filter('files');
+    }));
+    function filter(name) {
+        const list = document.querySelector(`[data-ws-list="${name}"]`);
+        const query = (document.querySelector(`[data-ws-list-search="${name}"]`)?.value || '').trim().toLowerCase();
+        const source = name === 'files' ? document.querySelector('[data-ws-file-filter].is-active')?.dataset.wsFileFilter : '';
+        let shown = 0;
+        list.querySelectorAll(':scope > [data-ws-search-text]').forEach(item => {
+            const text = (item.dataset.wsSearchText + ' ' + item.textContent).toLowerCase();
+            const visible = (!query || text.includes(query)) && (!source || item.dataset.wsFileSource === source);
+            item.hidden = !visible;
+            if (visible) shown++;
+        });
+        const empty = list.querySelector('[data-ws-list-empty]');
+        if (empty) empty.hidden = shown > 0 || !list.querySelector('[data-ws-search-text]');
+    }
+})();
+</script>
 <script>document.addEventListener('DOMContentLoaded',()=>{const type=new URL(location.href).searchParams.get('compose');if(['note','email','lunch','meeting'].includes(type)){document.querySelector(`[data-ws-composer-tab][data-type="${type}"]`)?.click();document.querySelector('[data-ws-composer]')?.scrollIntoView({block:'start'})}});</script>
 @endpush

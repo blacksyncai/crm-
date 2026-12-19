@@ -5,6 +5,8 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\View\View;
@@ -31,6 +33,7 @@ use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Repositories\OpportunityProfileRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
+use Webkul\Workspace\Services\FileResponse;
 use Webkul\Workspace\Services\LeadMail;
 use Webkul\Workspace\Services\Presenter;
 
@@ -133,24 +136,26 @@ class LeadController extends Controller
         $emailCount = $mailContext->query($organization)->count();
         $emails = $mailContext->query($organization)->latest()->limit(100)->get();
         $profileMailLinks = $mailContext->links($emails);
+        $activityFiles = app(FileRepository::class)->getModel()->with('activity:id,title,type')->whereHas('activity', function ($query) use ($personIds, $opportunityIds, $id) {
+            $query->where(function ($query) use ($personIds, $opportunityIds, $id) {
+                $query->whereHas('persons', fn ($q) => $q->whereIn('persons.id', $personIds ?: [0]))->orWhereHas('leads', fn ($q) => $q->whereIn('leads.id', $opportunityIds ?: [0]))->orWhereIn('activities.id', DB::table('workspace_organization_activities')->where('organization_id', $id)->select('activity_id'));
+            });
+        })->orderByDesc('id')->limit(300)->get();
+        // Attachments are listed only from the signed-in user's own mailbox copies.
         $emailFiles = app(MailLinkRepository::class)->getModel()
             ->join('emails as file_email', 'file_email.id', '=', 'workspace_mail_links.email_id')
             ->whereIn('workspace_mail_links.email_id', $mailContext->query($organization)->select('emails.id'))
             ->whereIn('workspace_mail_links.connection_id', DB::table('workspace_connections')->where('kind', 'mailbox')->where('user_id', $this->currentUser()->id)->select('id'))
             ->whereRaw("JSON_LENGTH(JSON_EXTRACT(workspace_mail_links.metadata, '$.attachments')) > 0")
-            ->select('workspace_mail_links.*', 'file_email.subject as message_subject', 'file_email.created_at as message_at')->orderByDesc('file_email.created_at')->paginate(25, ['*'], 'email_files_page')->withQueryString()->fragment('lead-files');
-        $activityFiles = app(FileRepository::class)->getModel()->whereHas('activity', function ($query) use ($personIds, $opportunityIds, $id) {
-            $query->where(function ($query) use ($personIds, $opportunityIds, $id) {
-                $query->whereHas('persons', fn ($q) => $q->whereIn('persons.id', $personIds ?: [0]))->orWhereHas('leads', fn ($q) => $q->whereIn('leads.id', $opportunityIds ?: [0]))->orWhereIn('activities.id', DB::table('workspace_organization_activities')->where('organization_id', $id)->select('activity_id'));
-            });
-        })->orderByDesc('id')->paginate(25, ['*'], 'activity_files_page')->withQueryString()->fragment('lead-files');
-
-        $leadDocuments = app(RecordRepository::class)->getModel()->where('kind', 'document')->where('organization_id', $id)->select(['id', 'title', 'created_at'])->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(data, '$.size')) as file_size")->latest()->get();
+            ->select('workspace_mail_links.*', 'file_email.subject as message_subject', 'file_email.created_at as message_at', 'file_email.name as message_from')->orderByDesc('file_email.created_at')->limit(300)->get();
+        $leadDocuments = app(RecordRepository::class)->getModel()->where('kind', 'document')->where('organization_id', $id)->select(['id', 'title', 'created_at', 'user_id'])->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(data, '$.size')) as file_size")->latest()->get();
         $activities->load('files');
 
         $showUpdates = request()->boolean('updates');
 
-        $communications = app(CommunicationRepository::class)->getModel()->newQuery()->where('organization_id', $id)->latest()->limit(100)->get();
+        $communications = app(CommunicationRepository::class)->getModel()->newQuery()->with('user:id,name')->where('organization_id', $id)->latest()->limit(200)->get();
+
+        $files = $this->profileFiles($id, $leadDocuments, $activityFiles, $emailFiles, $communications);
 
         $timeline = $activities
             ->filter(fn ($activity) => $activity->is_done || $activity->type === 'note')
@@ -182,7 +187,7 @@ class LeadController extends Controller
             'opportunities' => $opportunities,
             'tasks' => $activities->where('is_done', 0)->where('type', '!=', 'note')->sortBy('schedule_from')->values(),
             'timeline' => $timeline,
-            'profileMailLinks' => $profileMailLinks, 'emailFiles' => $emailFiles, 'activityFiles' => $activityFiles, 'emailCount' => $emailCount, 'leadDocuments' => $leadDocuments, 'profileActivities' => $activities,
+            'profileMailLinks' => $profileMailLinks, 'files' => $files, 'emails' => $emails, 'emailCount' => $emailCount, 'profileActivities' => $activities,
             'showUpdates' => $showUpdates,
             'systemCount' => $systemCount,
             'statuses' => $this->leadStatusRepository->ordered(),
@@ -191,6 +196,44 @@ class LeadController extends Controller
             'brief' => AiBriefProxy::modelClass()::query()->with('generator')->find($organization->id),
             'blacksyncFit' => BlacksyncFitProxy::modelClass()::query()->find($organization->id),
         ]);
+    }
+
+    /**
+     * Every file on a lead in one list, newest first: uploaded documents, files on
+     * activities, attachments from the user's own synced emails and call recordings.
+     */
+    protected function profileFiles(int $id, $documents, $activityFiles, $emailFiles, $communications): Collection
+    {
+        $item = fn (string $name, string $source, ?string $detail, ?int $size, $at, string $url, bool $external = false) => [
+            'name' => $name, 'source' => $source, 'detail' => $detail, 'size' => $size, 'at' => $at ? Carbon::parse($at) : null,
+            'type' => $source === 'recording' ? 'audio' : $this->fileType($name), 'url' => $url,
+            'open' => $external ? $url : (FileResponse::previewable($name) ? $url.(str_contains($url, '?') ? '&' : '?').'inline=1' : null),
+        ];
+
+        return collect()
+            ->concat($documents->map(fn ($d) => $item($d->title, 'upload', 'Uploaded', (int) $d->file_size ?: null, $d->created_at, route('admin.workspace.documents.download', [$id, $d->id]))))
+            ->concat($activityFiles->map(fn ($f) => $item($f->name, 'activity', $f->activity?->title ?: 'Activity', null, $f->created_at, route('admin.workspace.documents.legacy', [$id, $f->id]))))
+            ->concat($emailFiles->flatMap(fn ($link) => collect($link->metadata['attachments'] ?? [])->filter(fn ($a) => ! empty($a['id']) && ! empty($a['name']))
+                ->map(fn ($a) => $item($a['name'], 'email', $link->message_subject ?: '(No subject)', isset($a['size']) ? (int) $a['size'] : null, $link->message_at, route('admin.workspace.mail.attachment', [$link->id, $a['id']])))))
+            ->concat($communications->filter(fn ($c) => $c->kind === 'call' && filter_var($c->data['recording_url'] ?? null, FILTER_VALIDATE_URL) && str_starts_with($c->data['recording_url'], 'https://'))
+                ->map(fn ($c) => $item('Call recording · '.$c->created_at?->format('M j, g:ia'), 'recording', ucfirst((string) $c->direction).' call'.(! empty($c->data['duration_seconds']) ? ' · '.gmdate($c->data['duration_seconds'] >= 3600 ? 'G:i:s' : 'i:s', (int) $c->data['duration_seconds']) : ''), null, $c->created_at, $c->data['recording_url'], true)))
+            ->sortByDesc(fn ($f) => $f['at']?->timestamp ?? 0)
+            ->values();
+    }
+
+    protected function fileType(string $name): string
+    {
+        return match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
+            'pdf' => 'pdf',
+            'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg' => 'image',
+            'doc', 'docx', 'rtf', 'txt', 'odt', 'pages' => 'doc',
+            'xls', 'xlsx', 'csv', 'numbers', 'ods' => 'sheet',
+            'ppt', 'pptx', 'key', 'odp' => 'slides',
+            'mp3', 'wav', 'm4a', 'ogg' => 'audio',
+            'mp4', 'mov', 'webm' => 'video',
+            'zip', 'rar', '7z' => 'archive',
+            default => 'file',
+        };
     }
 
     /**

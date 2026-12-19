@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Redesigned the company profile: a header with status, industry, owner, address, tags, one-click Call, Email, SMS, Note, Task and Meeting buttons and quick stats (emails, calls, files, open deals, last touch, next task), a tidier sidebar, and tabs for Activity, Emails, Calls & texts and Files. Emails can be read in place with their attachments; calls show the recording player, AI summary and full transcript; the Files tab lists every uploaded document, email attachment, activity file and call recording in one searchable, filterable list.
+
+* [feature] PDFs, images, audio, video and text files on a lead now open in the browser; other file types, and anything that could run script, still download.
+
+* [bugfix] A call or text on a company profile no longer shows the wrong message's details when the page also lists calls elsewhere.
+
 * [feature] Settings → Workspaces & trials now has a place to paste the Stripe secret key used for workspace subscriptions. The key is checked with Stripe before saving, stored encrypted, shown only as its last four characters, and can be replaced or removed. A STRIPE_SECRET server variable still takes priority.
 
 * [feature] Rebuilt the inbox as a full email app: a resizable three-pane layout (mailboxes and accounts, conversation list, reader) that switches to list and detail on phones, with unread counts, search, CRM filters, sorting, collapsible messages, the linked company beside each thread, inline reply, reply all and forward, drafts, AI writing help and a two-step send confirmation.
