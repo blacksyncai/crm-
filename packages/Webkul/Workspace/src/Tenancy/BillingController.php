@@ -73,7 +73,7 @@ class BillingController extends Controller
         abort_unless($this->tenancy->isMain(), 404);
         $tenants = $this->tenancy->central()->table('workspace_tenants')->orderByDesc('id')->get();
 
-        return view('workspace::subscription.tenants', ['tenants' => $tenants, 'mrr' => $tenants->where('status', 'active')->sum('seats') * SaasBilling::PRICE_CENTS / 100]);
+        return view('workspace::subscription.tenants', ['tenants' => $tenants, 'mrr' => $tenants->where('status', 'active')->sum('seats') * SaasBilling::PRICE_CENTS / 100, 'stripeReady' => $this->billing->configured()]);
     }
 
     public function updateTenant(int $id)
