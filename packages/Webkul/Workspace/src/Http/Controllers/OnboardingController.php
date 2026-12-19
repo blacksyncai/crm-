@@ -2,6 +2,7 @@
 
 namespace Webkul\Workspace\Http\Controllers;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -47,6 +48,11 @@ class OnboardingController extends Controller
     {
         $this->applicant();
         $tenant = $this->pendingTenant();
+        // Self-heal: a setup job lost to a redeploy or worker restart is queued again.
+        if ($tenant->status === 'provisioning' && ! $tenant->ready_at && Carbon::parse($tenant->updated_at)->lt(now()->subMinutes(2))) {
+            app(Tenancy::class)->central()->table('workspace_tenants')->where('id', $tenant->id)->update(['updated_at' => now()]);
+            ProvisionTenant::dispatch($tenant->id);
+        }
 
         return response()->json(['status' => $tenant->status, 'ready' => (bool) $tenant->ready_at, 'url' => $tenant->ready_at ? route('admin.workspace.onboarding.enter') : null,
             'message' => $tenant->status === 'failed' ? 'Something went wrong setting up your workspace. Our team has been notified.' : null]);

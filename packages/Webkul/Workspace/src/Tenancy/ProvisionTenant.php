@@ -7,6 +7,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use Throwable;
 
 class ProvisionTenant implements ShouldQueue
 {
@@ -14,7 +16,14 @@ class ProvisionTenant implements ShouldQueue
 
     public int $timeout = 900;
 
-    public int $tries = 5;
+    /** How long one setup may hold the lock; a worker that dies mid-setup blocks retries for at most this long. */
+    public const LOCK_SECONDS = 300;
+
+    /** Keep retrying (a redeploy can kill the worker mid-setup) rather than giving up after a fixed count. */
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addMinutes(30);
+    }
 
     public function __construct(public int $tenantId)
     {
@@ -29,9 +38,9 @@ class ProvisionTenant implements ShouldQueue
             return;
         }
         // One setup at a time per workspace, even if the queue hands the job out twice.
-        $lock = Cache::lock('workspace-provision:'.$tenant->id, 1200);
+        $lock = Cache::lock('workspace-provision-v2:'.$tenant->id, self::LOCK_SECONDS);
         if (! $lock->get()) {
-            $this->release(30);
+            $this->release(20);
 
             return;
         }
@@ -40,5 +49,14 @@ class ProvisionTenant implements ShouldQueue
         } finally {
             $lock->release();
         }
+    }
+
+    /** Out of retries: show the failure instead of leaving the workspace "provisioning" forever. */
+    public function failed(?Throwable $exception): void
+    {
+        $tenancy = app(Tenancy::class);
+        $tenancy->activateMain();
+        $tenancy->central()->table('workspace_tenants')->where('id', $this->tenantId)->whereNull('ready_at')->where('status', 'provisioning')
+            ->update(['status' => 'failed', 'error' => Str::limit($exception?->getMessage() ?: 'Setup did not finish.', 1000), 'updated_at' => now()]);
     }
 }

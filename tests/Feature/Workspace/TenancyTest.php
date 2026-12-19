@@ -1,9 +1,11 @@
 <?php
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Webkul\Workspace\Tenancy\Provisioner;
+use Webkul\Workspace\Tenancy\ProvisionTenant;
 use Webkul\Workspace\Tenancy\SaasBilling;
 use Webkul\Workspace\Tenancy\Tenancy;
 use Webkul\Workspace\Tenancy\TenantSession;
@@ -140,4 +142,21 @@ it('lets the main CRM save, use and remove the Stripe key for subscriptions with
         app(Tenancy::class)->activateMain();
         $billing->saveKey($previous);
     }
+});
+
+it('finishes a workspace setup that a killed worker left half done, and reports a setup that gives up', function () {
+    $provisioner = app(Provisioner::class);
+    $tenancy = app(Tenancy::class);
+    $tenant = $provisioner->register('Pest Recovery Co', uniqid('owner-').'@tenancy.test', 'Pat Owner', ['company' => 'Pest Recovery Co']);
+    // The old job's 20-minute lock is still held by a worker that no longer exists.
+    Cache::lock('workspace-provision:'.$tenant->id, 1200)->get();
+
+    $job = new ProvisionTenant($tenant->id);
+    expect($job->retryUntil())->toBeGreaterThan(now()->addMinutes(20));
+    app()->call([$job, 'handle']);
+    expect($tenancy->central()->table('workspace_tenants')->find($tenant->id))->status->toBe('trialing')->ready_at->not->toBeNull();
+
+    $stuck = $provisioner->register('Pest Stuck Co', uniqid('owner-').'@tenancy.test', 'Pat Owner', ['company' => 'Pest Stuck Co']);
+    (new ProvisionTenant($stuck->id))->failed(new RuntimeException('Worker lost'));
+    expect($tenancy->central()->table('workspace_tenants')->find($stuck->id))->status->toBe('failed')->error->toBe('Worker lost');
 });
