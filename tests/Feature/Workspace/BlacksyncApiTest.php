@@ -38,22 +38,22 @@ it('creates a bsc_ token once in settings, checks it on /me and stops it when re
     bsc(preg_replace('/^bsc_main_/', 'bsc_no-such-workspace_', $token), 'GET', 'me')->assertStatus(401);
     bsc($token, 'GET', 'me')->assertOk()->assertJsonPath('data.user.id', $user->id)->assertJsonPath('data.workspace.id', 'main');
 
-    // One place, one key: shown once, and a new key replaces the old one.
-    $this->actingAs($user, 'user')->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee($token)->assertSee('Copy your key');
-    $this->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee('Connected')->assertDontSee($token);
-    $this->get(route('admin.workspace.settings.integrations.index'))->assertOk()->assertSee('BlackSync AI')->assertDontSee('bsc_');
+    // One place: Create API key shows the key once, keys are listed with Revoke.
+    $this->actingAs($user, 'user')->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee($token)->assertSee('blacksync.si → Integrations → BlackSync CRM', false);
+    $this->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee('In use')->assertSee('Revoke')->assertDontSee($token);
+    $this->get(route('admin.workspace.settings.integrations.index'))->assertOk()->assertDontSee('bsc_');
+    $this->get(route('admin.workspace.platform_admin'))->assertOk()->assertSee('Sign-in (Clerk)');
     $this->post(route('admin.workspace.blacksync_tokens.store'))->assertRedirect(route('admin.workspace.blacksync_ai.index'));
-    $newToken = session('blacksync_token');
-    expect(DB::table('workspace_connections')->where('kind', 'blacksync_api_token')->count())->toBe(1);
+    $second = session('blacksync_token');
+    $id = DB::table('workspace_connections')->where('kind', 'blacksync_api_token')->where('user_id', $user->id)->orderBy('id')->value('id');
+    $this->delete(route('admin.workspace.blacksync_tokens.delete', $id))->assertRedirect();
     auth()->guard('user')->logout();
     bsc($token, 'GET', 'me')->assertStatus(401);
-    bsc($newToken, 'GET', 'me')->assertOk();
-    $token = $newToken;
-
-    $this->actingAs($user, 'user')->delete(route('admin.workspace.blacksync_tokens.disconnect'))->assertRedirect();
-    $this->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee('Not connected');
+    bsc($second, 'GET', 'me')->assertOk();
+    $this->actingAs($user, 'user')->delete(route('admin.workspace.blacksync_tokens.delete', DB::table('workspace_connections')->where('kind', 'blacksync_api_token')->where('user_id', $user->id)->value('id')))->assertRedirect();
+    expect(DB::table('workspace_connections')->where('kind', 'blacksync_api_token')->where('user_id', $user->id)->count())->toBe(0);
     auth()->guard('user')->logout();
-    bsc($token, 'GET', 'me')->assertStatus(401);
+    bsc($second, 'GET', 'me')->assertStatus(401);
 });
 
 it('creates, finds and updates persons with normalised phones, tags and do not call', function () {

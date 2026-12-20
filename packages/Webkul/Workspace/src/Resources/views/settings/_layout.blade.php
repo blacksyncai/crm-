@@ -5,7 +5,8 @@
         @php
             $isMainWorkspace = ! app(\Webkul\Workspace\Tenancy\Tenancy::class)->current();
             $canSettings = bouncer()->hasPermission('workspace.settings');
-            $advancedRoutes = ['admin.workspace.settings.integrations.*', 'admin.workspace.mcp.*', 'admin.workspace.operations.*', 'admin.workspace.billing.*', 'admin.workspace.clerk.settings', 'admin.workspace.tenants.*'];
+            $advancedRoutes = ['admin.workspace.settings.integrations.*', 'admin.workspace.mcp.*', 'admin.workspace.operations.*'];
+            $staffRoutes = ['admin.workspace.platform_admin', 'admin.workspace.billing.*', 'admin.workspace.clerk.settings', 'admin.workspace.tenants.*'];
             $link = fn (string $route) => request()->routeIs($route) ? 'is-active' : '';
         @endphp
         <nav class="ws-settings-nav">
@@ -39,16 +40,14 @@
                 @if ($canSettings)
                     <a href="{{ route('admin.workspace.operations.sources') }}" class="{{ $link('admin.workspace.operations.sources*') }}">Lead sources</a>
                     <a href="{{ route('admin.workspace.operations.ingestion') }}" class="{{ $link('admin.workspace.operations.ingestion*') }}">Forms & bookings</a>
-                    <a href="{{ route('admin.workspace.billing.index') }}" class="{{ $link('admin.workspace.billing.*') }}">Stripe revenue sync</a>
-                    @if ($isMainWorkspace)
-                        <a href="{{ route('admin.workspace.tenants.index') }}" class="{{ $link('admin.workspace.tenants.*') }}">Workspaces & trials</a>
-                        <a href="{{ route('admin.workspace.clerk.settings') }}" class="{{ $link('admin.workspace.clerk.settings') }}">Sign-in (Clerk)</a>
-                    @endif
                 @endif
                 @if (bouncer()->hasPermission('settings'))
                     <a href="{{ route('admin.settings.index') }}">@lang('workspace::app.settings.tabs.classic')</a>
                 @endif
             </details>
+            @if ($canSettings && $isMainWorkspace)
+                <a href="{{ route('admin.workspace.platform_admin') }}" class="ws-settings-staff {{ request()->routeIs(...$staffRoutes) ? 'is-active' : '' }}">Platform admin (BlackSync staff)</a>
+            @endif
         </nav>
 
         <div class="ws-settings-main">

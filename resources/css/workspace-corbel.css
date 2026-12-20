@@ -193,3 +193,6 @@ body.ws.cb-workspace.ws-embedded .ws-record{grid-template-columns:255px minmax(0
 .cb-workspace .ws-connect-steps{margin:16px 0 0;padding-left:20px;color:var(--cb-muted);line-height:1.8}
 .cb-workspace .ws-connect-steps strong{color:var(--cb-text)}
 @media(max-width:700px){.cb-workspace .ws-settings-more{margin:0;border:0;padding:0;flex:none;display:flex;align-items:center}.cb-workspace .ws-settings-more[open]{gap:5px}.cb-workspace .ws-settings-nav a.ws-settings-feature{display:inline-flex}}
+.cb-workspace .ws-settings-nav a.ws-settings-staff{display:block;margin-top:10px;font-size:11.5px;opacity:.75}
+.cb-workspace .ws-connect a.ws-check-row{color:inherit;text-decoration:none;border-radius:14px;padding:12px}
+.cb-workspace .ws-connect a.ws-check-row:hover{background:var(--cb-well)}

@@ -140,6 +140,8 @@ Route::prefix('settings')->group(function () {
 
     Route::get('blacksync-ai', [BlacksyncTokenController::class, 'index'])->name('admin.workspace.blacksync_ai.index');
 
+    Route::get('platform', [BlacksyncTokenController::class, 'platform'])->name('admin.workspace.platform_admin');
+
     Route::delete('blacksync-ai', [BlacksyncTokenController::class, 'disconnect'])->name('admin.workspace.blacksync_tokens.disconnect');
 
     Route::post('integrations/blacksync-ai/tokens', [BlacksyncTokenController::class, 'store'])->name('admin.workspace.blacksync_tokens.store');

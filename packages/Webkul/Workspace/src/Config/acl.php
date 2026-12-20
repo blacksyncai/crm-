@@ -116,6 +116,7 @@ return [
             'admin.workspace.settings.test_email',
             'admin.workspace.settings.integrations.index',
             'admin.workspace.blacksync_ai.index',
+            'admin.workspace.platform_admin',
             'admin.workspace.blacksync_tokens.store',
             'admin.workspace.blacksync_tokens.disconnect',
             'admin.workspace.blacksync_tokens.delete',
