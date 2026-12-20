@@ -11,5 +11,5 @@ class Customer extends Model implements CustomerContract
 
     protected $guarded = ['id'];
 
-    protected $casts = ['data' => 'array', 'started_at' => 'datetime'];
+    protected $casts = ['data' => 'array', 'started_at' => 'datetime', 'renews_at' => 'date', 'mrr_minor' => 'integer'];
 }

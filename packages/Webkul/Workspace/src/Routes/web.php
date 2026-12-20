@@ -268,6 +268,11 @@ Route::controller(CustomerController::class)->group(function () {
     Route::post('customers', 'create')->name('admin.workspace.customers.create');
     Route::get('customers/{id}', 'show')->whereNumber('id')->name('admin.workspace.customers.show');
     Route::post('customers/{id}', 'save')->whereNumber('id')->name('admin.workspace.customers.save');
+    Route::post('customers/{id}/payments', 'storePayment')->whereNumber('id')->name('admin.workspace.customers.payments.store');
+    Route::delete('customers/{id}/payments/{payment}', 'deletePayment')->whereNumber(['id', 'payment'])->name('admin.workspace.customers.payments.delete');
+    Route::get('customers/export', 'export')->name('admin.workspace.customers.export');
+    Route::post('customers/import', 'importPreview')->name('admin.workspace.customers.import');
+    Route::post('customers/import/apply', 'importApply')->name('admin.workspace.customers.import.apply');
     Route::get('operations/billing', 'billing')->name('admin.workspace.billing.index');
     Route::post('operations/billing', 'connectBilling')->name('admin.workspace.billing.connect');
     Route::post('operations/billing/{id}/sync', 'syncBilling')->whereNumber('id')->name('admin.workspace.billing.sync');

@@ -1,8 +1,8 @@
 <?php
 
 return [
-    ['key' => 'workspace.finance', 'name' => 'workspace::app.acl.finance', 'route' => ['admin.workspace.revenue.index'], 'sort' => 6],
-    ['key' => 'workspace.export', 'name' => 'workspace::app.acl.export', 'route' => ['admin.workspace.leads.export'], 'sort' => 5],
+    ['key' => 'workspace.finance', 'name' => 'workspace::app.acl.finance', 'route' => ['admin.workspace.revenue.index', 'admin.workspace.customers.payments.store', 'admin.workspace.customers.payments.delete'], 'sort' => 6],
+    ['key' => 'workspace.export', 'name' => 'workspace::app.acl.export', 'route' => ['admin.workspace.leads.export', 'admin.workspace.customers.export'], 'sort' => 5],
     [
         'key' => 'workspace',
         'name' => 'workspace::app.acl.title',
@@ -56,7 +56,7 @@ return [
             'admin.workspace.parallel.ponds.save', 'admin.workspace.parallel.csv.template', 'admin.workspace.parallel.csv.upload', 'admin.workspace.parallel.csv.preview', 'admin.workspace.parallel.csv.commit', 'admin.workspace.parallel.csv.progress',
             'admin.workspace.parallel.index', 'admin.workspace.parallel.store', 'admin.workspace.parallel.show', 'admin.workspace.parallel.stop',
             'admin.workspace.documents.upload', 'admin.workspace.industries.store', 'admin.workspace.industries.update', 'admin.workspace.industries.bulk', 'admin.workspace.industries.classify',
-            'admin.workspace.operations.profile', 'admin.workspace.customers.create', 'admin.workspace.customers.save', 'admin.workspace.assets.save', 'admin.workspace.assets.sync',
+            'admin.workspace.operations.profile', 'admin.workspace.customers.create', 'admin.workspace.customers.save', 'admin.workspace.customers.import', 'admin.workspace.customers.import.apply', 'admin.workspace.assets.save', 'admin.workspace.assets.sync',
             'admin.workspace.calendar.update', 'admin.workspace.calendar.create', 'admin.workspace.calendar.cancel',
             'admin.workspace.native.action', 'admin.workspace.native.enrollment',
             'admin.workspace.platform.store',
