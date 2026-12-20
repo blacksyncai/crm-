@@ -138,6 +138,10 @@ Route::prefix('settings')->group(function () {
 
     Route::post('general/test-email', [SettingsController::class, 'testEmail'])->name('admin.workspace.settings.test_email');
 
+    Route::get('blacksync-ai', [BlacksyncTokenController::class, 'index'])->name('admin.workspace.blacksync_ai.index');
+
+    Route::delete('blacksync-ai', [BlacksyncTokenController::class, 'disconnect'])->name('admin.workspace.blacksync_tokens.disconnect');
+
     Route::post('integrations/blacksync-ai/tokens', [BlacksyncTokenController::class, 'store'])->name('admin.workspace.blacksync_tokens.store');
 
     Route::delete('integrations/blacksync-ai/tokens/{id}', [BlacksyncTokenController::class, 'destroy'])->whereNumber('id')->name('admin.workspace.blacksync_tokens.delete');

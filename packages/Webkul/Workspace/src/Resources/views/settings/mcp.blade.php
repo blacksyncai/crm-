@@ -22,16 +22,7 @@
     <li>Click <strong>Connect</strong> and approve on the CRM page that opens.</li>
 </ol></div></section>
 
-@php($apiBase = app(\Webkul\Workspace\Tenancy\Tenancy::class)->base().'/api/v1')
-<section class="ws-section" id="blacksync-app"><header><h2>Connect the BlackSync calling app</h2></header><div class="ws-section-body">
-    <p class="ws-muted">The BlackSync AI calling app pushes every call (transcript, recording, summary, outcome) into this CRM, matches or creates the contact, and moves them into the pipeline stage you pick. Radar uses the same connection to find who to call next.</p>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><code class="ws-help" style="flex:1;word-break:break-all">{{ $apiBase }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ $apiBase }}">@include('workspace::partials.icon', ['name' => 'copy', 'size' => 12]) Copy</button></div>
-    <ol class="ws-steps">
-        <li>In the BlackSync app open <strong>Integrations → BlackSync CRM</strong> and click <strong>Connect</strong>. Approve on the CRM page that opens (allow changes so calls can be saved).</li>
-        <li>Or create an API key below with <em>changes</em> allowed and paste it with the API URL above into the app.</li>
-        <li>Calls the app saves show on each company's <strong>Calls &amp; texts</strong> tab.</li>
-    </ol>
-</div></section>
+<p class="ws-callout">This page is for AI assistants such as ChatGPT and Claude. To connect the BlackSync AI calling app, go to <a class="ws-link" href="{{ route('admin.workspace.blacksync_ai.index') }}">Settings → BlackSync AI</a>.</p>
 
 @if(session('mcp_new_key'))<section class="ws-section"><header><h2>Copy your new key now</h2></header><div class="ws-section-body"><div style="display:flex;gap:8px;align-items:center"><code class="ws-help" style="flex:1;word-break:break-all">{{ session('mcp_new_key') }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ session('mcp_new_key') }}">Copy</button></div><p class="ws-muted">Shown once. Send it as <code>Authorization: Bearer</code> from MCP clients that use keys instead of OAuth.</p></div></section>@endif
 

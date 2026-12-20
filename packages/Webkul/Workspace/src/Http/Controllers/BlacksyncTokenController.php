@@ -6,14 +6,21 @@ use Illuminate\Support\Str;
 use Webkul\Workspace\Http\Middleware\BlacksyncApiToken;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 
-/** Settings → Integrations → BlackSync AI: tokens for the calling app's API. */
+/** Settings → BlackSync AI: the one key for the calling app's API. */
 class BlacksyncTokenController extends Controller
 {
     public function __construct(protected ConnectionRepository $connections) {}
 
+    public function index()
+    {
+        return view('workspace::settings.blacksync-ai', ['tokens' => $this->tokens()->latest()->get()]);
+    }
+
+    /** One key per workspace: a new key replaces the old one. */
     public function store()
     {
         $data = request()->validate(['name' => 'nullable|string|max:100']);
+        $this->tokens()->delete();
         $id = Str::lower(Str::random(20));
         $secret = Str::random(64);
         $this->connections->create([
@@ -22,15 +29,26 @@ class BlacksyncTokenController extends Controller
             'data' => ['name' => trim((string) ($data['name'] ?? '')) ?: 'BlackSync AI', 'last_used_at' => null],
         ]);
 
-        return redirect()->to(route('admin.workspace.settings.integrations.index').'#blacksync-ai')
-            ->with('blacksync_token', 'bsc_'.BlacksyncApiToken::workspaceKey().'_'.$id.'_'.$secret)
-            ->with('success', 'Token created. Copy it now: it is shown only once.');
+        return redirect()->route('admin.workspace.blacksync_ai.index')
+            ->with('blacksync_token', 'bsc_'.BlacksyncApiToken::workspaceKey().'_'.$id.'_'.$secret);
+    }
+
+    public function disconnect()
+    {
+        $this->tokens()->delete();
+
+        return redirect()->route('admin.workspace.blacksync_ai.index')->with('success', 'BlackSync AI is disconnected. Its key no longer works.');
     }
 
     public function destroy(int $id)
     {
-        $this->connections->getModel()->newQuery()->where('kind', BlacksyncApiToken::KIND)->findOrFail($id)->delete();
+        $this->tokens()->findOrFail($id)->delete();
 
-        return redirect()->to(route('admin.workspace.settings.integrations.index').'#blacksync-ai')->with('success', 'Token revoked. The app can no longer use it.');
+        return redirect()->route('admin.workspace.blacksync_ai.index')->with('success', 'Key revoked. The app can no longer use it.');
+    }
+
+    protected function tokens()
+    {
+        return $this->connections->getModel()->newQuery()->where('kind', BlacksyncApiToken::KIND);
     }
 }

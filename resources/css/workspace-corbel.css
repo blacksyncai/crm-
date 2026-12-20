@@ -176,3 +176,20 @@ body.ws.cb-workspace.ws-embedded .ws-record{grid-template-columns:255px minmax(0
 @media(max-width:1180px){.cb-workspace .ws-profile-head{grid-template-columns:1fr}.cb-workspace .ws-profile-actions{justify-content:flex-start}.cb-workspace .ws-profile-stats{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:10px}.cb-workspace .ws-profile-stats>:nth-child(4){border-left:0;padding-left:0}}
 @media(max-width:700px){.cb-workspace .ws-profile-head{padding:14px}.cb-workspace .ws-profile-title .ws-record-name{font-size:20px}.cb-workspace .ws-mail-row-body{padding-left:16px}.cb-workspace .ws-file-row{flex-wrap:wrap}.cb-workspace .ws-tab-toolbar>.ws-input{width:100%}}
 .cb-workspace .ws-profile .ws-record-side>:first-child{margin-top:0}
+/* Settings: the BlackSync AI connection first, technical pages under Advanced. */
+.cb-workspace .ws-settings-nav h2{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--cb-muted);margin:16px 12px 4px}
+.cb-workspace .ws-settings-nav a.ws-settings-feature{display:flex;align-items:center;gap:8px;color:var(--cb-text);font-weight:600;background:var(--cb-primary-soft)}
+.cb-workspace .ws-settings-nav a.ws-settings-feature.is-active{background:var(--cb-pill);color:var(--cb-on-pill)}
+.cb-workspace .ws-settings-more{margin-top:14px;border-top:1px solid var(--cb-line);padding-top:8px}
+.cb-workspace .ws-settings-more>summary{cursor:pointer;list-style:none;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--cb-muted);padding:6px 12px}
+.cb-workspace .ws-settings-more>summary::-webkit-details-marker{display:none}
+.cb-workspace .ws-settings-more>summary::after{content:" ▸"}.cb-workspace .ws-settings-more[open]>summary::after{content:" ▾"}
+.cb-workspace .ws-settings-more>a{display:block}
+.cb-workspace .ws-connect{background:var(--cb-glass);border:1px solid var(--cb-rim);border-radius:22px;padding:26px;max-width:640px}
+.cb-workspace .ws-connect-status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;background:var(--cb-well);color:var(--cb-muted)}
+.cb-workspace .ws-connect-status.is-on{background:var(--cb-up-soft);color:var(--cb-up)}
+.cb-workspace .ws-connect-key{display:flex;gap:8px;align-items:center;margin:14px 0 8px;padding:12px;border-radius:14px;background:var(--cb-well);border:1px solid var(--cb-line)}
+.cb-workspace .ws-connect-key code{flex:1;word-break:break-all;font-size:12px}
+.cb-workspace .ws-connect-steps{margin:16px 0 0;padding-left:20px;color:var(--cb-muted);line-height:1.8}
+.cb-workspace .ws-connect-steps strong{color:var(--cb-text)}
+@media(max-width:700px){.cb-workspace .ws-settings-more{margin:0;border:0;padding:0;flex:none;display:flex;align-items:center}.cb-workspace .ws-settings-more[open]{gap:5px}.cb-workspace .ws-settings-nav a.ws-settings-feature{display:inline-flex}}

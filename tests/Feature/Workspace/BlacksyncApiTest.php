@@ -38,10 +38,20 @@ it('creates a bsc_ token once in settings, checks it on /me and stops it when re
     bsc(preg_replace('/^bsc_main_/', 'bsc_no-such-workspace_', $token), 'GET', 'me')->assertStatus(401);
     bsc($token, 'GET', 'me')->assertOk()->assertJsonPath('data.user.id', $user->id)->assertJsonPath('data.workspace.id', 'main');
 
-    $this->actingAs($user, 'user')->get(route('admin.workspace.settings.integrations.index'))->assertOk()->assertSee('BlackSync AI')->assertSee($token);
-    $this->get(route('admin.workspace.settings.integrations.index'))->assertOk()->assertSee('Calling app')->assertDontSee($token);
-    $id = DB::table('workspace_connections')->where('kind', 'blacksync_api_token')->where('user_id', $user->id)->value('id');
-    $this->delete(route('admin.workspace.blacksync_tokens.delete', $id))->assertRedirect();
+    // One place, one key: shown once, and a new key replaces the old one.
+    $this->actingAs($user, 'user')->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee($token)->assertSee('Copy your key');
+    $this->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee('Connected')->assertDontSee($token);
+    $this->get(route('admin.workspace.settings.integrations.index'))->assertOk()->assertSee('BlackSync AI')->assertDontSee('bsc_');
+    $this->post(route('admin.workspace.blacksync_tokens.store'))->assertRedirect(route('admin.workspace.blacksync_ai.index'));
+    $newToken = session('blacksync_token');
+    expect(DB::table('workspace_connections')->where('kind', 'blacksync_api_token')->count())->toBe(1);
+    auth()->guard('user')->logout();
+    bsc($token, 'GET', 'me')->assertStatus(401);
+    bsc($newToken, 'GET', 'me')->assertOk();
+    $token = $newToken;
+
+    $this->actingAs($user, 'user')->delete(route('admin.workspace.blacksync_tokens.disconnect'))->assertRedirect();
+    $this->get(route('admin.workspace.blacksync_ai.index'))->assertOk()->assertSee('Not connected');
     auth()->guard('user')->logout();
     bsc($token, 'GET', 'me')->assertStatus(401);
 });

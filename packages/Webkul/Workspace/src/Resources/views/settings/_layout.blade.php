@@ -2,38 +2,53 @@
 
 @section('content')
     <div class="ws-settings">
+        @php
+            $isMainWorkspace = ! app(\Webkul\Workspace\Tenancy\Tenancy::class)->current();
+            $canSettings = bouncer()->hasPermission('workspace.settings');
+            $advancedRoutes = ['admin.workspace.settings.integrations.*', 'admin.workspace.mcp.*', 'admin.workspace.operations.*', 'admin.workspace.billing.*', 'admin.workspace.clerk.settings', 'admin.workspace.tenants.*'];
+            $link = fn (string $route) => request()->routeIs($route) ? 'is-active' : '';
+        @endphp
         <nav class="ws-settings-nav">
-            <a href="{{ route('admin.workspace.onboarding.show') }}">Business & industry setup</a>
-            <a href="{{ route('admin.workspace.mailboxes.index') }}">Email & calling</a>
-            <a href="{{ route('admin.workspace.mcp.index') }}">AI Integrations</a>
-            @if(app(\Webkul\Workspace\Tenancy\Tenancy::class)->current())<a href="{{ route('admin.workspace.subscription.index') }}">Plan & billing</a>@elseif(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.tenants.index') }}">Workspaces & trials</a>@endif
-            @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.phone_numbers.index') }}" class="{{ request()->routeIs('admin.workspace.phone_numbers.*') ? 'is-active' : '' }}">Phone numbers</a>@endif
-            @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.clerk.settings') }}" class="{{ request()->routeIs('admin.workspace.clerk.settings') ? 'is-active' : '' }}">Sign-in & security</a>@endif
-            @if(bouncer()->hasPermission('workspace.settings'))<a href="{{ route('admin.workspace.operations.sources') }}">Lead sources</a><a href="{{ route('admin.workspace.billing.index') }}">Stripe billing</a><a href="{{ route('admin.workspace.operations.ingestion') }}">Forms & bookings</a>@endif
-            <h2>@lang('workspace::app.settings.title')</h2>
-            @if (bouncer()->hasPermission('workspace.settings'))
-                <a href="{{ route('admin.workspace.settings.integrations.index') }}" class="{{ request()->routeIs('admin.workspace.settings.integrations.*') ? 'is-active' : '' }}">
-                    @include('workspace::partials.icon', ['name' => 'plug']) @lang('workspace::app.settings.tabs.integrations')
-                </a>
+            @if ($canSettings)
+                <a href="{{ route('admin.workspace.blacksync_ai.index') }}" class="ws-settings-feature {{ $link('admin.workspace.blacksync_ai.*') }}">@include('workspace::partials.icon', ['name' => 'phone']) BlackSync AI</a>
             @endif
+
+            <h2>Workspace</h2>
+            <a href="{{ route('admin.workspace.onboarding.show') }}" class="{{ $link('admin.workspace.onboarding.*') }}">Business setup</a>
             @if (bouncer()->hasPermission('workspace.team'))
-                <a href="{{ route('admin.workspace.settings.team.index') }}" class="{{ request()->routeIs('admin.workspace.settings.team.*') ? 'is-active' : '' }}">
-                    @include('workspace::partials.icon', ['name' => 'users']) @lang('workspace::app.settings.tabs.team')
-                </a>
+                <a href="{{ route('admin.workspace.settings.team.index') }}" class="{{ $link('admin.workspace.settings.team.*') }}">@lang('workspace::app.settings.tabs.team')</a>
             @endif
-            <a href="{{ route('admin.workspace.settings.notifications.edit') }}" class="{{ request()->routeIs('admin.workspace.settings.notifications.*') ? 'is-active' : '' }}">
-                @include('workspace::partials.icon', ['name' => 'bell']) @lang('workspace::app.settings.tabs.notifications')
-            </a>
-            @if (bouncer()->hasPermission('workspace.settings'))
-                <a href="{{ route('admin.workspace.settings.general') }}" class="{{ request()->routeIs('admin.workspace.settings.general') ? 'is-active' : '' }}">
-                    @include('workspace::partials.icon', ['name' => 'sparkles']) @lang('workspace::app.settings.tabs.general')
-                </a>
+            <a href="{{ route('admin.workspace.mailboxes.index') }}" class="{{ $link('admin.workspace.mailboxes.*') }}">Email & calling</a>
+            @if ($canSettings)
+                <a href="{{ route('admin.workspace.phone_numbers.index') }}" class="{{ $link('admin.workspace.phone_numbers.*') }}">Phone numbers</a>
             @endif
-            @if (bouncer()->hasPermission('settings'))
-                <a href="{{ route('admin.settings.index') }}">
-                    @include('workspace::partials.icon', ['name' => 'external']) @lang('workspace::app.settings.tabs.classic')
-                </a>
+            <a href="{{ route('admin.workspace.settings.notifications.edit') }}" class="{{ $link('admin.workspace.settings.notifications.*') }}">@lang('workspace::app.settings.tabs.notifications')</a>
+            @if (! $isMainWorkspace)
+                <a href="{{ route('admin.workspace.subscription.index') }}" class="{{ $link('admin.workspace.subscription.*') }}">Plan & billing</a>
             @endif
+            @if ($canSettings)
+                <a href="{{ route('admin.workspace.settings.general') }}" class="{{ $link('admin.workspace.settings.general') }}">General</a>
+            @endif
+
+            <details class="ws-settings-more" @if (request()->routeIs(...$advancedRoutes)) open @endif>
+                <summary>Advanced</summary>
+                @if ($canSettings)
+                    <a href="{{ route('admin.workspace.settings.integrations.index') }}" class="{{ $link('admin.workspace.settings.integrations.*') }}">Other CRMs (Close, HubSpot…)</a>
+                @endif
+                <a href="{{ route('admin.workspace.mcp.index') }}" class="{{ $link('admin.workspace.mcp.*') }}">AI assistants (ChatGPT, Claude)</a>
+                @if ($canSettings)
+                    <a href="{{ route('admin.workspace.operations.sources') }}" class="{{ $link('admin.workspace.operations.sources*') }}">Lead sources</a>
+                    <a href="{{ route('admin.workspace.operations.ingestion') }}" class="{{ $link('admin.workspace.operations.ingestion*') }}">Forms & bookings</a>
+                    <a href="{{ route('admin.workspace.billing.index') }}" class="{{ $link('admin.workspace.billing.*') }}">Stripe revenue sync</a>
+                    @if ($isMainWorkspace)
+                        <a href="{{ route('admin.workspace.tenants.index') }}" class="{{ $link('admin.workspace.tenants.*') }}">Workspaces & trials</a>
+                        <a href="{{ route('admin.workspace.clerk.settings') }}" class="{{ $link('admin.workspace.clerk.settings') }}">Sign-in (Clerk)</a>
+                    @endif
+                @endif
+                @if (bouncer()->hasPermission('settings'))
+                    <a href="{{ route('admin.settings.index') }}">@lang('workspace::app.settings.tabs.classic')</a>
+                @endif
+            </details>
         </nav>
 
         <div class="ws-settings-main">
