@@ -29,7 +29,17 @@ class Handler extends \Webkul\Admin\Exceptions\Handler
         }
 
         if ($exception instanceof HttpExceptionInterface && ($request->expectsJson() || $request->is('workspace-ingest/*'))) {
-            return response()->json(['message' => $exception->getMessage() ?: Response::$statusTexts[$exception->getStatusCode()] ?? 'Request failed'], $exception->getStatusCode());
+            $status = $exception->getStatusCode();
+            $body = ['message' => $exception->getMessage() ?: Response::$statusTexts[$status] ?? 'Request failed'];
+            if ($status === 429) {
+                $body['message'] = 'Too many requests. Wait a moment and try again.';
+            }
+            if ($status === 422) {
+                $body['errors'] = (object) [];
+            }
+
+            // Keep headers such as Retry-After on rate-limited responses.
+            return response()->json($body, $status, $exception->getHeaders());
         }
 
         if ($exception instanceof IntegrationException) {

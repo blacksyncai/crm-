@@ -19,6 +19,38 @@
         </div>
     </header>
 
+    @if (bouncer()->hasPermission('workspace.settings'))
+        @php
+            $blacksyncTokens = app(\Webkul\Workspace\Repositories\ConnectionRepository::class)->getModel()->newQuery()->where('kind', \Webkul\Workspace\Http\Middleware\BlacksyncApiToken::KIND)->latest()->get();
+            $tokenOwners = \Webkul\User\Models\UserProxy::modelClass()::query()->whereIn('id', $blacksyncTokens->pluck('user_id')->filter())->pluck('name', 'id');
+        @endphp
+        <section class="ws-section" id="blacksync-ai">
+            <header><h2>BlackSync AI</h2></header>
+            <div class="ws-section-body">
+                <p class="ws-muted">Connect the BlackSync AI calling app (blacksync.si). It logs every AI call with its summary and transcript on the person's timeline, moves leads through your pipelines and respects Do not call. Create a token, then paste it in the app under Integrations → BlackSync CRM. A token sees only this workspace.</p>
+                @if (session('blacksync_token'))
+                    <div class="ws-field" style="margin-top: 10px;">
+                        <label>Your new token. Copy it now: it is shown only once.</label>
+                        <div style="display: flex; gap: 8px; align-items: center;"><code class="ws-help" style="flex: 1; word-break: break-all;">{{ session('blacksync_token') }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ session('blacksync_token') }}">@include('workspace::partials.icon', ['name' => 'copy', 'size' => 12]) Copy</button></div>
+                    </div>
+                @endif
+                @foreach ($blacksyncTokens as $token)
+                    <div class="ws-check-row">
+                        <div style="flex: 1;"><strong>{{ $token->data['name'] ?? 'BlackSync AI' }}</strong>
+                            <p class="ws-muted">Created {{ $token->created_at?->diffForHumans() }}{{ isset($tokenOwners[$token->user_id]) ? ' by '.$tokenOwners[$token->user_id] : '' }} · last used {{ ! empty($token->data['last_used_at']) ? \Carbon\Carbon::createFromTimestamp($token->data['last_used_at'])->diffForHumans() : 'never' }}</p>
+                        </div>
+                        <form method="POST" action="{{ route('admin.workspace.blacksync_tokens.delete', $token->id) }}" onsubmit="return confirm('Revoke this token? The BlackSync AI app will stop syncing until you give it a new one.')">@csrf @method('DELETE')<button type="submit" class="ws-btn is-sm">Revoke</button></form>
+                    </div>
+                @endforeach
+                <form method="POST" action="{{ route('admin.workspace.blacksync_tokens.store') }}" style="display: flex; gap: 8px; margin-top: 12px;">
+                    @csrf
+                    <input class="ws-input" name="name" maxlength="100" placeholder="Token name (optional)" style="flex: 1;">
+                    <button type="submit" class="ws-btn is-primary">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) Create token</button>
+                </form>
+            </div>
+        </section>
+    @endif
+
     @forelse ($integrations as $integration)
         @php $provider = $providers[$integration->provider] ?? null; @endphp
         <section class="ws-section" data-ws-integration="{{ $integration->id }}" data-busy="{{ $integration->isBusy() ? 1 : 0 }}">

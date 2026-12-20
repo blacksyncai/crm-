@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AiController;
 use Webkul\Workspace\Http\Controllers\AssetController;
+use Webkul\Workspace\Http\Controllers\BlacksyncTokenController;
 use Webkul\Workspace\Http\Controllers\BulkLeadController;
 use Webkul\Workspace\Http\Controllers\CalendarController;
 use Webkul\Workspace\Http\Controllers\ClerkController;
@@ -136,6 +137,10 @@ Route::prefix('settings')->group(function () {
     Route::get('general', [SettingsController::class, 'general'])->name('admin.workspace.settings.general');
 
     Route::post('general/test-email', [SettingsController::class, 'testEmail'])->name('admin.workspace.settings.test_email');
+
+    Route::post('integrations/blacksync-ai/tokens', [BlacksyncTokenController::class, 'store'])->name('admin.workspace.blacksync_tokens.store');
+
+    Route::delete('integrations/blacksync-ai/tokens/{id}', [BlacksyncTokenController::class, 'destroy'])->whereNumber('id')->name('admin.workspace.blacksync_tokens.delete');
 
     Route::controller(IntegrationController::class)->prefix('integrations')->group(function () {
         Route::get('', 'index')->name('admin.workspace.settings.integrations.index');

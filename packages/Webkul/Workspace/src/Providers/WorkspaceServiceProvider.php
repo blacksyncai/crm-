@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Providers;
 
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -15,6 +16,7 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -37,6 +39,7 @@ use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
 use Webkul\Workspace\Exceptions\Handler;
 use Webkul\Workspace\Http\Controllers\ApiController;
+use Webkul\Workspace\Http\Controllers\BlacksyncApiController;
 use Webkul\Workspace\Http\Controllers\IngestionController;
 use Webkul\Workspace\Http\Controllers\LandingController;
 use Webkul\Workspace\Http\Controllers\McpController;
@@ -44,6 +47,7 @@ use Webkul\Workspace\Http\Controllers\NativeWebhookController;
 use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\StripeWebhookController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
+use Webkul\Workspace\Http\Middleware\BlacksyncApiToken;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
 use Webkul\Workspace\Http\Middleware\EmbeddedWorkspace;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
@@ -68,6 +72,8 @@ class WorkspaceServiceProvider extends ServiceProvider
     {
         // Keep product branding in this extension so upstream views remain upgradeable.
         config(['app.name' => config('workspace.brand.name', 'BlackSync CRM')]);
+        // About 10 requests a second per BlackSync AI token, as the calling app expects.
+        RateLimiter::for('blacksync-api', fn ($request) => Limit::perMinute(600)->by('bsc:'.hash('sha256', (string) $request->bearerToken())));
         $this->app->booted(function () {
             View::prependNamespace('admin', __DIR__.'/../Resources/views/admin');
             $this->app->bind(ExceptionHandler::class, Handler::class);
@@ -271,6 +277,24 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::get('/.well-known/oauth-authorization-server', [McpController::class, 'metadata']);
         Route::post('/mcp', [McpController::class, 'handle'])->middleware('throttle:240,1');
         Route::match(['get', 'delete'], '/mcp', [McpController::class, 'stream']);
+        if ($named) {
+            // One host for every workspace: the token says which workspace it is.
+            Route::prefix('api/blacksync/v1')->middleware([BlacksyncApiToken::class, 'throttle:blacksync-api'])->controller(BlacksyncApiController::class)->group(function () {
+                Route::get('me', 'me');
+                Route::get('persons', 'persons');
+                Route::post('persons', 'storePerson');
+                Route::patch('persons/{id}', 'updatePerson')->whereNumber('id');
+                Route::get('tags', 'tags');
+                Route::get('pipelines', 'pipelines');
+                Route::put('pipelines/by-name', 'pipelineByName');
+                Route::get('leads', 'leads');
+                Route::post('leads', 'storeLead');
+                Route::get('leads/{id}', 'lead')->whereNumber('id');
+                Route::patch('leads/{id}', 'updateLead')->whereNumber('id');
+                Route::get('activities', 'activities');
+                Route::post('activities', 'storeActivity');
+            });
+        }
         Route::prefix('api/v1')->middleware('throttle:300,1')->group(function () {
             Route::get('me', [ApiController::class, 'me']);
             $api = fn (string $method, string $uri, string $action) => Route::{$method}($uri, ApiController::class)->defaults('action', $action);

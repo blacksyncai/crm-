@@ -332,6 +332,16 @@
                                 @if ($activity->comment)
                                     <div class="ws-event-body">{{ strip_tags($activity->comment) }}</div>
                                 @endif
+                                @php($extra = is_string($activity->additional) ? (json_decode($activity->additional, true) ?: []) : (array) $activity->additional)
+                                @if (is_string($extra['transcript'] ?? null) && $extra['transcript'] !== '')
+                                    <details class="ws-transcript">
+                                        <summary>Transcript <span class="ws-muted">· {{ number_format(str_word_count($extra['transcript'])) }} words</span></summary>
+                                        <div class="ws-transcript-body">{{ $extra['transcript'] }}</div>
+                                    </details>
+                                @endif
+                                @if (is_string($extra['call_url'] ?? null) && str_starts_with($extra['call_url'], 'https://'))
+                                    <a class="ws-link" href="{{ $extra['call_url'] }}" target="_blank" rel="noopener noreferrer">Recording and call details</a>
+                                @endif
                             </div>
                         </div>
                     @endif

@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added the BlackSync AI calling app's native API at /api/blacksync/v1, with tokens made in Settings → Integrations → BlackSync AI. A token is shown once and works only in its own workspace. The app can find and create people (phones matched in E.164 form), set tags and Do not call (which also blocks the CRM's own dialer), create or reuse its calling pipeline by name, list and move leads, and log AI calls as activities. A call is logged once per external_id, and its transcript and recording link show on the company timeline. Errors come back as plain JSON messages, and rate-limited responses include Retry-After.
+
 * [feature] Added a REST API (/api/v1) for apps that connect natively, starting with the BlackSync AI calling app. It signs in with the same API keys and OAuth tokens as the AI connections and covers pipelines, contacts, companies, opportunities, tasks, notes, a call queue for Radar, and calls: an app can push a call with its transcript, recording, summary and outcome, have the contact matched or created, put them in a pipeline stage and schedule a follow-up, and retrying with the same call id updates it instead of duplicating it. The same call tools (record_call, list_calls, get_call, call_queue) are available over MCP.
 
 * [bugfix] New workspace sign-ups no longer get stuck on "Setting up" when the server restarts mid-setup: setup keeps retrying for up to 30 minutes, a lost setup is restarted from the setup page, and a setup that truly fails is marked failed with its reason.
