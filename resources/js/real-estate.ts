@@ -39,7 +39,6 @@ function boot() {
   const providers = Object.fromEntries((cfg.providers || []).map((p: any) => [p.key, p]));
   const notes: string[] = [];
   if (!providers.rentcast?.configured) notes.push(`No property data source is connected, so the map only shows properties already saved here${cfg.hasSample ? ' (or sample data)' : ''}. ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Connect RentCast</a>` : 'Ask an admin to connect RentCast'} to look up real addresses.`);
-  if (!keys.maptiler) notes.push(`No licensed basemap is connected, so streets and aerial imagery are off. ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Add a MapTiler key</a>.` : ''}`);
   if (!cfg.hasReal && !cfg.hasSample && cfg.can.edit) notes.push(`<button type="button" class="ws-btn is-sm" data-re-load-sample>Load clearly labelled sample data</button> to try the workspace.`);
   if (notes.length) { notice.innerHTML = notes.map((n) => `<p>${n}</p>`).join(''); notice.hidden = false; }
   notice.addEventListener('click', async (e) => {
@@ -54,10 +53,12 @@ function boot() {
   refreshListOptions(cfg.lists);
 
   // ── Map ──
+  // Without a MapTiler key the street map comes from OpenFreeMap: free OpenStreetMap tiles, no key, commercial use allowed.
+  const freeStyle = 'https://tiles.openfreemap.org/styles/liberty';
   const blankStyle: StyleSpecification = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#eef0ec' } }] };
   const styles: Record<string, string | StyleSpecification> = keys.maptiler
     ? { map: `https://api.maptiler.com/maps/streets-v2/style.json?key=${keys.maptiler}`, satellite: `https://api.maptiler.com/maps/hybrid/style.json?key=${keys.maptiler}` }
-    : { map: blankStyle, satellite: blankStyle };
+    : { map: freeStyle, satellite: blankStyle };
   const sampleOn = () => (filtersForm.elements.namedItem('sample') as HTMLInputElement)?.checked;
   const start = cfg.hasSample && !cfg.hasReal ? { lat: 39.7684, lng: -86.1581, zoom: 15.2 } : cfg.center;
 
@@ -101,7 +102,7 @@ function boot() {
   map.on('click', (e) => onToolClick([e.lngLat.lng, e.lngLat.lat]));
 
   function add3dBuildings() {
-    if (!keys.maptiler || map.getLayer('re-buildings')) return;
+    if (map.getLayer('re-buildings')) return;
     const source = Object.entries(map.getStyle().sources || {}).find(([, s]: any) => s.type === 'vector')?.[0];
     if (!source) return;
     try {
@@ -135,7 +136,7 @@ function boot() {
       map.easeTo({ pitch: 60, bearing: map.getBearing() || -20, duration: 800 });
       if (map.isStyleLoaded()) addTerrain();
       if (map.getLayer('re-buildings')) map.setLayoutProperty('re-buildings', 'visibility', 'visible');
-      if (!keys.maptiler) toast('Tilted view without a basemap shows parcels only. Add a MapTiler key for terrain and building shapes.');
+      if (!keys.maptiler) toast('Tilted view shows building shapes. Add a MapTiler key for terrain and aerial imagery.');
     } else {
       map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
       if (map.getTerrain()) map.setTerrain(null);

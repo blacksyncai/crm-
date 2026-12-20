@@ -24,7 +24,7 @@ class Registry
         'maptiler' => [
             'name' => 'MapTiler', 'env' => 'MAPTILER_KEY', 'side' => 'browser',
             'capabilities' => ['basemap', 'satellite', 'terrain', 'buildings_3d', 'geocoding'],
-            'about' => 'Licensed street and satellite basemaps, terrain and 3D building shapes for the map. Restrict the key to crm.blacksync.ai.',
+            'about' => 'Optional. Aerial imagery, terrain and MapTiler street styles. Without it the map uses free OpenFreeMap streets. Restrict the key to crm.blacksync.ai.',
             'docs' => 'https://docs.maptiler.com/cloud/api/', 'signup' => 'https://cloud.maptiler.com/account/keys/',
         ],
         'google_3d' => [

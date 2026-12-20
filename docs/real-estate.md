@@ -29,7 +29,7 @@ Nothing is bought or switched on automatically. Paid lookups run only when someo
 1. **RentCast** (property data). Create a key at app.rentcast.io → API. Paste it in Real Estate → Data sources,
    or set `RENTCAST_API_KEY`. Set a monthly request limit (default 50). Each address lookup is 1 request; *Refresh data* is 3.
    Check your plan's coverage and redistribution terms before exporting RentCast data.
-2. **MapTiler** (licensed basemap, aerial imagery, terrain, building shapes). Create a key at cloud.maptiler.com, restrict it
+2. **MapTiler** (optional: aerial imagery, terrain and MapTiler street styles; without a key the map uses free OpenFreeMap / OpenStreetMap streets, which allow commercial use). Create a key at cloud.maptiler.com, restrict it
    to `crm.blacksync.ai`, then paste it or set `MAPTILER_KEY`. This key is sent to the browser by design.
 3. **Google Photorealistic 3D Tiles** (real 3D cities). Enable the Map Tiles API in Google Cloud, restrict the key to
    `crm.blacksync.ai`, then paste it or set `GOOGLE_MAP_TILES_KEY`. Shown with Google's attribution and not cached. Coverage varies.
