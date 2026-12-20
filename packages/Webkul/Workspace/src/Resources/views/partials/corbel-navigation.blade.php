@@ -1,21 +1,24 @@
 @php
     $cwKind = request()->route('kind');
+    $cwLeadsActive = $is('admin.workspace.leads.*') || $is('admin.workspace.opportunities.*');
+    // One navigation: these are the sidebar (and, on phones, the bottom bar). Everything else lives under More.
+    // [label, url, icon, active, permission, shown on phones]
     $cwPrimary = [
-        ['Dashboard', route('admin.dashboard.index'), 'chart', $is('admin.dashboard.*'), 'dashboard'],
-        ['Leads', route('admin.workspace.leads.index'), 'users', $is('admin.workspace.leads.*'), 'workspace'],
-        ['Dialer', route('admin.workspace.parallel.index'), 'phone', $is('admin.workspace.parallel.*'), 'workspace.edit'],
-        ['Pipeline', route('admin.workspace.opportunities.index'), 'columns', $is('admin.workspace.opportunities.*'), 'workspace'],
-        ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace'],
-        ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace'],
-        ['Intelligence', route('admin.workspace.blacksync.index'), 'sparkles', $is('admin.workspace.blacksync.*'), 'workspace'],
-        ['Customers', route('admin.workspace.customers.index'), 'users', $is('admin.workspace.customers.*'), 'workspace'],
-        ['Workflows', route('admin.workspace.platform.index', 'workflow'), 'bolt', $cwKind === 'workflow', 'workspace'],
-        ['Voice agents', route('admin.workspace.native.index'), 'phone', $is('admin.workspace.native.*'), 'workspace'],
-        ['Connections', route('admin.workspace.mailboxes.index'), 'plug', $is('admin.workspace.mailboxes.*'), 'workspace'],
+        ['Home', route('admin.dashboard.index'), 'panel', $is('admin.dashboard.*'), 'dashboard', true],
+        ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace', true],
+        ['Leads', route('admin.workspace.leads.index'), 'columns', $cwLeadsActive, 'workspace', true],
+        ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace', true],
+        ['Dialer', route('admin.workspace.parallel.index'), 'phone', $is('admin.workspace.parallel.*'), 'workspace.edit', true],
+        ['Customers', route('admin.workspace.customers.index'), 'users', $is('admin.workspace.customers.*'), 'workspace', false],
+        ['Calendar', route('admin.workspace.calendar.index'), 'calendar', $is('admin.workspace.calendar.*'), 'workspace', false],
+        ['Reports', route('admin.workspace.reports.index'), 'chart', $is('admin.workspace.reports.*'), 'workspace', false],
     ];
     $cwExtra = [
+        ['Voice agents', route('admin.workspace.native.index'), 'phone', $is('admin.workspace.native.*'), 'workspace'],
+        ['Intelligence', route('admin.workspace.blacksync.index'), 'sparkles', $is('admin.workspace.blacksync.*'), 'workspace'],
+        ['Workflows', route('admin.workspace.platform.index', 'workflow'), 'bolt', $cwKind === 'workflow', 'workspace'],
+        ['Email & calling', route('admin.workspace.mailboxes.index'), 'plug', $is('admin.workspace.mailboxes.*'), 'workspace'],
         ['Industries', route('admin.workspace.industries.index'), 'layers', $is('admin.workspace.industries.*'), 'workspace'],
-        ['Calendar', route('admin.workspace.calendar.index'), 'calendar', $is('admin.workspace.calendar.*'), 'workspace'],
         ['Revenue', route('admin.workspace.revenue.index'), 'chart', $is('admin.workspace.revenue.*'), 'workspace.finance'],
         ['Contacts', route('admin.workspace.contacts.index'), 'user', $is('admin.workspace.contacts.*'), 'workspace'],
         ['Activities', route('admin.workspace.activities.index'), 'calendar', $is('admin.workspace.activities.*'), 'workspace'],
@@ -24,21 +27,17 @@
         ['Custom objects', route('admin.workspace.platform.index', 'object'), 'layers', in_array($cwKind, ['object','object_schema']), 'workspace'],
         ['Quotes', route('admin.quotes.index'), 'file', $is('admin.quotes.*'), 'quotes'],
         ['Resources', route('admin.products.index'), 'layers', $is('admin.products.*'), 'products'],
-        ['Reports', route('admin.workspace.reports.index'), 'chart', $is('admin.workspace.reports.*'), 'workspace'],
         ['Team', route('admin.workspace.settings.team.index'), 'users', $is('admin.workspace.settings.team.*'), 'workspace.team'],
         ['ChatGPT & Claude', route('admin.workspace.mcp.index'), 'sparkles', $is('admin.workspace.mcp.*'), 'workspace'],
         ['Notifications', route('admin.workspace.notifications.index'), 'bell', $is('admin.workspace.notifications.*'), 'workspace'],
-        ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'],
     ];
-    $cwPages = collect(array_merge($cwPrimary, $cwExtra))->keyBy(fn ($item) => $item[0]);
-    $cwDock = collect(['Dialer', 'Tasks', 'Pipeline', 'Leads', 'Inbox', 'Customers', 'Reports', 'Settings'])->map(fn ($label) => $cwPages[$label])->all();
+    $cwSettings = ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'];
 @endphp
 <header class="cw-header">
     <a href="{{ bouncer()->hasPermission('dashboard') ? route('admin.dashboard.index') : route('admin.workspace.inbox.index') }}" class="cw-brand"><img src="{{ asset('branding/blacksync-icon.svg') }}" width="40" height="40" alt="BlackSync"><span><b>BlackSync</b><small>Your sales workspace</small></span></a>
-    <nav class="cw-primary" aria-label="Primary">@foreach($cwPrimary as [$label,$url,$icon,$active,$permission])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" @if($active) aria-current="page" @endif>{{ $label }}</a>@endif
-    @endforeach</nav>
+    <button type="button" class="cw-search" data-ws-search>@include('workspace::partials.icon',['name'=>'search','size'=>16])<span>Search leads, people and deals</span><kbd>/</kbd></button>
     <div class="cw-header-actions">
-        <button type="button" class="cw-icon-button" data-ws-search aria-label="Search CRM">@include('workspace::partials.icon',['name'=>'search','size'=>17])</button>
+        <button type="button" class="cw-icon-button cw-search-icon" data-ws-search aria-label="Search CRM">@include('workspace::partials.icon',['name'=>'search','size'=>17])</button>
         @include('workspace::partials.corbel-phone')
         @include('workspace::partials.corbel-bell')
         @if(bouncer()->hasPermission('workspace.edit'))<button class="cw-icon-button" type="button" data-ws-open="ws-new-lead" aria-label="New lead">@include('workspace::partials.icon',['name'=>'plus','size'=>18])</button>@endif
@@ -46,17 +45,18 @@
 @if(bouncer()->hasPermission('workspace.team'))<a class="ws-menu-item" href="{{ route('admin.workspace.settings.team.index') }}">Team</a>@endif<form method="POST" action="{{ session('clerk.session_id') ? route('admin.workspace.clerk.logout') : route('admin.session.destroy') }}">@csrf @unless(session('clerk.session_id')) @method('DELETE') @endunless<button class="ws-menu-item" type="submit">Sign out</button></form></div></div>
     </div>
 </header>
-<nav class="cw-dock" aria-label="Workspace and tools">
-    @foreach($cwDock as [$label,$url,$icon,$active,$permission])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" class="cw-dock-button" aria-label="{{ $label }}" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>18])<span>{{ $label }}</span></a>@endif
+<nav class="cw-dock" aria-label="Main">
+    @foreach($cwPrimary as [$label,$url,$icon,$active,$permission,$phone])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" class="cw-dock-button @unless($phone) is-desk @endunless" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>18])<span>{{ $label }}</span></a>@endif
     @endforeach
-    <span class="cw-dock-rule"></span>
-    <button class="cw-dock-button" type="button" data-corbel-more aria-label="Change appearance" aria-expanded="false" aria-controls="cw-more-panel">@include('workspace::partials.icon',['name'=>'more','size'=>18])<span>More & appearance</span></button>
-    <button class="cw-dock-button" type="button" data-corbel-theme aria-label="Use dark theme"><span data-corbel-theme-icon>☾</span><span>Theme</span></button>
+    <span class="cw-dock-fill"></span>
+    @if(bouncer()->hasPermission($cwSettings[4]))<a href="{{ $cwSettings[1] }}" class="cw-dock-button is-desk" @if($cwSettings[3]) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>'settings','size'=>18])<span>Settings</span></a>@endif
+    <button class="cw-dock-button" type="button" data-corbel-more aria-expanded="false" aria-controls="cw-more-panel">@include('workspace::partials.icon',['name'=>'more','size'=>18])<span>More</span></button>
+    <button class="cw-dock-button is-desk" type="button" data-corbel-theme aria-label="Use dark theme"><span data-corbel-theme-icon>☾</span><span>Theme</span></button>
 </nav>
 <div class="cw-more-shade" data-corbel-close hidden></div>
 <section class="cw-more-panel" id="cw-more-panel" role="dialog" aria-modal="true" aria-label="More pages and appearance" hidden>
     <header><div><h2>Your workspace</h2><p>Everything in one place.</p></div><button class="cw-icon-button" type="button" data-corbel-close aria-label="Close appearance">@include('workspace::partials.icon',['name'=>'x','size'=>18])</button></header>
-    <nav aria-label="All workspace pages">@foreach(array_merge($cwPrimary,$cwExtra) as [$label,$url,$icon,$active,$permission])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>15]){{ $label }}</a>@endif
+    <nav aria-label="All workspace pages">@foreach(array_merge(array_map(fn ($item) => array_slice($item, 0, 5), $cwPrimary), $cwExtra, [$cwSettings]) as [$label,$url,$icon,$active,$permission])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>15]){{ $label }}</a>@endif
     @endforeach</nav>
     @if($wsSmartViews->isNotEmpty())<h3>Pinned views</h3><div class="cw-pinned">@foreach($wsSmartViews as $smartView)<div><a href="{{ $smartView->url() }}">{{ $smartView->name }}</a><form method="POST" action="{{ route('admin.workspace.smart_views.delete',$smartView->id) }}">@csrf @method('DELETE')<button type="submit" class="ws-btn is-ghost is-icon" aria-label="Unpin {{ $smartView->name }}">×</button></form></div>@endforeach</div>@endif
     <a class="cw-more-help" href="https://www.blacksync.ai" target="_blank" rel="noopener noreferrer">Help & resources ↗</a>

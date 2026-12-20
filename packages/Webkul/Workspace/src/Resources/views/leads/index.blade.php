@@ -27,6 +27,7 @@
                 @endif
             </div>
         </div>
+        @unless($smartView)@include('workspace::leads._views')@endunless
     </div>
 
     <form method="GET" class="ws-toolbar" data-ws-autosubmit>
