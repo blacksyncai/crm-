@@ -140,4 +140,25 @@ return [
         ],
         'sort' => 4,
     ],
+    [
+        'key' => 'workspace.real_estate', 'name' => 'Real Estate', 'sort' => 20,
+        'route' => ['admin.workspace.real_estate.index', 'admin.workspace.real_estate.search', 'admin.workspace.real_estate.rows', 'admin.workspace.real_estate.area',
+            'admin.workspace.real_estate.show', 'admin.workspace.real_estate.analyze', 'admin.workspace.real_estate.calculate', 'admin.workspace.real_estate.lists.index'],
+    ],
+    [
+        'key' => 'workspace.real_estate.edit', 'name' => 'Real Estate: save, look up and analyze properties', 'sort' => 1,
+        'route' => ['admin.workspace.real_estate.lookup', 'admin.workspace.real_estate.refresh', 'admin.workspace.real_estate.correct', 'admin.workspace.real_estate.save',
+            'admin.workspace.real_estate.task', 'admin.workspace.real_estate.consent', 'admin.workspace.real_estate.summary', 'admin.workspace.real_estate.comp',
+            'admin.workspace.real_estate.analysis.store', 'admin.workspace.real_estate.analysis.status', 'admin.workspace.real_estate.lists.store', 'admin.workspace.real_estate.lists.add',
+            'admin.workspace.real_estate.lists.remove', 'admin.workspace.real_estate.lists.delete', 'admin.workspace.real_estate.outreach.preview', 'admin.workspace.real_estate.outreach.draft',
+            'admin.workspace.real_estate.sample.load'],
+    ],
+    ['key' => 'workspace.real_estate.owners', 'name' => 'Real Estate: see owner names and mailing addresses', 'sort' => 2, 'route' => []],
+    ['key' => 'workspace.real_estate.approve', 'name' => 'Real Estate: approve deal analyses', 'sort' => 3, 'route' => []],
+    ['key' => 'workspace.real_estate.export', 'name' => 'Real Estate: export property lists', 'sort' => 4, 'route' => ['admin.workspace.real_estate.lists.export']],
+    [
+        'key' => 'workspace.real_estate.settings', 'name' => 'Real Estate: data sources and pipelines', 'sort' => 5,
+        'route' => ['admin.workspace.real_estate.settings', 'admin.workspace.real_estate.providers.save', 'admin.workspace.real_estate.providers.delete',
+            'admin.workspace.real_estate.pipelines.install', 'admin.workspace.real_estate.sample.remove'],
+    ],
 ];

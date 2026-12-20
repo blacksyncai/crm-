@@ -1,49 +1,63 @@
 {
-  "_index-DPSSdHwO.js": {
-    "file": "assets/index-DPSSdHwO.js",
-    "name": "index"
+  "__commonjsHelpers-CqkleIqs.js": {
+    "file": "assets/_commonjsHelpers-CqkleIqs.js",
+    "name": "_commonjsHelpers"
   },
-  "_measure-DY15dUPe.js": {
-    "file": "assets/measure-DY15dUPe.js",
+  "_index-Bk8vT4bD.js": {
+    "file": "assets/index-Bk8vT4bD.js",
+    "name": "index",
+    "imports": [
+      "__commonjsHelpers-CqkleIqs.js"
+    ]
+  },
+  "_measure-CipeRAHI.js": {
+    "file": "assets/measure-CipeRAHI.js",
     "name": "measure",
     "imports": [
       "resources/js/dashboard.tsx"
     ]
   },
-  "_x-BU2bLaHO.js": {
-    "file": "assets/x-BU2bLaHO.js",
+  "_x-IphZhgkr.js": {
+    "file": "assets/x-IphZhgkr.js",
     "name": "x",
     "imports": [
-      "_index-DPSSdHwO.js"
+      "_index-Bk8vT4bD.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-Du7H1vBa.js",
+    "file": "assets/drag-measure-Cvov1TRc.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-DY15dUPe.js",
-      "_index-DPSSdHwO.js",
-      "_x-BU2bLaHO.js"
+      "_measure-CipeRAHI.js",
+      "_index-Bk8vT4bD.js",
+      "__commonjsHelpers-CqkleIqs.js",
+      "_x-IphZhgkr.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-2UXoB6Q3.js",
+    "file": "assets/layout-fetched-XIVA5J4W.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_index-DPSSdHwO.js",
+      "_index-Bk8vT4bD.js",
       "resources/js/dashboard.tsx",
-      "_measure-DY15dUPe.js",
-      "_x-BU2bLaHO.js"
+      "_measure-CipeRAHI.js",
+      "__commonjsHelpers-CqkleIqs.js",
+      "_x-IphZhgkr.js"
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-Dw754DHU.css",
+    "file": "assets/dashboard-CYzwfJhN.css",
     "src": "resources/css/dashboard.css",
+    "isEntry": true
+  },
+  "resources/css/real-estate.css": {
+    "file": "assets/real-estate-D6wWBlXx.css",
+    "src": "resources/css/real-estate.css",
     "isEntry": true
   },
   "resources/js/clerk-auth.ts": {
@@ -53,13 +67,14 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-BvPSbmif.js",
+    "file": "assets/dashboard-DBFj1WVg.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,
     "imports": [
-      "_index-DPSSdHwO.js",
-      "_x-BU2bLaHO.js"
+      "_index-Bk8vT4bD.js",
+      "_x-IphZhgkr.js",
+      "__commonjsHelpers-CqkleIqs.js"
     ],
     "dynamicImports": [
       "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
@@ -67,25 +82,49 @@
     ]
   },
   "resources/js/inbox.tsx": {
-    "file": "assets/inbox-DXURuP9r.js",
+    "file": "assets/inbox-BHlr7sIz.js",
     "name": "inbox",
     "src": "resources/js/inbox.tsx",
     "isEntry": true,
     "imports": [
-      "_index-DPSSdHwO.js",
-      "_x-BU2bLaHO.js"
+      "_index-Bk8vT4bD.js",
+      "_x-IphZhgkr.js",
+      "__commonjsHelpers-CqkleIqs.js"
     ]
   },
   "resources/js/landing/main.jsx": {
-    "file": "assets/main-CxAq34kN.js",
+    "file": "assets/main-m6Hfd7Ps.js",
     "name": "main",
     "src": "resources/js/landing/main.jsx",
     "isEntry": true,
     "imports": [
-      "_index-DPSSdHwO.js"
+      "_index-Bk8vT4bD.js",
+      "__commonjsHelpers-CqkleIqs.js"
     ],
     "css": [
       "assets/main-BtKYTYf8.css"
+    ]
+  },
+  "resources/js/real-estate-deal.ts": {
+    "file": "assets/real-estate-deal-DEx3qIoW.js",
+    "name": "real-estate-deal",
+    "src": "resources/js/real-estate-deal.ts",
+    "isEntry": true,
+    "css": [
+      "assets/real-estate-D6wWBlXx.css"
+    ]
+  },
+  "resources/js/real-estate.ts": {
+    "file": "assets/real-estate-IKXtEd1x.js",
+    "name": "real-estate",
+    "src": "resources/js/real-estate.ts",
+    "isEntry": true,
+    "imports": [
+      "__commonjsHelpers-CqkleIqs.js"
+    ],
+    "css": [
+      "assets/real-estate-B-YMMjus.css",
+      "assets/real-estate-D6wWBlXx.css"
     ]
   },
   "resources/js/workspace-theme.ts": {

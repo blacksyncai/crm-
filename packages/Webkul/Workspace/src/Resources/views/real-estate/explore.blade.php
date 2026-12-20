@@ -1,0 +1,86 @@
+@extends('workspace::layouts.app')
+@section('page-class', 're-page')
+@section('title', 'Real Estate')
+
+@section('content')
+<div class="re-explore" data-re-explore>
+    <header class="re-top">
+        <div class="re-title">
+            <h1 class="ws-page-title">Real Estate</h1>
+            @include('workspace::real-estate._tabs')
+        </div>
+        <form class="re-search" data-re-search role="search">
+            @include('workspace::partials.icon', ['name' => 'search', 'size' => 15])
+            <input type="search" name="q" placeholder="Address, ZIP, city, county or APN" aria-label="Search properties" autocomplete="off">
+            <button class="ws-btn is-sm" type="submit">Search</button>
+        </form>
+        <div class="re-modes" role="group" aria-label="Map view">
+            <button type="button" data-re-mode="map" aria-pressed="true">Map</button>
+            <button type="button" data-re-mode="satellite">Aerial</button>
+            <button type="button" data-re-mode="tilt">Tilted 3D</button>
+            <button type="button" data-re-mode="photo3d">Photo 3D</button>
+        </div>
+    </header>
+
+    <div class="re-notice" data-re-notice hidden></div>
+
+    <div class="re-body">
+        <aside class="re-left" data-re-left>
+            <details class="re-filters">
+                <summary>Filters <span data-re-filter-count></span></summary>
+                <form data-re-filters>
+                    <label>Type<select name="type[]" multiple size="4">@foreach($config['types'] as $type)<option>{{ $type }}</option>@endforeach</select></label>
+                    <div class="re-pair"><label>Min price<input name="min_value" inputmode="numeric" placeholder="$"></label><label>Max price<input name="max_value" inputmode="numeric" placeholder="$"></label></div>
+                    <div class="re-pair"><label>Min beds<input name="min_beds" inputmode="numeric"></label><label>Owned at least<select name="held_min"><option value="">Any</option>@foreach([5,10,15,20] as $y)<option value="{{ $y }}">{{ $y }} years</option>@endforeach</select></label></div>
+                    <label>Sold within<select name="sold_within"><option value="">Any time</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">2 years</option></select></label>
+                    <label>Listing status<select name="listing[]" multiple size="3">@foreach($config['listing'] as $status)<option value="{{ $status }}">{{ ucfirst(str_replace('_', ' ', $status)) }}</option>@endforeach</select></label>
+                    <label>In the CRM<select name="crm"><option value="">All</option><option value="saved">Saved</option><option value="unsaved">Not saved</option></select></label>
+                    <label>List<select name="list" data-re-list-filter><option value="">Any</option></select></label>
+                    <label class="re-check"><input type="checkbox" name="absentee" value="1"> Absentee owner (reported)</label>
+                    <label class="re-check"><input type="checkbox" name="unknown" value="1"> Include properties where a filtered value is unknown</label>
+                    <label class="re-check" data-re-sample-toggle hidden><input type="checkbox" name="sample" value="1"> Show sample data instead of real data</label>
+                    <div class="re-filter-actions"><button type="reset" class="ws-btn is-ghost is-sm">Clear</button></div>
+                </form>
+            </details>
+            <div class="re-list-head"><strong data-re-count>0</strong> <span>in view</span>
+                <select data-re-sort aria-label="Sort"><option value="address">Address</option><option value="value">Price</option><option value="last_sale">Longest owned</option></select>
+            </div>
+            <ol class="re-rows" data-re-rows aria-label="Properties"></ol>
+            <button type="button" class="ws-btn is-sm re-more" data-re-more hidden>Load more</button>
+        </aside>
+
+        <section class="re-mapwrap">
+            <div class="re-map" data-re-map aria-label="Property map"></div>
+            <div class="re-cesium" data-re-cesium hidden></div>
+            <div class="re-tools" role="toolbar" aria-label="Selection tools">
+                <button type="button" data-re-tool="polygon" title="Draw an area: click points, then Finish">Draw area</button>
+                <button type="button" data-re-tool="radius" title="Click a center point">Radius</button>
+                <button type="button" data-re-tool="view">Select in view</button>
+                <button type="button" data-re-tool="finish" hidden>Finish</button>
+                <button type="button" data-re-tool="cancel" hidden>Cancel</button>
+                <label data-re-radius hidden>Miles <input type="number" value="0.5" min="0.05" max="25" step="0.05"></label>
+            </div>
+            <div class="re-legend" data-re-legend>
+                <label>Color by <select data-re-metric><option value="band">Opportunity score</option><option value="listing">Listing status</option><option value="saved">In CRM</option><option value="held">Years owned</option></select></label>
+                <div data-re-legend-items></div>
+            </div>
+            <div class="re-empty" data-re-empty hidden></div>
+            <div class="re-selection" data-re-selection hidden>
+                <strong data-re-selected-count></strong>
+                <button type="button" class="ws-btn is-sm" data-re-sel="list">Add to list</button>
+                <button type="button" class="ws-btn is-sm" data-re-sel="outreach">Outreach preview</button>
+                <button type="button" class="ws-btn is-ghost is-sm" data-re-sel="clear">Clear</button>
+            </div>
+        </section>
+
+        <aside class="re-inspector" data-re-inspector hidden aria-label="Property details"></aside>
+    </div>
+</div>
+
+<dialog class="re-dialog" data-re-dialog><form method="dialog" data-re-dialog-body></form></dialog>
+<script type="application/json" id="re-config">@json($config)</script>
+@endsection
+
+@push('scripts')
+@vite(['resources/js/real-estate.ts'], 'build')
+@endpush

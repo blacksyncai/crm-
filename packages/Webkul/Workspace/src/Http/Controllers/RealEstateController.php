@@ -1,0 +1,717 @@
+<?php
+
+namespace Webkul\Workspace\Http\Controllers;
+
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Webkul\Workspace\Ai\Mistral;
+use Webkul\Workspace\Mcp\Context;
+use Webkul\Workspace\Mcp\Tools\Activities;
+use Webkul\Workspace\Mcp\Tools\Companies;
+use Webkul\Workspace\Mcp\Tools\Contacts;
+use Webkul\Workspace\Mcp\Tools\Deals;
+use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Platform\ContactIdentity;
+use Webkul\Workspace\RealEstate\Geo;
+use Webkul\Workspace\RealEstate\OpportunityScore;
+use Webkul\Workspace\RealEstate\Pipelines;
+use Webkul\Workspace\RealEstate\PropertySearch;
+use Webkul\Workspace\RealEstate\PropertyStore;
+use Webkul\Workspace\RealEstate\Providers\ProviderException;
+use Webkul\Workspace\RealEstate\Providers\Registry;
+use Webkul\Workspace\RealEstate\Providers\RentCast;
+use Webkul\Workspace\RealEstate\SampleData;
+use Webkul\Workspace\RealEstate\Underwriting;
+
+/**
+ * Real Estate workspace: map search, property profiles, lists, deal analysis and outreach drafts, all inside the CRM.
+ * Every workspace has its own database, so ids from another workspace never resolve here.
+ */
+class RealEstateController extends Controller
+{
+    public const MAP_POINTS = 3000;
+
+    public const PAGE = 50;
+
+    /** The whole workspace is hidden (404) when REAL_ESTATE_ENABLED=false. */
+    public function callAction($method, $parameters)
+    {
+        abort_unless(config('workspace.real_estate.enabled'), 404);
+
+        return parent::callAction($method, $parameters);
+    }
+
+    // ── Pages ─────────────────────────────────────────────────────────────
+
+    public function index()
+    {
+        return view('workspace::real-estate.explore', [
+            'config' => [
+                'routes' => $this->routes(),
+                'keys' => Registry::browserKeys(),
+                'providers' => collect(Registry::status())->map(fn ($p) => Arr::only($p, ['key', 'name', 'configured', 'capabilities', 'used_this_month', 'monthly_limit', 'planned']))->values(),
+                'lists' => $this->listRows(),
+                'pipelines' => DB::table('lead_pipelines')->orderBy('name')->get(['id', 'name']),
+                'hasSample' => DB::table('re_properties')->where('is_demo', true)->exists(),
+                'hasReal' => DB::table('re_properties')->where('is_demo', false)->exists(),
+                'center' => $this->center(),
+                'can' => $this->can(),
+                'types' => PropertySearch::TYPES,
+                'listing' => PropertySearch::LISTING,
+            ],
+        ]);
+    }
+
+    public function analyze(int $id)
+    {
+        $property = $this->property($id);
+        $versions = DB::table('re_deal_analyses')->where('property_id', $id)->orderByDesc('version')->get()
+            ->map(fn ($v) => ['id' => $v->id, 'version' => $v->version, 'status' => $v->status, 'inputs' => json_decode($v->inputs, true), 'results' => json_decode($v->results, true),
+                'notes' => $v->notes, 'created_at' => $v->created_at, 'approved_by' => $v->approved_by ? DB::table('users')->where('id', $v->approved_by)->value('name') : null,
+                'by' => $v->user_id ? DB::table('users')->where('id', $v->user_id)->value('name') : null]);
+        $latest = $versions->first();
+        $defaults = $latest['inputs'] ?? [
+            'purchase_price' => null, 'buyer_price' => null, 'arv' => $property->est_value, 'arv_low' => $property->est_value_low, 'arv_high' => $property->est_value_high,
+            'repair_cost' => null, 'repair_contingency_pct' => 10, 'holding_months' => 4, 'holding_cost_monthly' => null, 'buy_closing_costs' => null, 'sell_cost_pct' => 8,
+            'financing_costs' => null, 'wholesale_costs' => null, 'assignment_fee' => null, 'target_margin_pct' => 15,
+        ];
+
+        return view('workspace::real-estate.analyze', [
+            'property' => $property, 'profile' => $this->profile($property), 'versions' => $versions, 'inputs' => $defaults, 'labels' => Underwriting::INPUTS,
+            'results' => Underwriting::calculate($defaults), 'can' => $this->can(), 'routes' => $this->routes(),
+        ]);
+    }
+
+    public function settings()
+    {
+        return view('workspace::real-estate.settings', ['providers' => Registry::status(), 'presets' => Pipelines::PRESETS,
+            'installed' => DB::table('lead_pipelines')->pluck('name')->map(fn ($n) => mb_strtolower($n))->all(),
+            'usage' => DB::table('re_provider_usage')->where('created_at', '>=', now()->startOfMonth())->selectRaw('provider, status, SUM(units) as units, COUNT(*) as calls')->groupBy('provider', 'status')->get(),
+            'sample' => DB::table('re_properties')->where('is_demo', true)->count()]);
+    }
+
+    // ── Search ────────────────────────────────────────────────────────────
+
+    public function search()
+    {
+        $filters = PropertySearch::filters(request()->all());
+        $count = PropertySearch::query($filters)->count();
+        $points = [];
+        $clusters = [];
+
+        if (! empty($filters['bbox'])) {
+            if ($count <= self::MAP_POINTS) {
+                $points = PropertySearch::query($filters)->whereNotNull('p.lat')
+                    ->get(['p.id', 'p.lat', 'p.lng', 'p.est_value', 'p.list_price', 'p.listing_status', 'p.saved_at', 'p.last_sale_date', 'p.last_sale_price', 'p.owner_occupied', 'p.owner_type', 'p.property_type', 'p.beds', 'p.sqft', 'p.year_built', 'p.listing_as_of', 'p.boundary'])
+                    ->map(fn ($p) => $this->point($p))->all();
+            } else {
+                // Too many to draw one by one: a server-side grid, so the browser never receives a whole county.
+                [$w, $s, $e, $n] = $filters['bbox'];
+                $size = max(($e - $w), ($n - $s)) / 40;
+                $clusters = PropertySearch::query($filters)->whereNotNull('p.lat')
+                    ->selectRaw('FLOOR(p.lat / ?) as gy, FLOOR(p.lng / ?) as gx, COUNT(*) as n, AVG(p.lat) as lat, AVG(p.lng) as lng', [$size, $size])
+                    ->groupBy('gy', 'gx')->limit(2000)->get()->map(fn ($c) => ['lat' => (float) $c->lat, 'lng' => (float) $c->lng, 'count' => (int) $c->n])->all();
+            }
+        }
+
+        return response()->json(['count' => $count, 'points' => $points, 'clusters' => $clusters] + $this->rows($filters));
+    }
+
+    public function rowsPage()
+    {
+        return response()->json($this->rows(PropertySearch::filters(request()->all())));
+    }
+
+    public function area()
+    {
+        $data = request()->validate(['ring' => 'nullable|array', 'circle' => 'nullable|array', 'circle.lat' => 'required_with:circle|numeric|between:-90,90',
+            'circle.lng' => 'required_with:circle|numeric|between:-180,180', 'circle.miles' => 'required_with:circle|numeric|min:0.01|max:25']);
+        $ring = ! empty($data['circle']) ? Geo::circle((float) $data['circle']['lat'], (float) $data['circle']['lng'], (float) $data['circle']['miles']) : Geo::ring($data['ring'] ?? null);
+        abort_unless($ring, 422, 'Draw an area with at least three points.');
+        $filters = Arr::except(PropertySearch::filters(request()->input('filters', [])), ['bbox']);
+        $ids = PropertySearch::inArea($filters, $ring);
+
+        return response()->json(['count' => count($ids), 'ids' => $ids, 'truncated' => count($ids) >= 5000, 'ring' => $ring]);
+    }
+
+    // ── Property ──────────────────────────────────────────────────────────
+
+    public function show(int $id)
+    {
+        return response()->json($this->profile($this->property($id)));
+    }
+
+    public function lookup()
+    {
+        $data = request()->validate(['address' => 'required|string|min:5|max:200', 'confirm' => 'nullable|boolean']);
+        $provider = app(RentCast::class);
+        if (! $provider->configured()) {
+            return response()->json(['message' => 'No property data source is connected yet. Add a RentCast key in Real Estate → Data sources, or load sample data to try the workspace.', 'blocked' => true], 409);
+        }
+        if (empty($data['confirm'])) {
+            return response()->json($this->costPreview(1, 'Looks up this address in RentCast'));
+        }
+        try {
+            $record = $provider->lookup($data['address']);
+        } catch (ProviderException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status);
+        }
+        if (! $record || ! $record['address_line']) {
+            return response()->json(['message' => 'RentCast has no record for that address. Check the spelling, including unit and ZIP.'], 404);
+        }
+        $id = app(PropertyStore::class)->upsert('rentcast', $record);
+
+        return response()->json(['id' => $id, 'property' => $this->profile($this->property($id))]);
+    }
+
+    public function refresh(int $id)
+    {
+        $property = $this->property($id);
+        abort_if($property->is_demo, 422, 'Sample properties are not looked up with a provider.');
+        $provider = app(RentCast::class);
+        abort_unless($provider->configured(), 409, 'No property data source is connected.');
+        if (! request()->boolean('confirm')) {
+            return response()->json($this->costPreview(3, 'Gets a value estimate with comparables, a rent estimate and listing status'));
+        }
+        $store = app(PropertyStore::class);
+        $full = ['full_address' => trim($property->address_line.($property->unit ? ' '.$property->unit : '').', '.$property->city.', '.$property->state.' '.$property->zip)];
+        $errors = [];
+        foreach (['valuation', 'rent', 'listing'] as $part) {
+            try {
+                match ($part) {
+                    'valuation' => ($v = $provider->valuation($full)) ? $store->valuation($id, 'rentcast', $v) : null,
+                    'rent' => $store->rent($id, 'rentcast', $provider->rent($full)),
+                    'listing' => ($l = $provider->listing($full)) ? $store->listing($id, 'rentcast', $l) : null,
+                };
+            } catch (ProviderException $e) {
+                $errors[] = ucfirst($part).': '.$e->getMessage();
+                if ($e->status === 429) {
+                    break;
+                }
+            }
+        }
+
+        return response()->json(['property' => $this->profile($this->property($id)), 'errors' => $errors]);
+    }
+
+    public function correct(int $id)
+    {
+        $this->property($id);
+        $data = request()->validate(['field' => 'required|string', 'value' => 'nullable']);
+        if (in_array($data['field'], ['owner_names', 'owner_mailing', 'owner_type', 'owner_occupied'], true)) {
+            abort_unless($this->can()['owners'], 403, 'You cannot edit owner details.');
+        }
+        app(PropertyStore::class)->correct($id, $data['field'], $data['value']);
+
+        return response()->json($this->profile($this->property($id)));
+    }
+
+    public function toggleComp(int $id, int $comp)
+    {
+        $this->property($id);
+        $row = DB::table('re_property_comps')->where('property_id', $id)->where('id', $comp)->first() ?? abort(404);
+        DB::table('re_property_comps')->where('id', $row->id)->update(['excluded' => ! $row->excluded, 'updated_at' => now()]);
+
+        return response()->json($this->comps($id));
+    }
+
+    /** Save to the CRM: a lead (company) named by the address, the owner as a contact and, optionally, an opportunity. */
+    public function saveToCrm(int $id)
+    {
+        $property = $this->property($id);
+        $data = request()->validate([
+            'contact.name' => 'required|string|max:255', 'contact.phone' => 'nullable|string|max:40', 'contact.email' => 'nullable|email|max:255',
+            'deal' => 'nullable|boolean', 'deal_title' => 'nullable|string|max:255', 'pipeline_id' => 'nullable|integer', 'value' => 'nullable|numeric|min:0',
+        ]);
+        $c = $this->context();
+        $name = $this->fullAddress($property);
+        $result = DB::transaction(function () use ($property, $data, $c, $name) {
+            $companyId = $property->organization_id;
+            if (! $companyId || ! DB::table('organizations')->where('id', $companyId)->exists()) {
+                $company = app(Companies::class)->create(['name' => $name, 'address' => $name], $c);
+                $companyId = $company['id'];
+            }
+            $contact = array_filter(['name' => $data['contact']['name'], 'phone' => $data['contact']['phone'] ?? null, 'email' => $data['contact']['email'] ?? null]);
+            $person = $property->person_id && DB::table('persons')->where('id', $property->person_id)->exists() ? ['id' => $property->person_id]
+                : app(Contacts::class)->create($contact + ['company_id' => $companyId], $c, false);
+            abort_if(empty($person['id']), 403, $person['message'] ?? 'The contact could not be saved.');
+            $dealId = $property->opportunity_id;
+            if (! empty($data['deal']) && ! $dealId) {
+                $deal = app(Deals::class)->create(['title' => ($data['deal_title'] ?? null) ?: $name, 'contact_id' => $person['id'], 'company_id' => $companyId,
+                    'pipeline_id' => $data['pipeline_id'] ?? null, 'value' => $data['value'] ?? ($property->est_value ?: 0)], $c, false);
+                $dealId = $deal['id'];
+            }
+            DB::table('re_properties')->where('id', $property->id)->update(['organization_id' => $companyId, 'person_id' => $person['id'], 'opportunity_id' => $dealId,
+                'saved_at' => $property->saved_at ?? now(), 'updated_at' => now()]);
+
+            return ['company_id' => $companyId, 'person_id' => $person['id'], 'opportunity_id' => $dealId];
+        });
+
+        return response()->json($result + ['property' => $this->profile($this->property($id))]);
+    }
+
+    public function task(int $id)
+    {
+        $property = $this->property($id);
+        $data = request()->validate(['title' => 'required|string|max:255', 'due_at' => 'nullable|date', 'notes' => 'nullable|string|max:2000']);
+        abort_unless($property->organization_id, 422, 'Save the property to the CRM first, so the task has a lead to belong to.');
+        $task = app(Activities::class)->createTask(['title' => $data['title'], 'due_at' => $data['due_at'] ?? null, 'notes' => trim(($data['notes'] ?? '')."\n\nProperty: ".$this->fullAddress($property)),
+            'company_id' => $property->organization_id, 'contact_id' => $property->person_id, 'opportunity_id' => $property->opportunity_id], $this->context());
+
+        return response()->json(['task_id' => $task['id']]);
+    }
+
+    /** Records that a contact agreed to be called, with where and when. Outreach drafts only include contacts with a record. */
+    public function consent(int $id)
+    {
+        $property = $this->property($id);
+        abort_unless($property->person_id, 422, 'Save the owner as a contact first.');
+        $data = request()->validate(['source' => 'required|string|max:255', 'obtained_at' => 'required|date|before_or_equal:now', 'scope' => 'required|in:calls,calls_ai_voice', 'revoke' => 'nullable|boolean']);
+        $key = 'call_consent:'.$property->person_id;
+        if (! empty($data['revoke'])) {
+            DB::table('workspace_records')->where('external_key', $key)->update(['status' => 'revoked', 'updated_at' => now()]);
+        } else {
+            DB::table('workspace_records')->updateOrInsert(['external_key' => $key], ['kind' => 'call_consent', 'organization_id' => $property->organization_id, 'user_id' => auth()->guard('user')->id(),
+                'title' => 'Call consent', 'status' => 'active', 'data' => json_encode(['person_id' => $property->person_id, 'source' => $data['source'], 'scope' => $data['scope'], 'obtained_at' => $data['obtained_at']]),
+                'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        return response()->json($this->profile($this->property($id)));
+    }
+
+    /** Evidence-backed summary. Uses the AI model when configured; every reason must cite a field it was given. */
+    public function summary(int $id)
+    {
+        $property = $this->property($id);
+        $profile = $this->profile($property);
+        $facts = collect($profile['facts'])->filter(fn ($f) => $f['value'] !== null && ! in_array($f['key'], ['owner_names', 'owner_mailing'], true))
+            ->mapWithKeys(fn ($f) => [$f['key'] => ['label' => $f['label'], 'value' => $f['value'], 'kind' => $f['kind'], 'source' => $f['source']]])->all();
+        $score = $profile['score'];
+        $fallback = ['reasons' => array_map(fn ($r) => ['text' => $r['text'], 'evidence' => [$r['field']]], array_filter($score['reasons'], fn ($r) => $r['points'] > 0)),
+            'unknowns' => $score['unknowns'], 'next_step' => $property->organization_id ? 'Review the deal analysis and log the next follow-up task.' : 'Save the property to the CRM and confirm the owner\'s contact details.',
+            'generated_by' => 'rules'];
+        $mistral = app(Mistral::class);
+        if (! $mistral->configured()) {
+            return response()->json($fallback);
+        }
+        try {
+            $out = $mistral->json([
+                ['role' => 'system', 'content' => 'You summarise a US property for a real estate investor. Use only the JSON facts given. Never invent numbers, owners, motives or circumstances. Never mention or infer race, religion, national origin, sex, familial status, disability, age, finances or hardship of people. Return JSON: {"reasons":[{"text":"...","evidence":["fact_key"]}],"unknowns":["..."],"next_step":"...","outreach_draft":"neutral two-sentence opener mentioning only the property address"}. Every reason must list fact keys from the input as evidence. Estimated values must be called estimates.'],
+                ['role' => 'user', 'content' => json_encode(['address' => $profile['address'], 'facts' => $facts, 'score_reasons' => $score['reasons']])],
+            ], ['max_tokens' => 700]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json($fallback + ['note' => 'The AI summary is unavailable right now; showing the rule-based summary.']);
+        }
+        $reasons = array_values(array_filter(array_map(fn ($r) => ['text' => mb_substr((string) ($r['text'] ?? ''), 0, 300), 'evidence' => array_values(array_intersect((array) ($r['evidence'] ?? []), array_keys($facts)))], (array) ($out['reasons'] ?? [])),
+            fn ($r) => $r['text'] !== '' && $r['evidence']));
+
+        return response()->json(['reasons' => $reasons, 'unknowns' => array_slice(array_map('strval', (array) ($out['unknowns'] ?? [])), 0, 8), 'next_step' => mb_substr((string) ($out['next_step'] ?? ''), 0, 300),
+            'outreach_draft' => mb_substr((string) ($out['outreach_draft'] ?? ''), 0, 600), 'generated_by' => 'ai', 'dropped' => count((array) ($out['reasons'] ?? [])) - count($reasons)]);
+    }
+
+    // ── Deal analysis ─────────────────────────────────────────────────────
+
+    public function calculate()
+    {
+        return response()->json(Underwriting::calculate((array) request()->input('inputs', [])));
+    }
+
+    public function saveAnalysis(int $id)
+    {
+        $property = $this->property($id);
+        $data = request()->validate(['inputs' => 'required|array', 'notes' => 'nullable|string|max:5000', 'checklist' => 'nullable|array|max:20', 'checklist.*' => 'string|max:120']);
+        $results = Underwriting::calculate($data['inputs']) + ['checklist' => array_values($data['checklist'] ?? [])];
+        $version = DB::transaction(function () use ($id, $property, $data, $results) {
+            $next = (int) DB::table('re_deal_analyses')->where('property_id', $id)->lockForUpdate()->max('version') + 1;
+            DB::table('re_deal_analyses')->insert(['property_id' => $id, 'opportunity_id' => $property->opportunity_id, 'version' => $next, 'inputs' => json_encode($results['inputs']),
+                'results' => json_encode(Arr::except($results, ['inputs'])), 'status' => 'draft', 'notes' => $data['notes'] ?? null, 'user_id' => auth()->guard('user')->id(), 'created_at' => now(), 'updated_at' => now()]);
+
+            return $next;
+        });
+
+        return response()->json(['version' => $version, 'results' => $results]);
+    }
+
+    /** Status changes are a manual record only: nothing here sends an offer, signs a contract or moves money. */
+    public function analysisStatus(int $id, int $analysis)
+    {
+        $this->property($id);
+        $data = request()->validate(['status' => 'required|in:draft,approved,offer_sent,accepted,declined']);
+        $row = DB::table('re_deal_analyses')->where('property_id', $id)->where('id', $analysis)->first() ?? abort(404);
+        if ($data['status'] === 'approved') {
+            abort_unless(bouncer()->hasPermission('workspace.real_estate.approve'), 403, 'You cannot approve deal analyses.');
+        }
+        if (in_array($data['status'], ['offer_sent', 'accepted'], true)) {
+            abort_unless($row->approved_by, 422, 'Approve this analysis before recording an offer.');
+        }
+        DB::table('re_deal_analyses')->where('id', $row->id)->update(['status' => $data['status'], 'updated_at' => now()]
+            + ($data['status'] === 'approved' ? ['approved_by' => auth()->guard('user')->id()] : []));
+
+        return response()->json(['ok' => true]);
+    }
+
+    // ── Lists ─────────────────────────────────────────────────────────────
+
+    public function lists()
+    {
+        return response()->json($this->listRows());
+    }
+
+    public function storeList()
+    {
+        $data = request()->validate(['name' => 'required|string|max:120', 'ids' => 'nullable|array|max:5000', 'ids.*' => 'integer', 'filters' => 'nullable|array']);
+        $id = DB::table('re_lists')->insertGetId(['name' => trim($data['name']), 'filters' => json_encode($data['filters'] ?? null), 'user_id' => auth()->guard('user')->id(), 'created_at' => now(), 'updated_at' => now()]);
+        $added = $this->addMembers($id, $data['ids'] ?? []);
+
+        return response()->json(['id' => $id, 'added' => $added, 'lists' => $this->listRows()]);
+    }
+
+    public function addToList(int $list)
+    {
+        DB::table('re_lists')->where('id', $list)->exists() || abort(404);
+        $data = request()->validate(['ids' => 'required|array|max:5000', 'ids.*' => 'integer']);
+
+        return response()->json(['added' => $this->addMembers($list, $data['ids']), 'lists' => $this->listRows()]);
+    }
+
+    public function removeFromList(int $list)
+    {
+        $data = request()->validate(['ids' => 'required|array|max:5000', 'ids.*' => 'integer']);
+        $removed = DB::table('re_list_members')->where('list_id', $list)->whereIn('property_id', $data['ids'])->delete();
+
+        return response()->json(['removed' => $removed, 'lists' => $this->listRows()]);
+    }
+
+    public function deleteList(int $list)
+    {
+        DB::table('re_lists')->where('id', $list)->delete();
+
+        return response()->json(['lists' => $this->listRows()]);
+    }
+
+    /** CSV of a list. Sample properties are left out; owner columns only for people allowed to see owners. */
+    public function exportList(int $list): StreamedResponse
+    {
+        $row = DB::table('re_lists')->find($list) ?? abort(404);
+        $owners = $this->can()['owners'];
+        $columns = ['address', 'unit', 'city', 'state', 'zip', 'county', 'apn', 'property_type', 'beds', 'baths', 'sqft', 'year_built', 'last_sale_date', 'last_sale_price', 'est_value (estimate)', 'listing_status', 'source'];
+        if ($owners) {
+            array_push($columns, 'owner_names', 'owner_type');
+        }
+
+        return response()->streamDownload(function () use ($list, $owners, $columns) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $columns);
+            DB::table('re_properties as p')->join('re_list_members as m', 'm.property_id', '=', 'p.id')->where('m.list_id', $list)->where('p.is_demo', false)->orderBy('p.id')->select('p.*')
+                ->chunk(500, function ($rows) use ($out, $owners) {
+                    foreach ($rows as $p) {
+                        $line = [$p->address_line, $p->unit, $p->city, $p->state, $p->zip, $p->county, $p->apn, $p->property_type, $p->beds, $p->baths, $p->sqft, $p->year_built, $p->last_sale_date, $p->last_sale_price, $p->est_value, $p->listing_status, $p->source];
+                        if ($owners) {
+                            array_push($line, implode('; ', json_decode($p->owner_names ?? '[]', true) ?: []), $p->owner_type);
+                        }
+                        // Neutralise spreadsheet formulas.
+                        fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'".$v : $v, $line));
+                    }
+                });
+            fclose($out);
+        }, 'property-list-'.preg_replace('/[^a-z0-9]+/i', '-', $row->name).'.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    // ── Outreach drafts ───────────────────────────────────────────────────
+
+    /**
+     * Who a call campaign could include. People are left out for sample data, no saved contact, no phone,
+     * do-not-call or opt-out, or no recorded consent for calls (and for AI voice when the campaign uses AI voice).
+     */
+    public function outreachPreview()
+    {
+        $data = request()->validate(['list_id' => 'nullable|integer', 'ids' => 'nullable|array|max:5000', 'ids.*' => 'integer', 'ai_voice' => 'nullable|boolean']);
+        $ids = ! empty($data['list_id']) ? DB::table('re_list_members')->where('list_id', $data['list_id'])->pluck('property_id')->all() : ($data['ids'] ?? []);
+        abort_if(! $ids, 422, 'Choose a list or select properties first.');
+        $aiVoice = (bool) ($data['ai_voice'] ?? true);
+        $properties = DB::table('re_properties')->whereIn('id', $ids)->get();
+        $personIds = $properties->pluck('person_id')->filter()->unique();
+        $persons = DB::table('persons')->whereIn('id', $personIds)->get()->keyBy('id');
+        $consents = DB::table('workspace_records')->where('kind', 'call_consent')->where('status', 'active')->whereIn('external_key', $personIds->map(fn ($p) => 'call_consent:'.$p))->get()
+            ->mapWithKeys(fn ($r) => [json_decode($r->data, true)['person_id'] ?? 0 => json_decode($r->data, true)]);
+        $suppressed = DB::table('workspace_suppressions')->where('kind', 'phone')->pluck('value')->flip();
+        $included = [];
+        $excluded = [];
+        $seen = [];
+
+        foreach ($properties as $p) {
+            $person = $p->person_id ? $persons->get($p->person_id) : null;
+            $phones = $person ? array_values(array_filter(array_map(fn ($n) => ContactIdentity::phone($n['value'] ?? ''), json_decode($person->contact_numbers ?? '[]', true) ?: []))) : [];
+            $reason = match (true) {
+                (bool) $p->is_demo => 'Sample data',
+                ! $person => 'Not saved as a CRM contact',
+                ! $phones => 'No phone number',
+                (bool) array_filter($phones, fn ($ph) => isset($suppressed[$ph])) => 'Do not call / opted out',
+                ! isset($consents[$person->id]) => 'No recorded consent',
+                $aiVoice && ($consents[$person->id]['scope'] ?? '') !== 'calls_ai_voice' => 'Consent does not cover AI voice calls',
+                isset($seen[$phones[0]]) => 'Duplicate phone',
+                default => null,
+            };
+            $row = ['property_id' => $p->id, 'address' => $this->fullAddress($p), 'contact' => $person?->name];
+            if ($reason) {
+                $excluded[] = $row + ['reason' => $reason];
+            } else {
+                $seen[$phones[0]] = true;
+                $included[] = $row + ['person_id' => $person->id, 'phone' => '•••'.substr($phones[0], -4)];
+            }
+        }
+
+        return response()->json(['included' => $included, 'excluded' => $excluded, 'reasons' => collect($excluded)->countBy('reason'),
+            'variables' => ['contact_name', 'property_address', 'city', 'campaign_type'],
+            'note' => 'This only builds a draft. Calls start in BlackSync AI after someone with permission reviews the draft, the calling hours and your outreach policy.']);
+    }
+
+    public function outreachDraft()
+    {
+        $data = request()->validate(['name' => 'required|string|max:120', 'list_id' => 'nullable|integer', 'ids' => 'nullable|array|max:5000', 'campaign_type' => 'required|in:acquisition,listing,follow_up', 'ai_voice' => 'nullable|boolean']);
+        $preview = $this->outreachPreview()->getData(true);
+        $id = DB::table('workspace_records')->insertGetId(['kind' => 're_outreach_draft', 'user_id' => auth()->guard('user')->id(), 'title' => trim($data['name']), 'status' => 'draft',
+            'data' => json_encode(['campaign_type' => $data['campaign_type'], 'ai_voice' => (bool) ($data['ai_voice'] ?? true), 'list_id' => $data['list_id'] ?? null,
+                'person_ids' => array_column($preview['included'], 'person_id'), 'excluded' => $preview['reasons']]), 'created_at' => now(), 'updated_at' => now()]);
+
+        return response()->json(['id' => $id, 'status' => 'draft', 'included' => count($preview['included']), 'excluded' => count($preview['excluded'])]);
+    }
+
+    // ── Settings ──────────────────────────────────────────────────────────
+
+    public function saveProvider(string $provider)
+    {
+        abort_unless(isset(Registry::PROVIDERS[$provider]) && empty(Registry::PROVIDERS[$provider]['planned']), 404);
+        $data = request()->validate(['api_key' => 'nullable|string|min:8|max:255', 'monthly_limit' => 'nullable|integer|min:0|max:100000']);
+        $connection = Registry::connection($provider);
+        $credentials = $connection?->credentials ?? [];
+        if (! empty($data['api_key'])) {
+            $credentials['api_key'] = trim($data['api_key']);
+        }
+        abort_if(empty($credentials['api_key']) && ! array_key_exists('monthly_limit', $data), 422, 'Enter a key.');
+        $payload = ['credentials' => $credentials, 'status' => 'connected', 'data' => array_filter(['monthly_limit' => $data['monthly_limit'] ?? ($connection?->data['monthly_limit'] ?? null)], fn ($v) => $v !== null)];
+        if ($connection) {
+            $connection->update($payload);
+        } else {
+            Connection::query()->create($payload + ['kind' => Registry::KIND, 'provider' => $provider, 'user_id' => auth()->guard('user')->id()]);
+        }
+
+        return back()->with('success', Registry::PROVIDERS[$provider]['name'].' saved.');
+    }
+
+    public function removeProvider(string $provider)
+    {
+        Registry::connection($provider)?->delete();
+
+        return back()->with('success', 'Key removed.');
+    }
+
+    public function installPipeline(string $preset)
+    {
+        $pipeline = app(Pipelines::class)->install($preset);
+
+        return back()->with('success', "Pipeline “{$pipeline->name}” is ready.");
+    }
+
+    public function loadSample()
+    {
+        $count = app(SampleData::class)->load();
+
+        return request()->expectsJson() ? response()->json(['loaded' => $count]) : back()->with('success', $count ? "Loaded {$count} sample properties." : 'Sample data is already loaded.');
+    }
+
+    public function removeSample()
+    {
+        $count = app(SampleData::class)->remove();
+
+        return back()->with('success', "Removed {$count} sample properties.");
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    protected function property(int $id): object
+    {
+        return DB::table('re_properties')->find($id) ?? abort(404, 'Property not found.');
+    }
+
+    protected function can(): array
+    {
+        $b = bouncer();
+
+        return ['edit' => $b->hasPermission('workspace.real_estate.edit'), 'owners' => $b->hasPermission('workspace.real_estate.owners'),
+            'approve' => $b->hasPermission('workspace.real_estate.approve'), 'export' => $b->hasPermission('workspace.real_estate.export'), 'settings' => $b->hasPermission('workspace.real_estate.settings')];
+    }
+
+    protected function context(): Context
+    {
+        return new Context(auth()->guard('user')->user(), ['read', 'write'], null, 'Real Estate');
+    }
+
+    protected function costPreview(int $requests, string $what): array
+    {
+        return ['needs_confirmation' => true, 'requests' => $requests, 'what' => $what, 'provider' => 'RentCast',
+            'used_this_month' => Registry::usedThisMonth('rentcast'), 'monthly_limit' => Registry::monthlyLimit('rentcast'),
+            'message' => "{$what}. Uses {$requests} RentCast request".($requests > 1 ? 's' : '').' ('.Registry::usedThisMonth('rentcast').' of '.Registry::monthlyLimit('rentcast').' used this month). Cost depends on your RentCast plan.'];
+    }
+
+    protected function fullAddress(object $p): string
+    {
+        return trim($p->address_line.($p->unit ? ' '.$p->unit : '').', '.implode(' ', array_filter([$p->city ? $p->city.',' : null, $p->state, $p->zip])), ' ,');
+    }
+
+    protected function center(): array
+    {
+        $row = DB::table('re_properties')->whereNotNull('lat')->where('is_demo', false)->selectRaw('AVG(lat) as lat, AVG(lng) as lng')->first();
+        if ($row && $row->lat) {
+            return ['lat' => (float) $row->lat, 'lng' => (float) $row->lng, 'zoom' => 14];
+        }
+
+        return ['lat' => 39.5, 'lng' => -98.35, 'zoom' => 3.6];
+    }
+
+    /** What the map gets: no owner names, mailing addresses or contacts. */
+    protected function point(object $p): array
+    {
+        $score = OpportunityScore::score($p);
+
+        return ['id' => $p->id, 'lat' => (float) $p->lat, 'lng' => (float) $p->lng, 'value' => $p->list_price ?: $p->est_value, 'listing' => $p->listing_status,
+            'saved' => (bool) $p->saved_at, 'score' => $score['score'], 'band' => $score['band'], 'years_held' => $p->last_sale_date ? (int) Carbon::parse($p->last_sale_date)->diffInYears(now()) : null,
+            'boundary' => $p->boundary ? json_decode($p->boundary, true) : null];
+    }
+
+    protected function rows(array $filters): array
+    {
+        $sort = in_array(request('sort'), ['value', 'last_sale', 'address', 'score'], true) ? request('sort') : 'address';
+        $offset = max(0, (int) base64_decode((string) request('cursor', ''), true));
+        $q = PropertySearch::query($filters);
+        match ($sort) {
+            'value' => $q->orderByRaw('COALESCE(p.list_price, p.est_value) IS NULL, COALESCE(p.list_price, p.est_value) DESC'),
+            'last_sale' => $q->orderByRaw('p.last_sale_date IS NULL, p.last_sale_date ASC'),
+            default => $q->orderBy('p.address_line'),
+        };
+        $rows = $q->orderBy('p.id')->offset($offset)->limit(self::PAGE + 1)->get(['p.*']);
+        $more = $rows->count() > self::PAGE;
+
+        return ['rows' => $rows->take(self::PAGE)->map(fn ($p) => [
+            'id' => $p->id, 'address' => $this->fullAddress($p), 'type' => $p->property_type, 'beds' => $p->beds !== null ? (float) $p->beds : null, 'baths' => $p->baths !== null ? (float) $p->baths : null,
+            'sqft' => $p->sqft, 'value' => $p->list_price ?: $p->est_value, 'value_kind' => $p->list_price ? 'asking' : ($p->est_value ? 'estimate' : null),
+            'last_sale_date' => $p->last_sale_date, 'last_sale_price' => $p->last_sale_price, 'listing' => $p->listing_status, 'saved' => (bool) $p->saved_at,
+            'sample' => (bool) $p->is_demo, 'lat' => $p->lat !== null ? (float) $p->lat : null, 'lng' => $p->lng !== null ? (float) $p->lng : null,
+        ] + Arr::only(OpportunityScore::score($p), ['score', 'band']))->values(), 'next_cursor' => $more ? base64_encode((string) ($offset + self::PAGE)) : null];
+    }
+
+    protected function listRows(): array
+    {
+        return DB::table('re_lists as l')->leftJoin('re_list_members as m', 'm.list_id', '=', 'l.id')->leftJoin('re_properties as p', 'p.id', '=', 'm.property_id')
+            ->groupBy('l.id', 'l.name', 'l.created_at')->orderByDesc('l.created_at')
+            ->get(['l.id', 'l.name', DB::raw('COUNT(m.property_id) as members'), DB::raw('SUM(CASE WHEN p.is_demo = 1 THEN 1 ELSE 0 END) as sample')])
+            ->map(fn ($l) => ['id' => $l->id, 'name' => $l->name, 'members' => (int) $l->members, 'sample' => (int) $l->sample])->all();
+    }
+
+    protected function addMembers(int $list, array $ids): int
+    {
+        $ids = DB::table('re_properties')->whereIn('id', array_unique(array_map('intval', $ids)))->pluck('id');
+        $existing = DB::table('re_list_members')->where('list_id', $list)->whereIn('property_id', $ids)->pluck('property_id')->flip();
+        $rows = $ids->reject(fn ($id) => isset($existing[$id]))->map(fn ($id) => ['list_id' => $list, 'property_id' => $id, 'added_by' => auth()->guard('user')->id(), 'created_at' => now()])->values();
+        foreach ($rows->chunk(500) as $chunk) {
+            DB::table('re_list_members')->insert($chunk->all());
+        }
+
+        return $rows->count();
+    }
+
+    protected function comps(int $id): array
+    {
+        $property = $this->property($id);
+        $comps = DB::table('re_property_comps')->where('property_id', $id)->orderBy('distance_mi')->get()->map(fn ($c) => [
+            'id' => $c->id, 'basis' => $c->basis, 'address' => $c->address, 'lat' => $c->lat !== null ? (float) $c->lat : null, 'lng' => $c->lng !== null ? (float) $c->lng : null,
+            'beds' => $c->beds !== null ? (float) $c->beds : null, 'baths' => $c->baths !== null ? (float) $c->baths : null, 'sqft' => $c->sqft, 'price' => $c->price,
+            'ppsf' => $c->price && $c->sqft ? (int) round($c->price / $c->sqft) : null, 'date' => $c->event_date, 'distance_mi' => $c->distance_mi !== null ? (float) $c->distance_mi : null,
+            'status' => $c->status, 'excluded' => (bool) $c->excluded, 'source' => $c->source,
+        ]);
+        $used = $comps->where('excluded', false)->whereNotNull('ppsf');
+        $ppsf = $used->pluck('ppsf')->sort()->values();
+        $median = $ppsf->count() ? ($ppsf->count() % 2 ? $ppsf[intdiv($ppsf->count(), 2)] : (int) round(($ppsf[$ppsf->count() / 2 - 1] + $ppsf[$ppsf->count() / 2]) / 2)) : null;
+        $dates = $used->pluck('date')->filter()->sort()->values();
+
+        return ['items' => $comps->values(), 'summary' => [
+            'count' => $used->count(), 'median_ppsf' => $median, 'implied_value' => $median && $property->sqft ? $median * $property->sqft : null,
+            'from' => $dates->first(), 'to' => $dates->last(), 'basis' => $used->pluck('basis')->unique()->values(),
+            'method' => 'Median price per square foot of the comparables you kept, times this property\'s square footage. An indication, not an appraisal.',
+        ]];
+    }
+
+    public function profile(object $p): array
+    {
+        $fields = json_decode($p->fields ?? '[]', true) ?: [];
+        $owners = $this->can()['owners'];
+        $labels = [
+            'property_type' => 'Type', 'beds' => 'Beds', 'baths' => 'Baths', 'sqft' => 'Living area (sq ft)', 'lot_sqft' => 'Lot (sq ft)', 'year_built' => 'Year built', 'apn' => 'APN',
+            'county' => 'County', 'last_sale_date' => 'Last recorded sale', 'last_sale_price' => 'Last recorded sale price', 'assessed_value' => 'Assessed value', 'assessed_year' => 'Assessment year',
+            'est_value' => 'Estimated value', 'est_value_low' => 'Estimate, low', 'est_value_high' => 'Estimate, high', 'rent_estimate' => 'Estimated monthly rent',
+            'listing_status' => 'Listing status', 'list_price' => 'Asking price', 'listed_at' => 'Listed on',
+            'owner_names' => 'Owner of record', 'owner_type' => 'Owner type', 'owner_occupied' => 'Owner occupied', 'owner_mailing' => 'Owner mailing address',
+        ];
+        $facts = [];
+        foreach ($labels as $key => $label) {
+            if (str_starts_with($key, 'owner_') && ! $owners) {
+                continue;
+            }
+            $value = in_array($key, PropertyStore::JSON, true) ? json_decode($p->{$key} ?? 'null', true) : $p->{$key};
+            $meta = $fields[$key] ?? [];
+            $facts[] = ['key' => $key, 'label' => $label, 'value' => $value === '' ? null : $value,
+                'kind' => $value === null ? 'missing' : ($meta['kind'] ?? (in_array($key, PropertyStore::ESTIMATES, true) ? 'estimated' : 'observed')),
+                'source' => $meta['source'] ?? ($value === null ? null : $p->source), 'as_of' => $meta['as_of'] ?? null, 'conflicts' => $meta['conflicts'] ?? []];
+        }
+
+        $events = DB::table('re_property_events')->where('property_id', $p->id)->orderByDesc('event_date')->get()->map(fn ($e) => [
+            'date' => $e->event_date, 'kind' => $e->kind, 'price' => $e->price, 'arms_length' => $e->arms_length === null ? null : (bool) $e->arms_length, 'source' => $e->source,
+            'document_ref' => $e->document_ref, 'data' => json_decode($e->data ?? '[]', true),
+        ]);
+        $sales = $events->where('kind', 'sale');
+        $consent = $p->person_id ? DB::table('workspace_records')->where('external_key', 'call_consent:'.$p->person_id)->first() : null;
+
+        return [
+            'id' => $p->id, 'address' => $this->fullAddress($p), 'address_line' => $p->address_line, 'unit' => $p->unit, 'city' => $p->city, 'state' => $p->state, 'zip' => $p->zip,
+            'lat' => $p->lat !== null ? (float) $p->lat : null, 'lng' => $p->lng !== null ? (float) $p->lng : null, 'boundary' => $p->boundary ? json_decode($p->boundary, true) : null,
+            'sample' => (bool) $p->is_demo, 'source' => $p->source, 'refreshed_at' => $p->refreshed_at, 'facts' => $facts,
+            'history' => ['events' => $events->values(), 'recorded_sales' => $sales->count(), 'arms_length_sales' => $sales->where('arms_length', true)->count(),
+                'transfers' => $events->where('kind', 'transfer')->count(),
+                'years_owned' => $p->last_sale_date ? (int) Carbon::parse($p->last_sale_date)->diffInYears(now()) : null,
+                'note' => 'Sales are recorded sale events with a reported price. Transfers without a price are not counted as sales. Reported loan amounts are original principal, not current balance.'],
+            'equity' => ['value' => null, 'note' => 'Unknown: no loan balance data is connected. The value change since the last sale is not equity.'],
+            'score' => OpportunityScore::score($p),
+            'comps' => $this->comps($p->id),
+            'crm' => ['saved' => (bool) $p->saved_at, 'company_id' => $p->organization_id, 'person_id' => $p->person_id, 'opportunity_id' => $p->opportunity_id,
+                'company_url' => $p->organization_id ? route('admin.workspace.leads.view', $p->organization_id) : null,
+                'opportunity_url' => $p->opportunity_id ? route('admin.leads.view', $p->opportunity_id) : null,
+                'contact' => $p->person_id ? DB::table('persons')->where('id', $p->person_id)->value('name') : null,
+                'consent' => $consent ? ['status' => $consent->status] + Arr::only(json_decode($consent->data, true) ?: [], ['source', 'scope', 'obtained_at']) : null],
+            'lists' => DB::table('re_list_members as m')->join('re_lists as l', 'l.id', '=', 'm.list_id')->where('m.property_id', $p->id)->get(['l.id', 'l.name']),
+            'analyses' => DB::table('re_deal_analyses')->where('property_id', $p->id)->orderByDesc('version')->limit(5)->get(['id', 'version', 'status', 'created_at']),
+            'can' => $this->can(), 'county_search' => $p->county && $p->state ? 'https://www.google.com/search?q='.urlencode($p->county.' County '.$p->state.' assessor parcel search') : null,
+        ];
+    }
+
+    protected function routes(): array
+    {
+        return [
+            'search' => route('admin.workspace.real_estate.search'), 'rows' => route('admin.workspace.real_estate.rows'), 'area' => route('admin.workspace.real_estate.area'),
+            'show' => route('admin.workspace.real_estate.show', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
+            'correct' => route('admin.workspace.real_estate.correct', '__ID__'), 'save' => route('admin.workspace.real_estate.save', '__ID__'), 'task' => route('admin.workspace.real_estate.task', '__ID__'),
+            'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
+            'comp' => route('admin.workspace.real_estate.comp', ['__ID__', '__COMP__']), 'analyze' => route('admin.workspace.real_estate.analyze', '__ID__'),
+            'calculate' => route('admin.workspace.real_estate.calculate'), 'saveAnalysis' => route('admin.workspace.real_estate.analysis.store', '__ID__'),
+            'analysisStatus' => route('admin.workspace.real_estate.analysis.status', ['__ID__', '__ANALYSIS__']),
+            'lists' => route('admin.workspace.real_estate.lists.index'), 'listStore' => route('admin.workspace.real_estate.lists.store'),
+            'listAdd' => route('admin.workspace.real_estate.lists.add', '__LIST__'), 'listRemove' => route('admin.workspace.real_estate.lists.remove', '__LIST__'),
+            'listDelete' => route('admin.workspace.real_estate.lists.delete', '__LIST__'), 'listExport' => route('admin.workspace.real_estate.lists.export', '__LIST__'),
+            'outreachPreview' => route('admin.workspace.real_estate.outreach.preview'), 'outreachDraft' => route('admin.workspace.real_estate.outreach.draft'),
+            'sample' => route('admin.workspace.real_estate.sample.load'), 'settings' => route('admin.workspace.real_estate.settings'),
+        ];
+    }
+}

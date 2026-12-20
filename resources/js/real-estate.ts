@@ -1,0 +1,575 @@
+// Real Estate › Explore: map, synchronized list, property inspector, area selection and lists.
+import maplibregl, { type Map as MLMap, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import '../css/real-estate.css';
+
+type Point = { id: number; lat: number; lng: number; value: number | null; listing: string | null; saved: boolean; score: number; band: string; years_held: number | null; boundary: any };
+type Row = { id: number; address: string; type: string | null; beds: number | null; baths: number | null; sqft: number | null; value: number | null; value_kind: string | null; last_sale_date: string | null; last_sale_price: number | null; listing: string | null; saved: boolean; sample: boolean; lat: number | null; lng: number | null; score: number; band: string };
+type Config = any;
+
+const root = document.querySelector<HTMLElement>('[data-re-explore]');
+const cfg: Config = JSON.parse(document.getElementById('re-config')?.textContent || '{}');
+const csrf = document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content || '';
+const toast = (message: string, error = false) => ((window as any).ws?.toast ? (window as any).ws.toast(message, error) : alert(message));
+const $ = <T extends Element = HTMLElement>(sel: string, el: ParentNode = document) => el.querySelector(sel) as T;
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const money = (v: number | null | undefined) => (v === null || v === undefined ? '—' : '$' + Math.round(v).toLocaleString('en-US'));
+const num = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US'));
+const url = (name: string, params: Record<string, string | number> = {}) => Object.entries(params).reduce((u, [k, v]) => u.replace(`__${k.toUpperCase()}__`, String(v)), cfg.routes[name] as string);
+
+async function api(method: string, href: string, body?: unknown): Promise<any> {
+  const res = await fetch(href, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' }, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && !data.needs_confirmation) {
+    const msg = data.message || (data.errors ? Object.values(data.errors).flat().join(' ') : `Request failed (${res.status})`);
+    throw Object.assign(new Error(msg), { status: res.status, data });
+  }
+  return data;
+}
+
+if (root) boot();
+
+function boot() {
+  const keys = cfg.keys || {};
+  const state = { points: [] as Point[], rows: [] as Row[], cursor: null as string | null, selected: new Set<number>(), focused: null as number | null, metric: 'band', tool: '' as string, draft: [] as [number, number][], abort: null as AbortController | null, mode: 'map' };
+  const filtersForm = $<HTMLFormElement>('[data-re-filters]');
+  const notice = $('[data-re-notice]');
+
+  // ── Notices: be explicit about what is and is not connected ──
+  const providers = Object.fromEntries((cfg.providers || []).map((p: any) => [p.key, p]));
+  const notes: string[] = [];
+  if (!providers.rentcast?.configured) notes.push(`No property data source is connected, so the map only shows properties already saved here${cfg.hasSample ? ' (or sample data)' : ''}. ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Connect RentCast</a>` : 'Ask an admin to connect RentCast'} to look up real addresses.`);
+  if (!keys.maptiler) notes.push(`No licensed basemap is connected, so streets and aerial imagery are off. ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Add a MapTiler key</a>.` : ''}`);
+  if (!cfg.hasReal && !cfg.hasSample && cfg.can.edit) notes.push(`<button type="button" class="ws-btn is-sm" data-re-load-sample>Load clearly labelled sample data</button> to try the workspace.`);
+  if (notes.length) { notice.innerHTML = notes.map((n) => `<p>${n}</p>`).join(''); notice.hidden = false; }
+  notice.addEventListener('click', async (e) => {
+    if (!(e.target as HTMLElement).closest('[data-re-load-sample]')) return;
+    await api('POST', cfg.routes.sample);
+    location.reload();
+  });
+  if (cfg.hasSample) {
+    $('[data-re-sample-toggle]').hidden = false;
+    if (!cfg.hasReal) (filtersForm.elements.namedItem('sample') as HTMLInputElement).checked = true;
+  }
+  refreshListOptions(cfg.lists);
+
+  // ── Map ──
+  const blankStyle: StyleSpecification = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#eef0ec' } }] };
+  const styles: Record<string, string | StyleSpecification> = keys.maptiler
+    ? { map: `https://api.maptiler.com/maps/streets-v2/style.json?key=${keys.maptiler}`, satellite: `https://api.maptiler.com/maps/hybrid/style.json?key=${keys.maptiler}` }
+    : { map: blankStyle, satellite: blankStyle };
+  const sampleOn = () => (filtersForm.elements.namedItem('sample') as HTMLInputElement)?.checked;
+  const start = cfg.hasSample && !cfg.hasReal ? { lat: 39.7684, lng: -86.1581, zoom: 15.2 } : cfg.center;
+
+  let map: MLMap;
+  try {
+    map = new maplibregl.Map({ container: $('[data-re-map]'), style: styles.map, center: [start.lng, start.lat], zoom: start.zoom, maxPitch: 75, attributionControl: { compact: true } });
+  } catch {
+    $('[data-re-map]').innerHTML = '<p class="re-nogl">This browser cannot draw the map (WebGL is off). The property list still works.</p>';
+    loadRows();
+    return;
+  }
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+  function addLayers() {
+    if (map.getSource('props')) return;
+    map.addSource('parcels', { type: 'geojson', data: empty() });
+    map.addSource('props', { type: 'geojson', data: empty() });
+    map.addSource('clusters', { type: 'geojson', data: empty() });
+    map.addSource('draw', { type: 'geojson', data: empty() });
+    map.addLayer({ id: 'parcel-fill', type: 'fill', source: 'parcels', minzoom: 14.5, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['case', ['get', 'selected'], 0.45, 0.18] } });
+    map.addLayer({ id: 'parcel-line', type: 'line', source: 'parcels', minzoom: 14.5, paint: { 'line-color': ['case', ['get', 'selected'], '#111', '#ffffff'], 'line-width': ['case', ['get', 'selected'], 2.5, 1] } });
+    map.addLayer({ id: 'cluster-circles', type: 'circle', source: 'clusters', paint: { 'circle-color': '#1d4ed8', 'circle-opacity': 0.55, 'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 8, 100, 18, 2000, 34], 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+    map.addLayer({ id: 'prop-circles', type: 'circle', source: 'props', paint: {
+      'circle-color': ['get', 'color'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 6, 18, 9],
+      'circle-stroke-color': ['case', ['get', 'focused'], '#111', ['get', 'selected'], '#111', '#fff'], 'circle-stroke-width': ['case', ['get', 'focused'], 3.5, ['get', 'selected'], 2.5, 1.2] } });
+    map.addLayer({ id: 'draw-fill', type: 'fill', source: 'draw', paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.12 } });
+    map.addLayer({ id: 'draw-line', type: 'line', source: 'draw', paint: { 'line-color': '#2563eb', 'line-width': 2, 'line-dasharray': [2, 1] } });
+    add3dBuildings();
+    paint();
+  }
+  map.on('load', addLayers);
+  map.on('style.load', () => { addLayers(); if (state.mode === 'tilt') addTerrain(); });
+  map.on('moveend', debounce(search, 250));
+  map.on('click', 'prop-circles', (e) => { const id = Number(e.features?.[0]?.properties?.id); if (id && !state.tool) toggleFromMap(id, e.originalEvent); });
+  map.on('click', 'parcel-fill', (e) => { const id = Number(e.features?.[0]?.properties?.id); if (id && !state.tool && !map.queryRenderedFeatures(e.point, { layers: ['prop-circles'] }).length) toggleFromMap(id, e.originalEvent); });
+  map.on('click', 'cluster-circles', (e) => map.easeTo({ center: e.lngLat, zoom: map.getZoom() + 2 }));
+  for (const layer of ['prop-circles', 'parcel-fill', 'cluster-circles']) {
+    map.on('mouseenter', layer, () => { if (!state.tool) map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', layer, () => { if (!state.tool) map.getCanvas().style.cursor = ''; });
+  }
+  map.on('click', (e) => onToolClick([e.lngLat.lng, e.lngLat.lat]));
+
+  function add3dBuildings() {
+    if (!keys.maptiler || map.getLayer('re-buildings')) return;
+    const source = Object.entries(map.getStyle().sources || {}).find(([, s]: any) => s.type === 'vector')?.[0];
+    if (!source) return;
+    try {
+      map.addLayer({ id: 're-buildings', type: 'fill-extrusion', source, 'source-layer': 'building', minzoom: 14, layout: { visibility: state.mode === 'tilt' ? 'visible' : 'none' },
+        paint: { 'fill-extrusion-color': '#d6d3cd', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } }, 'parcel-fill');
+    } catch { /* style without a building layer */ }
+  }
+  function addTerrain() {
+    if (!keys.maptiler) return;
+    if (!map.getSource('re-terrain')) map.addSource('re-terrain', { type: 'raster-dem', url: `https://api.maptiler.com/tiles/terrain-rgb-v2/tiles.json?key=${keys.maptiler}` });
+    map.setTerrain({ source: 're-terrain', exaggeration: 1 });
+  }
+
+  // ── View modes ──
+  document.querySelectorAll<HTMLButtonElement>('[data-re-mode]').forEach((b) => {
+    const mode = b.dataset.reMode!;
+    if (mode === 'satellite' && !keys.maptiler) { b.disabled = true; b.title = 'Needs a MapTiler key (Data sources)'; }
+    if (mode === 'photo3d' && !keys.google_3d) { b.disabled = true; b.title = 'Needs a Google Map Tiles key with Photorealistic 3D Tiles (Data sources)'; }
+    b.addEventListener('click', () => setMode(mode));
+  });
+  function setMode(mode: string) {
+    if (mode === 'photo3d') return openPhoto3d();
+    closePhoto3d();
+    const prev = state.mode;
+    state.mode = mode;
+    document.querySelectorAll('[data-re-mode]').forEach((x) => x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.reMode === mode)));
+    const wantStyle = mode === 'satellite' ? styles.satellite : styles.map;
+    const prevStyle = prev === 'satellite' ? styles.satellite : styles.map;
+    if (wantStyle !== prevStyle) map.setStyle(wantStyle as any);
+    if (mode === 'tilt') {
+      map.easeTo({ pitch: 60, bearing: map.getBearing() || -20, duration: 800 });
+      if (map.isStyleLoaded()) addTerrain();
+      if (map.getLayer('re-buildings')) map.setLayoutProperty('re-buildings', 'visibility', 'visible');
+      if (!keys.maptiler) toast('Tilted view without a basemap shows parcels only. Add a MapTiler key for terrain and building shapes.');
+    } else {
+      map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
+      if (map.getTerrain()) map.setTerrain(null);
+      if (map.getLayer('re-buildings')) map.setLayoutProperty('re-buildings', 'visibility', 'none');
+    }
+  }
+
+  // Photorealistic 3D with CesiumJS + Google Photorealistic 3D Tiles. Loaded only when asked for and licensed.
+  let cesium: any = null;
+  let viewer: any = null;
+  async function openPhoto3d() {
+    const el = $('[data-re-cesium]');
+    try {
+      if (!cesium) {
+        toast('Loading the 3D globe…');
+        (window as any).CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/';
+        const link = document.createElement('link');
+        link.rel = 'stylesheet'; link.href = (window as any).CESIUM_BASE_URL + 'Widgets/widgets.css';
+        document.head.append(link);
+        await new Promise((ok, fail) => { const s = document.createElement('script'); s.src = (window as any).CESIUM_BASE_URL + 'Cesium.js'; s.onload = ok; s.onerror = fail; document.head.append(s); });
+        cesium = (window as any).Cesium;
+      }
+      el.hidden = false;
+      document.querySelectorAll('[data-re-mode]').forEach((x) => x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.reMode === 'photo3d')));
+      if (!viewer) {
+        cesium.GoogleMaps.defaultApiKey = keys.google_3d;
+        viewer = new cesium.Viewer(el, { baseLayerPicker: false, geocoder: false, timeline: false, animation: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, globe: false, infoBox: false, selectionIndicator: false });
+        viewer.scene.skyAtmosphere.show = true;
+        const tileset = await cesium.createGooglePhotorealistic3DTileset();
+        viewer.scene.primitives.add(tileset);
+        const back = document.createElement('button');
+        back.className = 'ws-btn is-sm re-cesium-back'; back.textContent = 'Back to map'; back.type = 'button';
+        back.onclick = () => setMode(state.mode === 'photo3d' ? 'map' : state.mode);
+        el.append(back);
+        const handler = new cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+        handler.setInputAction((m: any) => { const picked = viewer.scene.pick(m.position); const id = picked?.id?.properties?.reId?.getValue(); if (id) focus(Number(id), true); }, cesium.ScreenSpaceEventType.LEFT_CLICK);
+      }
+      viewer.entities.removeAll();
+      for (const p of state.points.slice(0, 1500)) {
+        viewer.entities.add({ position: cesium.Cartesian3.fromDegrees(p.lng, p.lat, 0), properties: { reId: p.id },
+          point: { pixelSize: state.selected.has(p.id) || state.focused === p.id ? 14 : 9, color: cesium.Color.fromCssColorString(colorFor(p)), outlineColor: cesium.Color.WHITE, outlineWidth: 2, heightReference: cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+      }
+      const c = map.getCenter();
+      viewer.camera.flyTo({ destination: cesium.Cartesian3.fromDegrees(c.lng, c.lat - 0.004, 420), orientation: { heading: cesium.Math.toRadians(map.getBearing()), pitch: cesium.Math.toRadians(-35), roll: 0 }, duration: 1.2 });
+    } catch (err) {
+      el.hidden = true;
+      toast('Photorealistic 3D could not load (key, coverage or network). The map still works.', true);
+      console.error(err);
+    }
+  }
+  function closePhoto3d() { const el = $('[data-re-cesium]'); if (!el.hidden && viewer) { const pos = viewer.camera.positionCartographic; map.jumpTo({ center: [cesium.Math.toDegrees(pos.longitude), cesium.Math.toDegrees(pos.latitude) + 0.004] }); } el.hidden = true; }
+
+  // ── Search: one query feeds both map and list ──
+  function params(extra: Record<string, string> = {}) {
+    const fd = new FormData(filtersForm);
+    const p = new URLSearchParams();
+    fd.forEach((v, k) => { if (v !== '') p.append(k, String(v).replace(/[$,]/g, '')); });
+    const q = ($('[data-re-search] input') as HTMLInputElement).value.trim();
+    if (q) p.set('q', q);
+    const b = map.getBounds();
+    p.set('bbox', [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((n) => n.toFixed(6)).join(','));
+    p.set('sort', ($('[data-re-sort]') as HTMLSelectElement).value);
+    for (const [k, v] of Object.entries(extra)) p.set(k, v);
+    const active = [...fd.entries()].filter(([k, v]) => v !== '' && k !== 'sample').length;
+    $('[data-re-filter-count]').textContent = active ? `(${active})` : '';
+    return p;
+  }
+  async function search() {
+    state.abort?.abort();
+    const ctrl = (state.abort = new AbortController());
+    try {
+      const res = await fetch(cfg.routes.search + '?' + params(), { headers: { Accept: 'application/json' }, signal: ctrl.signal, credentials: 'same-origin' });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      state.points = data.points;
+      state.rows = data.rows;
+      state.cursor = data.next_cursor;
+      $('[data-re-count]').textContent = Number(data.count).toLocaleString();
+      (map.getSource('clusters') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: data.clusters.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { count: c.count } })) });
+      paint();
+      renderRows(false);
+      const emptyEl = $('[data-re-empty]');
+      emptyEl.hidden = data.count > 0;
+      emptyEl.innerHTML = data.count > 0 ? '' : (sampleOn() || cfg.hasReal ? 'No properties match here. Move the map or loosen the filters.' : 'Nothing saved in this area yet. Search an address to look it up.');
+    } catch (e: any) {
+      if (e.name !== 'AbortError') toast('Could not load properties. Try again.', true);
+    }
+  }
+  async function loadRows() {
+    const res = await fetch(cfg.routes.rows + '?' + params(state.cursor ? { cursor: state.cursor } : {}), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const data = await res.json();
+    state.rows = state.cursor ? state.rows.concat(data.rows) : data.rows;
+    state.cursor = data.next_cursor;
+    renderRows(true);
+  }
+  $('[data-re-more]').addEventListener('click', loadRows);
+  filtersForm.addEventListener('change', debounce(search, 200));
+  filtersForm.addEventListener('input', debounce(search, 500));
+  filtersForm.addEventListener('reset', () => setTimeout(search, 0));
+  $('[data-re-sort]').addEventListener('change', search);
+  $('[data-re-metric]').addEventListener('change', (e) => { state.metric = (e.target as HTMLSelectElement).value; paint(); });
+
+  $<HTMLFormElement>('[data-re-search]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = ($('[data-re-search] input') as HTMLInputElement).value.trim();
+    if (!q) return search();
+    // Search what is already here first (anywhere, not just the current view).
+    const p = params();
+    p.delete('bbox');
+    const data = await (await fetch(cfg.routes.rows + '?' + p, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })).json();
+    const hit = data.rows.find((r: Row) => r.lat !== null);
+    if (hit) { map.flyTo({ center: [hit.lng, hit.lat], zoom: 17 }); focus(hit.id, false); return; }
+    if (/\d/.test(q) && q.length > 6 && cfg.can.edit && providers.rentcast?.configured) return lookup(q);
+    toast(providers.rentcast?.configured ? 'No saved property matches. Type a full street address to look it up.' : 'No saved property matches. Connect a data source to look up new addresses.');
+  });
+
+  async function lookup(address: string, confirmed = false): Promise<void> {
+    try {
+      const data = await api('POST', cfg.routes.lookup, { address, confirm: confirmed });
+      if (data.needs_confirmation) {
+        if (await confirmDialog('Look up this address?', `${esc(data.message)}`)) return lookup(address, true);
+        return;
+      }
+      const p = data.property;
+      if (p.lat !== null) map.flyTo({ center: [p.lng, p.lat], zoom: 17.5 });
+      cfg.hasReal = true;
+      if (sampleOn()) { (filtersForm.elements.namedItem('sample') as HTMLInputElement).checked = false; }
+      setTimeout(() => focus(p.id, false), 700);
+    } catch (e: any) { toast(e.message, true); }
+  }
+
+  // ── Painting ──
+  function colorFor(p: Point): string {
+    switch (state.metric) {
+      case 'listing': return ({ active: '#16a34a', pending: '#ca8a04', sold: '#6b7280', withdrawn: '#dc2626', expired: '#dc2626', canceled: '#dc2626', off_market: '#9333ea' } as any)[p.listing ?? ''] || '#94a3b8';
+      case 'saved': return p.saved ? '#2563eb' : '#94a3b8';
+      case 'held': return p.years_held === null ? '#94a3b8' : p.years_held >= 15 ? '#7c2d12' : p.years_held >= 10 ? '#c2410c' : p.years_held >= 5 ? '#f59e0b' : '#fde68a';
+      default: return p.band === 'high' ? '#dc2626' : p.band === 'medium' ? '#f59e0b' : '#64748b';
+    }
+  }
+  const legends: Record<string, [string, string][]> = {
+    band: [['#dc2626', 'High score'], ['#f59e0b', 'Medium'], ['#64748b', 'Low']],
+    listing: [['#16a34a', 'Active'], ['#ca8a04', 'Pending'], ['#6b7280', 'Sold'], ['#dc2626', 'Expired / withdrawn'], ['#9333ea', 'Off market'], ['#94a3b8', 'Unknown / not listed']],
+    saved: [['#2563eb', 'Saved in CRM'], ['#94a3b8', 'Not saved']],
+    held: [['#7c2d12', '15+ years'], ['#c2410c', '10–15'], ['#f59e0b', '5–10'], ['#fde68a', 'Under 5'], ['#94a3b8', 'Unknown']],
+  };
+  function paint() {
+    if (!map.getSource('props')) return;
+    const feats = state.points.map((p) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [p.lng, p.lat] }, properties: { id: p.id, color: colorFor(p), selected: state.selected.has(p.id), focused: state.focused === p.id } }));
+    (map.getSource('props') as GeoJSONSource).setData({ type: 'FeatureCollection', features: feats });
+    (map.getSource('parcels') as GeoJSONSource).setData({ type: 'FeatureCollection', features: state.points.filter((p) => p.boundary).map((p) => ({ type: 'Feature' as const, geometry: p.boundary, properties: { id: p.id, color: colorFor(p), selected: state.selected.has(p.id) || state.focused === p.id } })) });
+    $('[data-re-legend-items]').innerHTML = legends[state.metric].map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('') + (state.metric === 'band' ? '<small>From property facts and your buy box. Not a prediction that anyone will sell.</small>' : '');
+    updateSelectionBar();
+  }
+
+  function renderRows(append: boolean) {
+    const list = $('[data-re-rows]');
+    const html = state.rows.map((r) => `<li data-id="${r.id}" class="${state.focused === r.id ? 'is-focused' : ''}">
+      <label class="re-row-check" title="Select"><input type="checkbox" ${state.selected.has(r.id) ? 'checked' : ''} data-select="${r.id}" aria-label="Select ${esc(r.address)}"></label>
+      <button type="button" class="re-row-main" data-focus="${r.id}">
+        <strong>${esc(r.address)}${r.sample ? ' <em class="re-badge is-sample">Sample</em>' : ''}${r.saved ? ' <em class="re-badge is-crm">CRM</em>' : ''}</strong>
+        <span>${[r.type, r.beds !== null ? r.beds + ' bd' : null, r.baths !== null ? r.baths + ' ba' : null, r.sqft ? num(r.sqft) + ' sq ft' : null].filter(Boolean).map(esc).join(' · ') || 'Details unknown'}</span>
+        <span>${r.value !== null ? `${money(r.value)} <small>${r.value_kind === 'asking' ? 'asking' : 'estimate'}</small>` : '<small>No value</small>'}${r.last_sale_date ? ` · sold ${esc(r.last_sale_date.slice(0, 4))}` : ''}${r.listing ? ` · ${esc(r.listing.replace('_', ' '))}` : ''}</span>
+      </button>
+      <span class="re-score is-${r.band}" title="Opportunity score">${r.score}</span></li>`).join('');
+    list.innerHTML = html || '<li class="re-rows-empty">No properties in view.</li>';
+    $('[data-re-more]').hidden = !state.cursor;
+    if (!append) list.scrollTop = 0;
+  }
+  $('[data-re-rows]').addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    const sel = t.closest<HTMLInputElement>('[data-select]');
+    if (sel) { sel.checked ? state.selected.add(+sel.dataset.select!) : state.selected.delete(+sel.dataset.select!); paint(); return; }
+    const f = t.closest<HTMLElement>('[data-focus]');
+    if (f) focus(+f.dataset.focus!, true);
+  });
+
+  function toggleFromMap(id: number, ev: MouseEvent) {
+    if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id); paint(); renderRows(true); return; }
+    focus(id, false);
+  }
+
+  // ── Inspector ──
+  const inspector = $('[data-re-inspector]');
+  async function focus(id: number, fly: boolean) {
+    state.focused = id;
+    paint();
+    renderRows(true);
+    $(`[data-re-rows] li[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+    inspector.hidden = false;
+    inspector.innerHTML = '<p class="re-loading">Loading property…</p>';
+    try {
+      const p = await api('GET', url('show', { id }));
+      if (fly && p.lat !== null) map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17) });
+      renderInspector(p);
+    } catch (e: any) { inspector.innerHTML = `<p class="re-error">${esc(e.message)}</p>`; }
+  }
+
+  function fact(p: any, key: string) { return p.facts.find((f: any) => f.key === key) || { value: null, kind: 'missing' }; }
+  function kindBadge(f: any) {
+    const label = f.kind === 'missing' ? 'Unknown' : f.kind === 'estimated' ? 'Estimate' : 'Reported';
+    const src = f.source ? `${f.source === 'demo' ? 'sample' : f.source}${f.as_of ? ' · ' + f.as_of : ''}` : '';
+    return `<em class="re-kind is-${f.kind}" title="${esc(src)}">${label}</em>`;
+  }
+  function factValue(f: any) {
+    const v = f.value;
+    if (v === null || v === undefined) return '<span class="re-missing">Unknown</span>';
+    if (Array.isArray(v)) return esc(v.join(', '));
+    if (typeof v === 'object') return esc(v.formattedAddress || Object.values(v).join(', '));
+    if (typeof v === 'boolean' || f.key === 'owner_occupied') return v ? 'Yes' : 'No';
+    if (/price|value|rent/.test(f.key)) return money(v);
+    if (['sqft', 'lot_sqft'].includes(f.key)) return num(v);
+    return esc(v);
+  }
+
+  function renderInspector(p: any) {
+    const ev = fact(p, 'est_value'), lo = fact(p, 'est_value_low'), hi = fact(p, 'est_value_high');
+    const score = p.score;
+    const sale = fact(p, 'last_sale_price');
+    const crm = p.crm;
+    const ownerName = (fact(p, 'owner_names').value || [])[0] || '';
+    const comps = p.comps;
+    inspector.innerHTML = `
+      <header class="re-insp-head">
+        <div><h2>${esc(p.address)}</h2>
+          <p>${p.sample ? '<em class="re-badge is-sample">Sample data</em> ' : ''}${crm.saved ? '<em class="re-badge is-crm">In CRM</em> ' : '<em class="re-badge">Map property</em> '}<small>Source: ${esc(p.source === 'demo' ? 'sample' : p.source)}${p.refreshed_at ? ' · updated ' + esc(String(p.refreshed_at).slice(0, 10)) : ''}</small></p></div>
+        <button type="button" class="cw-icon-button" data-close aria-label="Close">✕</button>
+      </header>
+      <div class="re-metrics">
+        <div><span>Estimated value ${kindBadge(ev)}</span><strong>${money(ev.value)}</strong><small>${lo.value ? money(lo.value) + ' – ' + money(hi.value) : 'No range'}${ev.as_of ? ' · ' + esc(ev.as_of) : ''}</small></div>
+        <div><span>Last recorded sale ${kindBadge(sale)}</span><strong>${money(sale.value)}</strong><small>${fact(p, 'last_sale_date').value ? esc(fact(p, 'last_sale_date').value) + ` · ${p.history.years_owned} yrs ago` : 'Date unknown'}</small></div>
+        <div><span>Equity</span><strong class="re-missing">Unknown</strong><small>${esc(p.equity.note)}</small></div>
+        <div><span>Rent estimate ${kindBadge(fact(p, 'rent_estimate'))}</span><strong>${money(fact(p, 'rent_estimate').value)}</strong><small>per month</small></div>
+      </div>
+      <section class="re-score-box is-${score.band}"><header><strong>Opportunity score ${score.score}</strong><small>${Math.round(score.completeness * 100)}% of key facts known</small></header>
+        <ul>${score.reasons.map((r: any) => `<li class="${r.points < 0 ? 'is-neg' : ''}">${r.points > 0 ? '+' : ''}${r.points} ${esc(r.text)}</li>`).join('') || '<li>No signals from the known facts.</li>'}</ul>
+        ${score.unknowns.length ? `<p>Unknown: ${score.unknowns.map(esc).join(', ')}</p>` : ''}<p><small>${esc(score.note)}</small></p></section>
+      <div class="re-actions">
+        ${cfg.can.edit ? `<button type="button" class="ws-btn is-primary is-sm" data-act="crm">${crm.saved ? 'CRM records' : 'Save to CRM'}</button>
+        <a class="ws-btn is-sm" href="${url('analyze', { id: p.id })}">Analyze deal</a>
+        <button type="button" class="ws-btn is-sm" data-act="list">Add to list</button>
+        <button type="button" class="ws-btn is-sm" data-act="task">Task</button>
+        <button type="button" class="ws-btn is-sm" data-act="summary">Summary</button>
+        ${!p.sample && providers.rentcast?.configured ? '<button type="button" class="ws-btn is-sm" data-act="refresh">Refresh data</button>' : ''}` : `<a class="ws-btn is-sm" href="${url('analyze', { id: p.id })}">Deal analysis</a>`}
+      </div>
+      <div data-panel></div>
+      ${crm.saved ? `<section class="re-sec"><h3>In the CRM</h3><p>${crm.company_url ? `<a href="${crm.company_url}">Lead</a>` : ''}${crm.contact ? ` · Contact: ${esc(crm.contact)}` : ''}${crm.opportunity_url ? ` · <a href="${crm.opportunity_url}">Opportunity</a>` : ''}</p>
+        <p>Call consent: ${crm.consent && crm.consent.status === 'active' ? `recorded (${esc(crm.consent.scope === 'calls_ai_voice' ? 'calls incl. AI voice' : 'calls')}, ${esc(crm.consent.source)}, ${esc(crm.consent.obtained_at)})` : 'none recorded'} ${cfg.can.edit ? '<button type="button" class="ws-btn is-ghost is-sm" data-act="consent">Update</button>' : ''}</p></section>` : ''}
+      <section class="re-sec"><h3>Property facts</h3><table class="re-facts">${p.facts.filter((f: any) => !['est_value', 'est_value_low', 'est_value_high', 'rent_estimate'].includes(f.key)).map((f: any) => `<tr><th>${esc(f.label)}</th><td>${factValue(f)} ${f.value !== null ? kindBadge(f) : ''}${f.conflicts?.length ? `<div class="re-conflict">Other source: ${f.conflicts.map((c: any) => esc(c.source) + ' says ' + esc(typeof c.value === 'object' ? JSON.stringify(c.value) : c.value)).join('; ')}</div>` : ''}</td></tr>`).join('')}</table>
+        ${p.county_search ? `<p><a href="${esc(p.county_search)}" target="_blank" rel="noopener noreferrer">Find the county assessor record ↗</a></p>` : ''}</section>
+      <section class="re-sec"><h3>Ownership & sale history</h3>
+        <p class="re-hist-sum">${p.history.recorded_sales} recorded sale${p.history.recorded_sales === 1 ? '' : 's'} with a price (${p.history.arms_length_sales} reported arm's-length) · ${p.history.transfers} transfer${p.history.transfers === 1 ? '' : 's'} without a sale price</p>
+        <ol class="re-timeline">${p.history.events.map((e: any) => `<li class="is-${esc(e.kind)}"><time>${esc(e.date ?? 'Date unknown')}</time><strong>${esc(({ sale: 'Sale', transfer: 'Transfer (not a sale)', assessment: 'Tax assessment', listed: 'Listed', listing_update: 'Listing update', mortgage: 'Mortgage recorded (original amount)' } as any)[e.kind] || e.kind)}</strong> ${e.price !== null ? money(e.price) : '<span class="re-missing">no price reported</span>'}${e.arms_length === true ? ' <small>arm\'s-length</small>' : ''} <small>${esc(e.source === 'demo' ? 'sample' : e.source)}${e.document_ref ? ' · ' + esc(e.document_ref) : ''}</small></li>`).join('') || '<li>No recorded history yet.</li>'}</ol>
+        <p><small>${esc(p.history.note)}</small></p></section>
+      <section class="re-sec"><h3>Comparables</h3>${comps.items.length ? `<p>${comps.summary.count} used · median ${money(comps.summary.median_ppsf)}/sq ft${comps.summary.implied_value ? ' · implies about ' + money(comps.summary.implied_value) : ''}${comps.summary.from ? ` · ${esc(comps.summary.from)} to ${esc(comps.summary.to)}` : ''}</p>
+        ${comps.items.some((c: any) => c.basis === 'listing') ? '<p class="re-warn">Some comparables are listings, so their prices are asking prices, not sale prices.</p>' : ''}
+        <table class="re-comps"><thead><tr><th></th><th>Address</th><th>Price</th><th>$/sq ft</th><th>Beds/Baths</th><th>Date</th><th>Mi</th></tr></thead><tbody>${comps.items.map((c: any) => `<tr class="${c.excluded ? 'is-excluded' : ''}"><td>${cfg.can.edit ? `<input type="checkbox" ${c.excluded ? '' : 'checked'} data-comp="${c.id}" aria-label="Use this comparable">` : ''}</td><td>${esc(c.address)}<small>${c.basis === 'listing' ? 'asking' : 'sold'}</small></td><td>${money(c.price)}</td><td>${money(c.ppsf)}</td><td>${c.beds ?? '—'}/${c.baths ?? '—'}</td><td>${esc(c.date ?? '—')}</td><td>${c.distance_mi ?? '—'}</td></tr>`).join('')}</tbody></table><p><small>${esc(comps.summary.method)}</small></p>` : '<p class="re-missing">No comparables yet. They come from a valuation provider; none are invented.</p>'}</section>
+      ${p.lists.length ? `<section class="re-sec"><h3>Lists</h3><p>${p.lists.map((l: any) => esc(l.name)).join(', ')}</p></section>` : ''}`;
+
+    inspector.querySelector('[data-close]')!.addEventListener('click', () => { inspector.hidden = true; state.focused = null; paint(); renderRows(true); });
+    inspector.querySelectorAll<HTMLInputElement>('[data-comp]').forEach((cb) => cb.addEventListener('change', async () => { await api('POST', url('comp', { id: p.id, comp: cb.dataset.comp! })); focus(p.id, false); }));
+    const panel = inspector.querySelector<HTMLElement>('[data-panel]')!;
+    inspector.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => b.addEventListener('click', () => action(b.dataset.act!, p, panel, ownerName)));
+  }
+
+  async function action(act: string, p: any, panel: HTMLElement, ownerName: string) {
+    if (act === 'crm') {
+      if (p.crm.saved && p.crm.opportunity_id) { location.href = p.crm.opportunity_url || p.crm.company_url; return; }
+      panel.innerHTML = `<form class="re-form" data-form><h3>Save to CRM</h3><p><small>Creates a lead for this address and the owner as a contact. Contact details are only what you enter; nothing is looked up automatically.</small></p>
+        <label>Contact name<input name="name" required value="${esc(p.crm.contact || ownerName)}" ${p.crm.person_id ? 'disabled' : ''}></label>
+        ${p.crm.person_id ? '' : '<div class="re-pair"><label>Phone<input name="phone" inputmode="tel"></label><label>Email<input name="email" type="email"></label></div>'}
+        <label class="re-check"><input type="checkbox" name="deal" value="1" checked> Create an opportunity</label>
+        <div class="re-pair"><label>Pipeline<select name="pipeline_id">${cfg.pipelines.map((pl: any) => `<option value="${pl.id}">${esc(pl.name)}</option>`).join('')}</select></label><label>Value<input name="value" inputmode="numeric" value="${fact(p, 'est_value').value ?? ''}"></label></div>
+        <button class="ws-btn is-primary is-sm">Save</button></form>`;
+      panel.querySelector('form')!.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.target as HTMLFormElement);
+        try {
+          await api('POST', url('save', { id: p.id }), { contact: { name: f.get('name') || p.crm.contact || ownerName, phone: f.get('phone') || null, email: f.get('email') || null }, deal: f.get('deal') === '1', pipeline_id: Number(f.get('pipeline_id')) || null, value: Number(String(f.get('value') || '').replace(/[$,]/g, '')) || null });
+          toast('Saved to the CRM.');
+          focus(p.id, false); search();
+        } catch (err: any) { toast(err.message, true); }
+      });
+    } else if (act === 'task') {
+      if (!p.crm.saved) { toast('Save the property to the CRM first.'); return action('crm', p, panel, ownerName); }
+      panel.innerHTML = `<form class="re-form"><h3>New task</h3><label>Task<input name="title" required value="Follow up on ${esc(p.address_line)}"></label><label>Due<input name="due_at" type="datetime-local"></label><button class="ws-btn is-primary is-sm">Create task</button></form>`;
+      panel.querySelector('form')!.addEventListener('submit', async (e) => {
+        e.preventDefault(); const f = new FormData(e.target as HTMLFormElement);
+        try { await api('POST', url('task', { id: p.id }), { title: f.get('title'), due_at: f.get('due_at') || null }); toast('Task created.'); panel.innerHTML = ''; } catch (err: any) { toast(err.message, true); }
+      });
+    } else if (act === 'list') {
+      pickList([p.id]);
+    } else if (act === 'consent') {
+      panel.innerHTML = `<form class="re-form"><h3>Call consent</h3><p><small>Record only consent you actually have (for example a signed web form). AI voice calls need consent that covers artificial or prerecorded voice.</small></p>
+        <label>Where it came from<input name="source" required placeholder="e.g. Seller form on our website, 2026-11-02"></label>
+        <div class="re-pair"><label>Obtained on<input name="obtained_at" type="date" required></label><label>Covers<select name="scope"><option value="calls">Calls by a person</option><option value="calls_ai_voice">Calls incl. AI voice</option></select></label></div>
+        <button class="ws-btn is-primary is-sm">Save consent</button> ${p.crm.consent ? '<button type="button" class="ws-btn is-ghost is-sm" data-revoke>Revoke</button>' : ''}</form>`;
+      const form = panel.querySelector('form')!;
+      form.addEventListener('submit', async (e) => { e.preventDefault(); const f = new FormData(form); try { renderInspector(await api('POST', url('consent', { id: p.id }), Object.fromEntries(f))); toast('Consent recorded.'); } catch (err: any) { toast(err.message, true); } });
+      form.querySelector('[data-revoke]')?.addEventListener('click', async () => { renderInspector(await api('POST', url('consent', { id: p.id }), { source: 'revoked', obtained_at: new Date().toISOString().slice(0, 10), scope: 'calls', revoke: true })); toast('Consent revoked.'); });
+    } else if (act === 'summary') {
+      panel.innerHTML = '<p class="re-loading">Summarising from the recorded facts…</p>';
+      try {
+        const s = await api('POST', url('summary', { id: p.id }));
+        panel.innerHTML = `<section class="re-sec re-summary"><h3>Summary <small>${s.generated_by === 'ai' ? 'AI, checked against the facts' : 'from rules'}</small></h3>
+          <ul>${s.reasons.map((r: any) => `<li>${esc(r.text)} <small>evidence: ${r.evidence.map(esc).join(', ')}</small></li>`).join('') || '<li>No supported reasons.</li>'}</ul>
+          ${s.unknowns?.length ? `<p>Unknown: ${s.unknowns.map(esc).join(', ')}</p>` : ''}<p><strong>Next step:</strong> ${esc(s.next_step)}</p>
+          ${s.outreach_draft ? `<p><strong>Draft opener (review before use):</strong> ${esc(s.outreach_draft)}</p>` : ''}${s.note ? `<p><small>${esc(s.note)}</small></p>` : ''}</section>`;
+      } catch (err: any) { panel.innerHTML = ''; toast(err.message, true); }
+    } else if (act === 'refresh') {
+      try {
+        let res = await api('POST', url('refresh', { id: p.id }), { confirm: false });
+        if (res.needs_confirmation) { if (!(await confirmDialog('Refresh property data?', esc(res.message)))) return; res = await api('POST', url('refresh', { id: p.id }), { confirm: true }); }
+        if (res.errors?.length) toast(res.errors.join(' '), true); else toast('Property data refreshed.');
+        renderInspector(res.property);
+      } catch (err: any) { toast(err.message, true); }
+    }
+  }
+
+  // ── Area tools and bulk selection ──
+  document.querySelectorAll<HTMLButtonElement>('[data-re-tool]').forEach((b) => b.addEventListener('click', () => tool(b.dataset.reTool!)));
+  function tool(t: string) {
+    if (t === 'view') return selectInView();
+    if (t === 'cancel') return endTool();
+    if (t === 'finish') return finishPolygon();
+    endTool();
+    state.tool = t;
+    map.getCanvas().style.cursor = 'crosshair';
+    map.doubleClickZoom.disable();
+    $('[data-re-tool="cancel"]').hidden = false;
+    $('[data-re-tool="finish"]').hidden = t !== 'polygon';
+    $('[data-re-radius]').hidden = t !== 'radius';
+    toast(t === 'polygon' ? 'Click points around the area, then Finish.' : 'Click the center of the area.');
+  }
+  function endTool() {
+    state.tool = ''; state.draft = [];
+    map.getCanvas().style.cursor = '';
+    map.doubleClickZoom.enable();
+    ['cancel', 'finish'].forEach((k) => ($(`[data-re-tool="${k}"]`).hidden = true));
+    $('[data-re-radius]').hidden = true;
+  }
+  function drawDraft(ring?: [number, number][]) {
+    const pts = ring || state.draft;
+    (map.getSource('draw') as GeoJSONSource)?.setData(pts.length >= 3 ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...pts, pts[0]]] } } as any : { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } } as any);
+  }
+  async function onToolClick(pt: [number, number]) {
+    if (state.tool === 'polygon') { state.draft.push(pt); drawDraft(); }
+    else if (state.tool === 'radius') {
+      const miles = Number(($('[data-re-radius] input') as HTMLInputElement).value) || 0.5;
+      endTool();
+      await selectArea({ circle: { lat: pt[1], lng: pt[0], miles } });
+    }
+  }
+  async function finishPolygon() {
+    if (state.draft.length < 3) { toast('Add at least three points.'); return; }
+    const ring = state.draft.slice();
+    endTool();
+    await selectArea({ ring });
+  }
+  async function selectArea(body: any) {
+    const p = Object.fromEntries(new FormData(filtersForm).entries());
+    try {
+      const res = await api('POST', cfg.routes.area, { ...body, filters: { ...p, type: new FormData(filtersForm).getAll('type[]'), listing: new FormData(filtersForm).getAll('listing[]') } });
+      drawDraft(res.ring);
+      res.ids.forEach((id: number) => state.selected.add(id));
+      paint(); renderRows(true);
+      toast(`${res.count.toLocaleString()} properties in the area${res.truncated ? ' (first 5,000)' : ''} selected.`);
+    } catch (e: any) { toast(e.message, true); }
+  }
+  function selectInView() { state.points.forEach((p) => state.selected.add(p.id)); paint(); renderRows(true); }
+  function updateSelectionBar() {
+    const bar = $('[data-re-selection]');
+    bar.hidden = state.selected.size === 0;
+    $('[data-re-selected-count]').textContent = `${state.selected.size.toLocaleString()} selected`;
+  }
+  $('[data-re-selection]').addEventListener('click', async (e) => {
+    const act = (e.target as HTMLElement).closest<HTMLElement>('[data-re-sel]')?.dataset.reSel;
+    if (act === 'clear') { state.selected.clear(); (map.getSource('draw') as GeoJSONSource)?.setData(empty()); paint(); renderRows(true); }
+    if (act === 'list') pickList([...state.selected]);
+    if (act === 'outreach') outreach([...state.selected]);
+  });
+
+  async function pickList(ids: number[]) {
+    const lists = cfg.lists as any[];
+    const body = `<p>${ids.length.toLocaleString()} propert${ids.length === 1 ? 'y' : 'ies'}</p>
+      <label>Add to<select name="list"><option value="new">New list…</option>${lists.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.members})</option>`).join('')}</select></label>
+      <label>New list name<input name="name" placeholder="e.g. Long-held, 46220"></label>`;
+    const f = await formDialog('Add to list', body, 'Add');
+    if (!f) return;
+    try {
+      const res = f.get('list') === 'new' ? await api('POST', cfg.routes.listStore, { name: f.get('name') || 'Untitled list', ids }) : await api('POST', url('listAdd', { list: String(f.get('list')) }), { ids });
+      cfg.lists = res.lists; refreshListOptions(res.lists);
+      toast(`Added ${res.added} to the list.`);
+    } catch (e: any) { toast(e.message, true); }
+  }
+  function refreshListOptions(lists: any[]) {
+    const sel = $<HTMLSelectElement>('[data-re-list-filter]');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Any</option>' + lists.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.members})</option>`).join('');
+    sel.value = cur;
+    const exp = $('[data-re-list-export]');
+    if (exp) exp.remove();
+    if (cfg.can.export && lists.length) {
+      const div = document.createElement('div');
+      div.className = 're-list-links'; div.dataset.reListExport = '';
+      div.innerHTML = 'Export: ' + lists.map((l) => `<a href="${url('listExport', { list: l.id })}">${esc(l.name)}</a>`).join(', ') + (lists.some((l) => l.sample) ? ' <small>(sample rows are left out)</small>' : '');
+      filtersForm.append(div);
+    }
+  }
+
+  async function outreach(ids: number[]) {
+    try {
+      const preview = await api('POST', cfg.routes.outreachPreview, { ids, ai_voice: true });
+      const reasons = Object.entries(preview.reasons).map(([r, n]) => `<li>${esc(r)}: ${n}</li>`).join('');
+      const f = await formDialog('Outreach preview', `<p><strong>${preview.included.length}</strong> can be included in a call campaign draft. <strong>${preview.excluded.length}</strong> left out:</p><ul>${reasons || '<li>None</li>'}</ul>
+        <p><small>${esc(preview.note)}</small></p>${preview.included.length ? `<label>Draft name<input name="name" required value="Property outreach ${new Date().toLocaleDateString()}"></label><label>Campaign type<select name="campaign_type"><option value="acquisition">Acquisition</option><option value="listing">Listing</option><option value="follow_up">Follow up</option></select></label>` : ''}`, preview.included.length ? 'Save draft' : 'Close');
+      if (!f || !preview.included.length) return;
+      const res = await api('POST', cfg.routes.outreachDraft, { name: f.get('name'), campaign_type: f.get('campaign_type'), ids, ai_voice: true });
+      toast(`Draft saved with ${res.included} contacts. Nothing has been called.`);
+    } catch (e: any) { toast(e.message, true); }
+  }
+
+  // ── Dialogs ──
+  const dialog = $<HTMLDialogElement>('[data-re-dialog]');
+  function formDialog(title: string, body: string, ok: string): Promise<FormData | null> {
+    const form = $<HTMLFormElement>('[data-re-dialog-body]');
+    form.innerHTML = `<h2>${esc(title)}</h2>${body}<menu><button value="cancel" class="ws-btn is-ghost is-sm" formnovalidate>Cancel</button><button value="ok" class="ws-btn is-primary is-sm">${esc(ok)}</button></menu>`;
+    dialog.showModal();
+    return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? new FormData(form) : null), { once: true }));
+  }
+  async function confirmDialog(title: string, body: string) { return (await formDialog(title, `<p>${body}</p>`, 'Continue')) !== null; }
+
+  search();
+}
+
+function empty(): any { return { type: 'FeatureCollection', features: [] }; }
+function debounce<T extends (...a: any[]) => void>(fn: T, ms: number) { let t: number | undefined; return (...a: Parameters<T>) => { clearTimeout(t); t = window.setTimeout(() => fn(...a), ms); }; }

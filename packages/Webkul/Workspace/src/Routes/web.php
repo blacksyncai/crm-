@@ -28,6 +28,7 @@ use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\PhoneController;
 use Webkul\Workspace\Http\Controllers\PipelineController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
+use Webkul\Workspace\Http\Controllers\RealEstateController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
@@ -318,3 +319,38 @@ Route::post('subscription/portal', [BillingController::class, 'portal'])->name('
 Route::get('settings/workspaces', [BillingController::class, 'tenants'])->name('admin.workspace.tenants.index');
 Route::put('settings/workspaces/stripe', [BillingController::class, 'stripeKey'])->name('admin.workspace.tenants.stripe');
 Route::put('settings/workspaces/{id}', [BillingController::class, 'updateTenant'])->whereNumber('id')->name('admin.workspace.tenants.update');
+
+// Real Estate workspace. Hidden (404) when REAL_ESTATE_ENABLED=false.
+Route::controller(RealEstateController::class)->prefix('real-estate')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.real_estate.index');
+    Route::get('search', 'search')->name('admin.workspace.real_estate.search');
+    Route::get('rows', 'rowsPage')->name('admin.workspace.real_estate.rows');
+    Route::post('area', 'area')->name('admin.workspace.real_estate.area');
+    Route::post('lookup', 'lookup')->name('admin.workspace.real_estate.lookup');
+    Route::post('calculate', 'calculate')->name('admin.workspace.real_estate.calculate');
+    Route::get('properties/{id}', 'show')->whereNumber('id')->name('admin.workspace.real_estate.show');
+    Route::post('properties/{id}/refresh', 'refresh')->whereNumber('id')->name('admin.workspace.real_estate.refresh');
+    Route::patch('properties/{id}', 'correct')->whereNumber('id')->name('admin.workspace.real_estate.correct');
+    Route::post('properties/{id}/crm', 'saveToCrm')->whereNumber('id')->name('admin.workspace.real_estate.save');
+    Route::post('properties/{id}/task', 'task')->whereNumber('id')->name('admin.workspace.real_estate.task');
+    Route::post('properties/{id}/consent', 'consent')->whereNumber('id')->name('admin.workspace.real_estate.consent');
+    Route::post('properties/{id}/summary', 'summary')->whereNumber('id')->name('admin.workspace.real_estate.summary');
+    Route::post('properties/{id}/comps/{comp}', 'toggleComp')->whereNumber(['id', 'comp'])->name('admin.workspace.real_estate.comp');
+    Route::get('properties/{id}/analysis', 'analyze')->whereNumber('id')->name('admin.workspace.real_estate.analyze');
+    Route::post('properties/{id}/analysis', 'saveAnalysis')->whereNumber('id')->name('admin.workspace.real_estate.analysis.store');
+    Route::put('properties/{id}/analysis/{analysis}', 'analysisStatus')->whereNumber(['id', 'analysis'])->name('admin.workspace.real_estate.analysis.status');
+    Route::get('lists', 'lists')->name('admin.workspace.real_estate.lists.index');
+    Route::post('lists', 'storeList')->name('admin.workspace.real_estate.lists.store');
+    Route::post('lists/{list}/members', 'addToList')->whereNumber('list')->name('admin.workspace.real_estate.lists.add');
+    Route::delete('lists/{list}/members', 'removeFromList')->whereNumber('list')->name('admin.workspace.real_estate.lists.remove');
+    Route::delete('lists/{list}', 'deleteList')->whereNumber('list')->name('admin.workspace.real_estate.lists.delete');
+    Route::get('lists/{list}/export', 'exportList')->whereNumber('list')->name('admin.workspace.real_estate.lists.export');
+    Route::post('outreach/preview', 'outreachPreview')->name('admin.workspace.real_estate.outreach.preview');
+    Route::post('outreach/drafts', 'outreachDraft')->name('admin.workspace.real_estate.outreach.draft');
+    Route::get('data-sources', 'settings')->name('admin.workspace.real_estate.settings');
+    Route::post('data-sources/{provider}', 'saveProvider')->name('admin.workspace.real_estate.providers.save');
+    Route::delete('data-sources/{provider}', 'removeProvider')->name('admin.workspace.real_estate.providers.delete');
+    Route::post('pipelines/{preset}', 'installPipeline')->name('admin.workspace.real_estate.pipelines.install');
+    Route::post('sample', 'loadSample')->name('admin.workspace.real_estate.sample.load');
+    Route::delete('sample', 'removeSample')->name('admin.workspace.real_estate.sample.remove');
+});
