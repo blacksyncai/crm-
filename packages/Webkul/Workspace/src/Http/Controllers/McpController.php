@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\Http\Controllers;
 
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -279,12 +280,16 @@ class McpController extends Controller
         return response()->json(['error' => 'This MCP server answers POST requests with JSON and offers no SSE stream.'], 405)->header('Allow', 'POST');
     }
 
-    public function handle(Server $server)
+    /**
+     * Signs in the bearer token's user for this request and returns the grant,
+     * or the 401 response to send. Shared by MCP and the REST API.
+     */
+    public function authenticate(string $resource = 'mcp'): Context|JsonResponse
     {
         $token = $this->findToken((string) request()->bearerToken());
         if (! $token) {
             return response()->json(['error' => 'invalid_token', 'error_description' => 'Sign in again: the access token is missing, expired or revoked.'], 401)
-                ->header('WWW-Authenticate', 'Bearer resource_metadata="'.url('/.well-known/oauth-protected-resource/mcp').'", scope="read write manage"');
+                ->header('WWW-Authenticate', 'Bearer resource_metadata="'.url('/.well-known/oauth-protected-resource/'.$resource).'", scope="read write manage"');
         }
         $user = UserProxy::modelClass()::query()->where('status', 1)->find($token->user_id);
         if (! $user) {
@@ -292,6 +297,18 @@ class McpController extends Controller
         }
         auth()->guard('user')->setUser($user);
         abort_unless(bouncer()->hasPermission('workspace'), 403, 'Your CRM role has no workspace access.');
+        $this->touch($token);
+        $scopes = array_values(array_intersect($token->data['scopes'] ?? ['read'], self::grantable()));
+
+        return new Context($user, $scopes ?: ['read'], $token->id, mb_substr((string) request()->userAgent(), 0, 95) ?: ($token->data['name'] ?? null));
+    }
+
+    public function handle(Server $server)
+    {
+        $context = $this->authenticate();
+        if ($context instanceof JsonResponse) {
+            return $context;
+        }
 
         $body = json_decode(request()->getContent(), true);
         if (! is_array($body)) {
@@ -306,9 +323,6 @@ class McpController extends Controller
             return response('', 202);
         }
 
-        $this->touch($token);
-        $scopes = array_values(array_intersect($token->data['scopes'] ?? ['read'], self::grantable()));
-        $context = new Context($user, $scopes ?: ['read'], $token->id, mb_substr((string) request()->userAgent(), 0, 95) ?: ($token->data['name'] ?? null));
         $params = (array) ($body['params'] ?? []);
 
         $result = match ($method) {

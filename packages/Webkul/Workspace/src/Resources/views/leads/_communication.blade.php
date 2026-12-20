@@ -18,7 +18,7 @@
             @if ($seconds)<span class="ws-muted">{{ gmdate($seconds >= 3600 ? 'G:i:s' : 'i:s', $seconds) }}</span>@endif
             <span class="ws-event-time">{{ $message->created_at?->format('M j, Y g:ia') }}</span>
         </div>
-        <p class="ws-muted ws-call-numbers">{{ $message->from_number }} → {{ $message->to_number }}@if ($message->user) · {{ $message->user->name }}@endif</p>
+        <p class="ws-muted ws-call-numbers">{{ $message->from_number }} → {{ $message->to_number }}@if ($message->user) · {{ $message->user->name }}@endif @if (is_string($message->data['agent_name'] ?? null)) · AI agent {{ $message->data['agent_name'] }}@endif</p>
 
         @if ($recording)
             <div class="ws-call-player">

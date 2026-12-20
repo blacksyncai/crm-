@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Added a REST API (/api/v1) for apps that connect natively, starting with the BlackSync AI calling app. It signs in with the same API keys and OAuth tokens as the AI connections and covers pipelines, contacts, companies, opportunities, tasks, notes, a call queue for Radar, and calls: an app can push a call with its transcript, recording, summary and outcome, have the contact matched or created, put them in a pipeline stage and schedule a follow-up, and retrying with the same call id updates it instead of duplicating it. The same call tools (record_call, list_calls, get_call, call_queue) are available over MCP.
+
 * [bugfix] New workspace sign-ups no longer get stuck on "Setting up" when the server restarts mid-setup: setup keeps retrying for up to 30 minutes, a lost setup is restarted from the setup page, and a setup that truly fails is marked failed with its reason.
 
 * [feature] Redesigned the company profile: a header with status, industry, owner, address, tags, one-click Call, Email, SMS, Note, Task and Meeting buttons and quick stats (emails, calls, files, open deals, last touch, next task), a tidier sidebar, and tabs for Activity, Emails, Calls & texts and Files. Emails can be read in place with their attachments; calls show the recording player, AI summary and full transcript; the Files tab lists every uploaded document, email attachment, activity file and call recording in one searchable, filterable list.

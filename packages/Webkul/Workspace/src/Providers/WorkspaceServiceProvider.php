@@ -36,6 +36,7 @@ use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
 use Webkul\Workspace\Exceptions\Handler;
+use Webkul\Workspace\Http\Controllers\ApiController;
 use Webkul\Workspace\Http\Controllers\IngestionController;
 use Webkul\Workspace\Http\Controllers\LandingController;
 use Webkul\Workspace\Http\Controllers\McpController;
@@ -270,6 +271,25 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::get('/.well-known/oauth-authorization-server', [McpController::class, 'metadata']);
         Route::post('/mcp', [McpController::class, 'handle'])->middleware('throttle:240,1');
         Route::match(['get', 'delete'], '/mcp', [McpController::class, 'stream']);
+        Route::prefix('api/v1')->middleware('throttle:300,1')->group(function () {
+            Route::get('me', [ApiController::class, 'me']);
+            $api = fn (string $method, string $uri, string $action) => Route::{$method}($uri, ApiController::class)->defaults('action', $action);
+            $api('get', 'pipelines', 'pipelines');
+            $api('get', 'schema', 'schema');
+            $api('get', 'team', 'team');
+            foreach (['contacts', 'companies', 'opportunities'] as $resource) {
+                $api('get', $resource, $resource.'.index');
+                $api('post', $resource, $resource.'.store');
+                $api('get', $resource.'/{id}', $resource.'.show')->whereNumber('id');
+                $api('patch', $resource.'/{id}', $resource.'.update')->whereNumber('id');
+            }
+            $api('get', 'calls', 'calls.index');
+            $api('post', 'calls', 'calls.store');
+            $api('get', 'calls/{id}', 'calls.show')->where('id', '[^/]{1,150}');
+            $api('get', 'radar', 'radar');
+            $api('post', 'tasks', 'tasks.store');
+            $api('post', 'notes', 'notes.store');
+        });
         Route::post('/workspace-mcp/oauth/register', [McpController::class, 'register'])->middleware('throttle:10,1');
         Route::post('/workspace-mcp/oauth/token', [McpController::class, 'token'])->middleware('throttle:30,1');
         Route::post('/workspace-mcp/oauth/revoke', [McpController::class, 'revokeToken'])->middleware('throttle:30,1');

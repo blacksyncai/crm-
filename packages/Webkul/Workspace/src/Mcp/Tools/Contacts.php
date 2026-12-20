@@ -202,6 +202,12 @@ class Contacts extends Toolkit
         return null;
     }
 
+    /** The company for a contact: the given id, an existing one by name, or a new one. */
+    public function companyFor(array $a, int $owner): ?int
+    {
+        return $this->companyId($a, $owner);
+    }
+
     protected function companyId(array $a, int $owner): ?int
     {
         if (! empty($a['company_id'])) {
