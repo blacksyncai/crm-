@@ -15,15 +15,16 @@
             <div style="display:flex;align-items:flex-start;gap:12px;justify-content:space-between;flex-wrap:wrap">
                 <div style="max-width:620px">
                     <h2 style="margin:0 0 4px">{{ $p['name'] }}
-                        @if(! empty($p['planned']))<em class="re-badge">Not built yet</em>
+                        @if(! empty($p['keyless']))<em class="re-badge is-crm">Built in · free</em>
+                        @elseif(! empty($p['planned']))<em class="re-badge">Not built yet</em>
                         @elseif($p['configured'])<em class="re-badge is-crm">Connected{{ $p['key_source'] === 'environment' ? ' (environment)' : '' }}</em>
                         @else<em class="re-badge">Not connected</em>@endif
                     </h2>
                     <p style="margin:0 0 6px;font-size:13px">{{ $p['about'] }}</p>
-                    <p class="ws-muted" style="margin:0;font-size:12px">Supplies: {{ implode(', ', str_replace('_', ' ', $p['capabilities'])) }} · <a href="{{ $p['docs'] }}" target="_blank" rel="noopener noreferrer">Docs ↗</a> · <a href="{{ $p['signup'] }}" target="_blank" rel="noopener noreferrer">Get a key ↗</a> · Environment variable: <code>{{ $p['env'] }}</code></p>
+                    <p class="ws-muted" style="margin:0;font-size:12px">Supplies: {{ implode(', ', str_replace('_', ' ', $p['capabilities'])) }} · <a href="{{ $p['docs'] }}" target="_blank" rel="noopener noreferrer">Docs ↗</a> · @if($p['signup'])<a href="{{ $p['signup'] }}" target="_blank" rel="noopener noreferrer">Get a key ↗</a> · @endif @if($p['env'])Environment variable: <code>{{ $p['env'] }}</code>@else No key needed @endif</p>
                     @if($p['monthly_limit'] !== null)<p style="margin:6px 0 0;font-size:12.5px">This month: <strong>{{ $p['used_this_month'] }}</strong> of {{ $p['monthly_limit'] }} requests</p>@endif
                 </div>
-                @if(empty($p['planned']))
+                @if(empty($p['planned']) && empty($p['keyless']))
                     <div style="display:grid;gap:6px;min-width:260px">
                         <form method="POST" action="{{ route('admin.workspace.real_estate.providers.save', $key) }}" style="display:grid;gap:6px">
                             @csrf

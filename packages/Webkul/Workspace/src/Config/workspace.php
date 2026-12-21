@@ -153,6 +153,7 @@ return [
             'maptiler' => env('MAPTILER_KEY'),
             'google_3d' => env('GOOGLE_MAP_TILES_KEY'),
             'regrid' => env('REGRID_TOKEN'),
+            'hud' => env('HUD_API_TOKEN'),
         ],
     ],
 ];

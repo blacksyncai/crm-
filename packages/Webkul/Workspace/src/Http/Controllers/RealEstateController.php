@@ -19,6 +19,8 @@ use Webkul\Workspace\RealEstate\OpportunityScore;
 use Webkul\Workspace\RealEstate\Pipelines;
 use Webkul\Workspace\RealEstate\PropertySearch;
 use Webkul\Workspace\RealEstate\PropertyStore;
+use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
+use Webkul\Workspace\RealEstate\Providers\HudFairMarketRent;
 use Webkul\Workspace\RealEstate\Providers\ProviderException;
 use Webkul\Workspace\RealEstate\Providers\Registry;
 use Webkul\Workspace\RealEstate\Providers\RentCast;
@@ -145,13 +147,14 @@ class RealEstateController extends Controller
 
     public function lookup()
     {
-        $data = request()->validate(['address' => 'required|string|min:5|max:200', 'confirm' => 'nullable|boolean']);
+        $data = request()->validate(['address' => 'required|string|min:5|max:200', 'confirm' => 'nullable|boolean', 'free' => 'nullable|boolean']);
         $provider = app(RentCast::class);
-        if (! $provider->configured()) {
-            return response()->json(['message' => 'No property data source is connected yet. Add a RentCast key in Real Estate → Data sources, or load sample data to try the workspace.', 'blocked' => true], 409);
+        // Without RentCast, or when asked, place the address with the free Census geocoder.
+        if (! $provider->configured() || ! empty($data['free'])) {
+            return $this->placeWithCensus($data['address'], $provider->configured() ? null : 'Placed with the free US Census lookup: address and county only. Connect RentCast for owner, value and sale history.');
         }
         if (empty($data['confirm'])) {
-            return response()->json($this->costPreview(1, 'Looks up this address in RentCast'));
+            return response()->json($this->costPreview(1, 'Looks up this address in RentCast') + ['free_option' => 'Or place it on the map for free with the US Census lookup (address and county only).']);
         }
         try {
             $record = $provider->lookup($data['address']);
@@ -159,11 +162,63 @@ class RealEstateController extends Controller
             return response()->json(['message' => $e->getMessage()], $e->status);
         }
         if (! $record || ! $record['address_line']) {
-            return response()->json(['message' => 'RentCast has no record for that address. Check the spelling, including unit and ZIP.'], 404);
+            return $this->placeWithCensus($data['address'], 'RentCast has no record for that address, so it was placed with the free US Census lookup (address and county only).');
         }
         $id = app(PropertyStore::class)->upsert('rentcast', $record);
 
         return response()->json(['id' => $id, 'property' => $this->profile($this->property($id))]);
+    }
+
+    protected function placeWithCensus(string $address, ?string $note)
+    {
+        abort_unless($this->can()['edit'], 403, 'You need Real Estate edit access to add properties.');
+        try {
+            $record = app(CensusGeocoder::class)->lookup($address);
+        } catch (ProviderException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status);
+        }
+        if (! $record || ! $record['address_line']) {
+            return response()->json(['message' => 'No match for that address. Include the street number, city and state or ZIP.'], 404);
+        }
+        $id = app(PropertyStore::class)->upsert('census', $record);
+
+        return response()->json(['id' => $id, 'property' => $this->profile($this->property($id)), 'notice' => $note]);
+    }
+
+    /** HUD Fair Market Rent for the property's area, by bedroom count. */
+    public function rentBenchmark(int $id, HudFairMarketRent $hud)
+    {
+        $p = $this->property($id);
+        if (! $hud->configured()) {
+            return response()->json(['configured' => false, 'message' => 'Add a free HUD token in Data sources to see the area rent benchmark.']);
+        }
+        $fips = $p->fips;
+        if (! $fips && $p->lat !== null && ! $p->is_demo) {
+            try {
+                $county = app(CensusGeocoder::class)->county((float) $p->lat, (float) $p->lng);
+            } catch (ProviderException) {
+                $county = null;
+            }
+            if ($county) {
+                $fips = $county['fips'];
+                DB::table('re_properties')->where('id', $id)->update(array_filter(['fips' => $fips, 'county' => $p->county ? null : $county['name']]));
+            }
+        }
+        if (! $fips || $p->is_demo) {
+            return response()->json(['configured' => true, 'benchmark' => null, 'message' => $p->is_demo ? 'Sample properties have no rent benchmark.' : 'County unknown for this property.']);
+        }
+        try {
+            $fmr = $hud->forArea($fips, $p->zip);
+        } catch (ProviderException $e) {
+            return response()->json(['configured' => true, 'benchmark' => null, 'message' => $e->getMessage()], $e->status === 401 ? 200 : $e->status);
+        }
+        if (! $fmr) {
+            return response()->json(['configured' => true, 'benchmark' => null, 'message' => 'HUD has no Fair Market Rent for this area.']);
+        }
+        $beds = $p->beds !== null ? max(0, min(4, (int) round((float) $p->beds))) : null;
+
+        return response()->json(['configured' => true, 'benchmark' => $fmr + ['beds' => $beds, 'for_beds' => $beds !== null ? ($fmr['rents'][$beds] ?? null) : null,
+            'note' => 'HUD Fair Market Rent, FY'.$fmr['year'].($fmr['zip'] ? ', ZIP '.$fmr['zip'] : '').': a government benchmark for '.($fmr['area'] ?: 'this area').', not this property\'s rent.']]);
     }
 
     public function refresh(int $id)
@@ -485,7 +540,7 @@ class RealEstateController extends Controller
 
     public function saveProvider(string $provider)
     {
-        abort_unless(isset(Registry::PROVIDERS[$provider]) && empty(Registry::PROVIDERS[$provider]['planned']), 404);
+        abort_unless(isset(Registry::PROVIDERS[$provider]) && empty(Registry::PROVIDERS[$provider]['planned']) && empty(Registry::PROVIDERS[$provider]['keyless']), 404);
         $data = request()->validate(['api_key' => 'nullable|string|min:8|max:255', 'monthly_limit' => 'nullable|integer|min:0|max:100000']);
         $connection = Registry::connection($provider);
         $credentials = $connection?->credentials ?? [];
@@ -701,7 +756,7 @@ class RealEstateController extends Controller
     {
         return [
             'search' => route('admin.workspace.real_estate.search'), 'rows' => route('admin.workspace.real_estate.rows'), 'area' => route('admin.workspace.real_estate.area'),
-            'show' => route('admin.workspace.real_estate.show', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
+            'show' => route('admin.workspace.real_estate.show', '__ID__'), 'rent_benchmark' => route('admin.workspace.real_estate.rent_benchmark', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
             'correct' => route('admin.workspace.real_estate.correct', '__ID__'), 'save' => route('admin.workspace.real_estate.save', '__ID__'), 'task' => route('admin.workspace.real_estate.task', '__ID__'),
             'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
             'comp' => route('admin.workspace.real_estate.comp', ['__ID__', '__COMP__']), 'analyze' => route('admin.workspace.real_estate.analyze', '__ID__'),

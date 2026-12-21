@@ -38,7 +38,7 @@ function boot() {
   // ── Notices: be explicit about what is and is not connected ──
   const providers = Object.fromEntries((cfg.providers || []).map((p: any) => [p.key, p]));
   const notes: string[] = [];
-  if (!providers.rentcast?.configured) notes.push(`No property data source is connected, so the map only shows properties already saved here${cfg.hasSample ? ' (or sample data)' : ''}. ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Connect RentCast</a>` : 'Ask an admin to connect RentCast'} to look up real addresses.`);
+  if (!providers.rentcast?.configured) notes.push(`Search any full address to place it on the map for free (US Census: address and county). ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Connect RentCast</a>` : 'Ask an admin to connect RentCast'} for owners, values and sale history.`);
   if (!cfg.hasReal && !cfg.hasSample && cfg.can.edit) notes.push(`<button type="button" class="ws-btn is-sm" data-re-load-sample>Load clearly labelled sample data</button> to try the workspace.`);
   if (notes.length) { notice.innerHTML = notes.map((n) => `<p>${n}</p>`).join(''); notice.hidden = false; }
   notice.addEventListener('click', async (e) => {
@@ -249,17 +249,20 @@ function boot() {
     const data = await (await fetch(cfg.routes.rows + '?' + p, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })).json();
     const hit = data.rows.find((r: Row) => r.lat !== null);
     if (hit) { map.flyTo({ center: [hit.lng, hit.lat], zoom: 17 }); focus(hit.id, false); return; }
-    if (/\d/.test(q) && q.length > 6 && cfg.can.edit && providers.rentcast?.configured) return lookup(q);
-    toast(providers.rentcast?.configured ? 'No saved property matches. Type a full street address to look it up.' : 'No saved property matches. Connect a data source to look up new addresses.');
+    if (/\d/.test(q) && q.length > 6 && cfg.can.edit) return lookup(q);
+    toast('No saved property matches. Type a full street address, with city and state or ZIP, to look it up.');
   });
 
-  async function lookup(address: string, confirmed = false): Promise<void> {
+  async function lookup(address: string, confirmed = false, free = false): Promise<void> {
     try {
-      const data = await api('POST', cfg.routes.lookup, { address, confirm: confirmed });
+      const data = await api('POST', cfg.routes.lookup, { address, confirm: confirmed, free });
       if (data.needs_confirmation) {
-        if (await confirmDialog('Look up this address?', `${esc(data.message)}`)) return lookup(address, true);
-        return;
+        const f = await formDialog('Look up this address?', `<label class="re-choice"><input type="radio" name="via" value="rentcast" checked> <span><strong>RentCast</strong><br><small>${esc(data.message)}</small></span></label>
+          <label class="re-choice"><input type="radio" name="via" value="free"> <span><strong>Free: US Census</strong><br><small>${esc(data.free_option || 'Address and county only.')}</small></span></label>`, 'Look up');
+        if (!f) return;
+        return f.get('via') === 'free' ? lookup(address, false, true) : lookup(address, true);
       }
+      if (data.notice) toast(data.notice);
       const p = data.property;
       if (p.lat !== null) map.flyTo({ center: [p.lng, p.lat], zoom: 17.5 });
       cfg.hasReal = true;
@@ -332,7 +335,26 @@ function boot() {
       const p = await api('GET', url('show', { id }));
       if (fly && p.lat !== null) map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17) });
       renderInspector(p);
+      if (!p.sample) loadBenchmark(p.id);
     } catch (e: any) { inspector.innerHTML = `<p class="re-error">${esc(e.message)}</p>`; }
+  }
+
+  async function loadBenchmark(id: number) {
+    const box = inspector.querySelector<HTMLElement>('[data-re-bench]');
+    if (!box || !cfg.routes.rent_benchmark) return;
+    try {
+      const r = await api('GET', url('rent_benchmark', { id }));
+      if (state.focused !== id) return;
+      if (!r.configured) { box.innerHTML = `<h3>Area rent benchmark</h3><p class="re-missing">${esc(r.message)}${cfg.can.settings ? ` <a href="${cfg.routes.settings}">Add it</a>` : ''}</p>`; box.hidden = false; return; }
+      const b = r.benchmark;
+      if (!b) { box.innerHTML = `<h3>Area rent benchmark</h3><p class="re-missing">${esc(r.message || 'Not available.')}</p>`; box.hidden = false; return; }
+      const sizes = ['Studio', '1 bd', '2 bd', '3 bd', '4 bd'];
+      box.innerHTML = `<h3>Area rent benchmark <em class="re-kind is-observed" title="HUD">HUD</em></h3>
+        ${b.for_beds ? `<p><strong>${money(b.for_beds)}</strong> / month for ${b.beds === 0 ? 'a studio' : b.beds + ' bedrooms'}</p>` : ''}
+        <table class="re-facts"><tr>${Object.keys(b.rents).map((k) => `<th${Number(k) === b.beds ? ' style="font-weight:700"' : ''}>${sizes[Number(k)]}</th>`).join('')}</tr><tr>${Object.entries(b.rents).map(([k, v]) => `<td${Number(k) === b.beds ? ' style="font-weight:700"' : ''}>${money(v as number)}</td>`).join('')}</tr></table>
+        <p><small>${esc(b.note)}</small></p>`;
+      box.hidden = false;
+    } catch { /* benchmark is optional */ }
   }
 
   function fact(p: any, key: string) { return p.facts.find((f: any) => f.key === key) || { value: null, kind: 'missing' }; }
@@ -387,6 +409,7 @@ function boot() {
         <p>Call consent: ${crm.consent && crm.consent.status === 'active' ? `recorded (${esc(crm.consent.scope === 'calls_ai_voice' ? 'calls incl. AI voice' : 'calls')}, ${esc(crm.consent.source)}, ${esc(crm.consent.obtained_at)})` : 'none recorded'} ${cfg.can.edit ? '<button type="button" class="ws-btn is-ghost is-sm" data-act="consent">Update</button>' : ''}</p></section>` : ''}
       <section class="re-sec"><h3>Property facts</h3><table class="re-facts">${p.facts.filter((f: any) => !['est_value', 'est_value_low', 'est_value_high', 'rent_estimate'].includes(f.key)).map((f: any) => `<tr><th>${esc(f.label)}</th><td>${factValue(f)} ${f.value !== null ? kindBadge(f) : ''}${f.conflicts?.length ? `<div class="re-conflict">Other source: ${f.conflicts.map((c: any) => esc(c.source) + ' says ' + esc(typeof c.value === 'object' ? JSON.stringify(c.value) : c.value)).join('; ')}</div>` : ''}</td></tr>`).join('')}</table>
         ${p.county_search ? `<p><a href="${esc(p.county_search)}" target="_blank" rel="noopener noreferrer">Find the county assessor record ↗</a></p>` : ''}</section>
+      <section class="re-sec" data-re-bench hidden></section>
       <section class="re-sec"><h3>Ownership & sale history</h3>
         <p class="re-hist-sum">${p.history.recorded_sales} recorded sale${p.history.recorded_sales === 1 ? '' : 's'} with a price (${p.history.arms_length_sales} reported arm's-length) · ${p.history.transfers} transfer${p.history.transfers === 1 ? '' : 's'} without a sale price</p>
         <ol class="re-timeline">${p.history.events.map((e: any) => `<li class="is-${esc(e.kind)}"><time>${esc(e.date ?? 'Date unknown')}</time><strong>${esc(({ sale: 'Sale', transfer: 'Transfer (not a sale)', assessment: 'Tax assessment', listed: 'Listed', listing_update: 'Listing update', mortgage: 'Mortgage recorded (original amount)' } as any)[e.kind] || e.kind)}</strong> ${e.price !== null ? money(e.price) : '<span class="re-missing">no price reported</span>'}${e.arms_length === true ? ' <small>arm\'s-length</small>' : ''} <small>${esc(e.source === 'demo' ? 'sample' : e.source)}${e.document_ref ? ' · ' + esc(e.document_ref) : ''}</small></li>`).join('') || '<li>No recorded history yet.</li>'}</ol>

@@ -21,6 +21,18 @@ class Registry
             'about' => 'Property facts, owner of record, sale history, value and rent estimates, comparable listings and sale listings. One request per lookup.',
             'docs' => 'https://developers.rentcast.io/reference/introduction', 'signup' => 'https://app.rentcast.io/app/api',
         ],
+        'census' => [
+            'name' => 'US Census address lookup', 'env' => null, 'side' => 'server', 'keyless' => true,
+            'capabilities' => ['geocoding', 'county'],
+            'about' => 'Built in and free. Puts any US address on the map with its county, without using RentCast lookups. Addresses only: no owner or property facts.',
+            'docs' => 'https://geocoding.geo.census.gov/geocoder/', 'signup' => null,
+        ],
+        'hud' => [
+            'name' => 'HUD Fair Market Rents', 'env' => 'HUD_API_TOKEN', 'side' => 'server',
+            'capabilities' => ['rent_benchmark'],
+            'about' => 'Free. The government rent benchmark by bedroom count for each property\'s county, or ZIP code in metros with Small Area rents. Create a free HUD User account, then an access token.',
+            'docs' => 'https://www.huduser.gov/portal/dataset/fmr-api.html', 'signup' => 'https://www.huduser.gov/hudapi/public/register',
+        ],
         'maptiler' => [
             'name' => 'MapTiler', 'env' => 'MAPTILER_KEY', 'side' => 'browser',
             'capabilities' => ['basemap', 'satellite', 'terrain', 'buildings_3d', 'geocoding'],
@@ -55,6 +67,10 @@ class Registry
 
     public static function configured(string $provider): bool
     {
+        if (! empty(self::PROVIDERS[$provider]['keyless'])) {
+            return true;
+        }
+
         return empty(self::PROVIDERS[$provider]['planned']) && (bool) self::key($provider);
     }
 

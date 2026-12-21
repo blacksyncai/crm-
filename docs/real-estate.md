@@ -81,3 +81,9 @@ Paid calls answer `{needs_confirmation, requests, used_this_month, monthly_limit
 Drafts never place calls. Before activating anything in BlackSync AI, have counsel review your outreach policy:
 AI-generated voice is treated as artificial/prerecorded voice under the TCPA (FCC 24-17), state rules and calling hours apply,
 and Fair Housing rules forbid targeting by protected class. Record only consent you actually hold.
+
+
+## Free sources
+
+- **US Census address lookup** — built in, no key. Search a full street address with city and state or ZIP; it is placed on the map with its county. Address only: no owner or property facts. Some landmarks and traffic circles have no Census match.
+- **HUD Fair Market Rents** — free. Create a HUD User account at huduser.gov, generate an access token, and paste it in Real Estate → Data sources → HUD Fair Market Rents (or set `HUD_API_TOKEN`). Shown on each property as an area benchmark, not that property's rent. Cached 30 days per county.

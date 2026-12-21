@@ -2,6 +2,7 @@
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -168,7 +169,10 @@ it('only drafts outreach for contacts with recorded consent and no do-not-call e
 
 it('asks before a paid RentCast lookup, maps its fields, records usage and stops at the monthly limit', function () {
     $this->actingAs(reUser(), 'user');
-    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '42 Fixture Rd, Testville, IN'])->assertStatus(409)->assertJsonPath('blocked', true);
+    // Without RentCast the free Census lookup is used instead; it never calls RentCast.
+    Http::fake(['geocoding.geo.census.gov/*' => Http::response(['result' => ['addressMatches' => []]])]);
+    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '42 Fixture Rd, Testville, IN'])->assertNotFound();
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'rentcast'));
 
     config(['workspace.real_estate.keys.rentcast' => 'test-key']);
     Http::fake(['api.rentcast.io/v1/properties*' => Http::response([[
@@ -243,4 +247,74 @@ it('loads and removes clearly labelled sample data', function () {
         ->and(PropertySearch::query([])->count())->toBe(0);
     $this->delete(route('admin.workspace.real_estate.sample.remove'))->assertRedirect();
     expect(DB::table('re_properties')->where('is_demo', true)->count())->toBe(0);
+});
+
+it('places an address for free with the Census lookup when RentCast is not connected', function () {
+    $this->actingAs(reUser(), 'user');
+    $match = ['result' => ['addressMatches' => [[
+        'matchedAddress' => '100 FIXTURE ST NW, TESTVILLE, IN, 46999',
+        'coordinates' => ['x' => -86.1, 'y' => 39.7],
+        'addressComponents' => ['zip' => '46999', 'city' => 'TESTVILLE', 'state' => 'IN'],
+        'geographies' => ['Counties' => [['NAME' => 'Fixture County', 'STATE' => '18', 'COUNTY' => '097']]],
+    ]]]];
+    Http::fake(['geocoding.geo.census.gov/*' => Http::sequence()->push($match)->push($match)->push(['result' => ['addressMatches' => []]])]);
+
+    $res = $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '100 Fixture St NW, Testville IN'])->assertOk();
+    expect($res->json('notice'))->toContain('free US Census')
+        ->and($res->json('property.address_line'))->toBe('100 Fixture St NW')
+        ->and($res->json('property.source'))->toBe('census');
+    $row = DB::table('re_properties')->find($res->json('id'));
+    expect($row->fips)->toBe('18097')->and((float) $row->lat)->toBe(39.7)->and((bool) $row->is_demo)->toBeFalse()
+        ->and(DB::table('re_provider_usage')->where('provider', 'rentcast')->where('created_at', '>=', now()->subMinute())->count())->toBe(0);
+
+    // Same address again: no duplicate.
+    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '100 Fixture St NW, Testville IN'])->assertOk()->assertJsonPath('id', $res->json('id'));
+
+    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '1 Nowhere Lane, Atlantis'])->assertNotFound();
+});
+
+it('offers the free lookup next to a paid RentCast lookup and falls back to it when RentCast has no record', function () {
+    $this->actingAs(reUser(), 'user');
+    config(['workspace.real_estate.keys.rentcast' => 'test-key-not-real']);
+    Http::fake([
+        'api.rentcast.io/*' => Http::response([], 200),
+        'geocoding.geo.census.gov/*' => Http::response(['result' => ['addressMatches' => [['matchedAddress' => '7 FIXTURE AVE, TESTVILLE, IN, 46999', 'coordinates' => ['x' => -86.2, 'y' => 39.6], 'addressComponents' => ['zip' => '46999', 'city' => 'TESTVILLE', 'state' => 'IN'], 'geographies' => ['Counties' => []]]]]]),
+    ]);
+
+    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '7 Fixture Ave, Testville IN'])->assertOk()
+        ->assertJsonPath('needs_confirmation', true)->assertJsonStructure(['free_option']);
+    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '7 Fixture Ave, Testville IN', 'free' => true])->assertOk()->assertJsonPath('property.source', 'census');
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'rentcast'));
+
+    $this->postJson(route('admin.workspace.real_estate.lookup'), ['address' => '7 Fixture Ave, Testville IN', 'confirm' => true])->assertOk()->assertJsonPath('property.source', 'census')
+        ->assertJsonPath('notice', fn ($n) => str_contains($n, 'RentCast has no record'));
+});
+
+it('shows the HUD Fair Market Rent for the property area once a token is added, without ever sending the token to the browser', function () {
+    $this->actingAs(reUser(), 'user');
+    $id = reProperty(['fips' => null, 'zip' => '46204', 'beds' => 3]);
+
+    $this->getJson(route('admin.workspace.real_estate.rent_benchmark', $id))->assertOk()->assertJsonPath('configured', false);
+
+    config(['workspace.real_estate.keys.hud' => 'hud-test-token-not-real']);
+    Cache::forget('re:hud-fmr:18097:'.now()->year);
+    Cache::forget('re:census-county:39.7,-86.1');
+    Http::fake([
+        'geocoding.geo.census.gov/*' => Http::response(['result' => ['geographies' => ['Counties' => [['NAME' => 'Fixture County', 'STATE' => '18', 'COUNTY' => '097']]]]]),
+        'www.huduser.gov/*' => Http::response(['data' => ['area_name' => 'Fixture Metro', 'year' => '2026', 'smallarea_status' => '1', 'basicdata' => [
+            ['zip_code' => 'MSA level', 'Efficiency' => 900, 'One-Bedroom' => 1000, 'Two-Bedroom' => 1200, 'Three-Bedroom' => 1500, 'Four-Bedroom' => 1700],
+            ['zip_code' => '46204', 'Efficiency' => 1010, 'One-Bedroom' => 1110, 'Two-Bedroom' => 1310, 'Three-Bedroom' => 1650, 'Four-Bedroom' => 1900],
+        ]]]),
+    ]);
+
+    $res = $this->getJson(route('admin.workspace.real_estate.rent_benchmark', $id))->assertOk();
+    expect($res->json('benchmark.for_beds'))->toBe(1650)
+        ->and($res->json('benchmark.zip'))->toBe('46204')
+        ->and($res->json('benchmark.note'))->toContain('not this property')
+        ->and(DB::table('re_properties')->find($id)->fips)->toBe('18097');
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), 'fmr/data/1809799999') && $r->hasHeader('Authorization', 'Bearer hud-test-token-not-real'));
+
+    $html = $this->get(route('admin.workspace.real_estate.index'))->getContent();
+    expect($html)->not->toContain('hud-test-token-not-real');
+    $this->get(route('admin.workspace.real_estate.settings'))->assertOk()->assertSee('Built in · free')->assertSee('HUD Fair Market Rents');
 });

@@ -143,7 +143,7 @@ return [
     [
         'key' => 'workspace.real_estate', 'name' => 'Real Estate', 'sort' => 20,
         'route' => ['admin.workspace.real_estate.index', 'admin.workspace.real_estate.search', 'admin.workspace.real_estate.rows', 'admin.workspace.real_estate.area',
-            'admin.workspace.real_estate.show', 'admin.workspace.real_estate.analyze', 'admin.workspace.real_estate.calculate', 'admin.workspace.real_estate.lists.index'],
+            'admin.workspace.real_estate.show', 'admin.workspace.real_estate.rent_benchmark', 'admin.workspace.real_estate.analyze', 'admin.workspace.real_estate.calculate', 'admin.workspace.real_estate.lists.index'],
     ],
     [
         'key' => 'workspace.real_estate.edit', 'name' => 'Real Estate: save, look up and analyze properties', 'sort' => 1,
