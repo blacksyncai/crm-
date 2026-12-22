@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Jarvis on iPhone: a denied microphone no longer leaves Jarvis stuck on "Listening"; the mic resets and shows the Safari steps to allow it, and works again without a reload. On iPhone and iPad, voice is recorded and transcribed on the server (Mistral, then Cartesia) instead of Safari's unreliable speech recognition, and stops by itself after a pause. The voice panel fits the phone screen and its field no longer zooms the page.
+
 * [feature] Time zones, ready to switch on: `php artisan workspace:timezone go` backs up the database, loads MySQL's named zones and moves every stored time from the old app zone (Asia/Kolkata) to UTC; `rollback` swaps the backup back. With `WORKSPACE_USER_TIMEZONES=1`, each person then sees their own zone, reported by their browser (fallback `WORKSPACE_DEFAULT_TIMEZONE`, America/New_York). Off until run; see docs/timezone-runbook.md.
 
 * [feature] Jarvis (the agent) talks: tap the mic to ask out loud (browser speech recognition), and turn on the speaker to hear replies. Replies use the Cartesia voice when `CARTESIA_API_KEY` is set on the server (optional `CARTESIA_VOICE_ID`, `CARTESIA_MODEL`), and the browser's own voice otherwise.

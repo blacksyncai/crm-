@@ -25,6 +25,27 @@ class Mistral
     }
 
     /**
+     * Speech to text (Voxtral). Returns null when no key is set or the call fails.
+     */
+    public function transcribe(string $path, string $filename, ?string $language = null): ?string
+    {
+        if (! $this->configured()) {
+            return null;
+        }
+        $response = Http::baseUrl(rtrim((string) config('workspace.ai.url'), '/').'/')
+            ->withToken($this->key())->timeout(60)
+            ->attach('file', fopen($path, 'r'), $filename)
+            ->post('audio/transcriptions', array_filter(['model' => config('workspace.ai.transcribe_model', 'voxtral-mini-latest'), 'language' => $language]));
+        if (! $response->successful()) {
+            logger()->warning('Mistral transcription failed', ['status' => $response->status()]);
+
+            return null;
+        }
+
+        return trim((string) $response->json('text'));
+    }
+
+    /**
      * Send a conversation and return the reply text.
      */
     public function chat(array $messages, array $options = []): string

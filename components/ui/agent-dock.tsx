@@ -1,13 +1,13 @@
 import * as React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ArrowRight, ArrowUp, Check, CheckSquare, Copy, Mail, Mic, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, CheckSquare, Copy, Mail, Mic, MicOff, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { ParticleAgent, type ParticleAgentState } from '@/components/ui/particle-agent';
 
 /**
  * The CRM agent, docked in a corner of every page. It briefs, drafts and proposes;
  * the person sends, deletes and spends from the CRM's own screens.
  */
-export interface AgentDockConfig { briefUrl: string; askUrl: string; speakUrl?: string; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
+export interface AgentDockConfig { briefUrl: string; askUrl: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
 
 interface Item { title: string; detail: string; url: string | null; lead_id?: number }
 interface Section { key: string; title: string; items: Item[] }
@@ -27,6 +27,14 @@ type Recognition = { lang: string; interimResults: boolean; continuous: boolean;
 const Recognizer = (typeof window !== 'undefined' ? ((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition) : undefined) as (new () => Recognition) | undefined;
 const VOICE_KEY = 'ws-jarvis-voice';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+// iPhone, iPad (which reports itself as a Mac with touch), and every iOS browser, which all run on Safari's engine.
+const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const canRecord = typeof window !== 'undefined' && typeof window.MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+const BLOCKED_IOS = 'Microphone access is off for this site. To turn it on: tap aA in the address bar → Website Settings → Microphone → Allow. Or open Settings → Apps → Safari → Microphone and choose Allow. Then tap the mic again; no reload needed.';
+const BLOCKED = 'Microphone access is blocked for this site. Click the lock or site icon in the address bar, allow the microphone, then tap the mic again.';
+const NO_MIC = 'I couldn\'t find a microphone on this device.';
+type MicState = 'off' | 'asking' | 'listening' | 'transcribing' | 'blocked';
+const MIC_LABEL: Record<MicState, string> = { off: '', asking: 'Waiting for the microphone', listening: 'Listening', transcribing: 'Transcribing', blocked: 'Microphone blocked' };
 
 async function post(url: string, body: unknown) {
   const response = await fetch(url, {
@@ -58,8 +66,13 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const settle = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
   const [voiceOn, setVoiceOn] = React.useState(() => { try { return localStorage.getItem(VOICE_KEY) === '1'; } catch { return false; } });
-  const [hearing, setHearing] = React.useState(false);
+  const [mic, setMic] = React.useState<MicState>('off');
+  const hearing = mic === 'listening' || mic === 'asking';
   const recognition = React.useRef<Recognition | null>(null);
+  const recorder = React.useRef<{ rec: MediaRecorder; stream: MediaStream; timers: number[]; ctx?: AudioContext } | null>(null);
+  // On iPhone, Safari's speech recognition is unreliable: record and transcribe on the server instead.
+  const useRecorder = !!config.transcribeUrl && canRecord && (isIOS || !Recognizer);
+  const micAvailable = useRecorder || !!Recognizer;
   const audio = React.useRef<HTMLAudioElement | null>(null);
   const spokenBy = React.useRef(false);
 
@@ -111,7 +124,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     window.addEventListener('ws-agent-open', openFromPage);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('ws-agent-open', openFromPage); };
   }, [open]);
-  React.useEffect(() => { if (open) { setMounted(true); requestAnimationFrame(() => field.current?.focus()); } else { hush(); recognition.current?.abort(); } }, [open, hush]);
+  React.useEffect(() => { if (open) { setMounted(true); requestAnimationFrame(() => field.current?.focus()); } else { hush(); stopMic(true); } }, [open, hush]);
 
   const after = (state: ParticleAgentState, ms: number) => {
     if (settle.current) clearTimeout(settle.current);
@@ -147,27 +160,123 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     }
   };
 
+  const say = (text: string, type: 'answer' | 'error' = 'error') => setThread((t) => [...t, { id: uid(), from: 'agent', type, text }]);
+
+  /** Stops whatever is listening and puts the mic back to its resting state. discard: drop what was heard. */
+  const stopMic = (discard = false) => {
+    const r = recorder.current;
+    if (r) {
+      r.timers.forEach((t) => clearTimeout(t));
+      if (discard) r.rec.ondataavailable = null;
+      if (r.rec.state !== 'inactive') { try { r.rec.stop(); } catch { /* already stopped */ } }
+      r.stream.getTracks().forEach((track) => track.stop());
+      void r.ctx?.close().catch(() => undefined);
+      recorder.current = null;
+      if (discard) { setMic('off'); setFace('idle'); }
+    }
+    if (recognition.current) { const rec = recognition.current; recognition.current = null; try { discard ? rec.abort() : rec.stop(); } catch { /* ignore */ } if (discard) { setMic('off'); setFace('idle'); } }
+  };
+
+  const blocked = () => { stopMic(true); setMic('blocked'); say(isIOS ? BLOCKED_IOS : BLOCKED); after('error', 2600); setTimeout(() => setMic((m) => (m === 'blocked' ? 'off' : m)), 6000); };
+
+  const transcribe = async (blob: Blob) => {
+    if (!blob.size) { setMic('off'); setFace('idle'); return; }
+    setMic('transcribing'); setFace('thinking');
+    try {
+      const form = new FormData();
+      const ext = blob.type.includes('webm') ? 'webm' : blob.type.includes('ogg') ? 'ogg' : 'm4a';
+      form.append('audio', blob, 'jarvis.' + ext);
+      form.append('language', (navigator.language || 'en').slice(0, 2));
+      const response = await fetch(config.transcribeUrl as string, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' }, body: form });
+      const data = await response.json().catch(() => ({}));
+      setMic('off');
+      if (!response.ok) { say(data.message || 'I couldn\'t make out the recording. Try again, or type it.'); after('error', 2600); return; }
+      const text = String(data.text || '').trim();
+      if (!text) { say('I didn\'t catch anything. Tap the mic and try again, a little closer.', 'answer'); setFace('idle'); return; }
+      spokenBy.current = true; void run(text);
+    } catch {
+      setMic('off'); say('I couldn\'t reach the server to transcribe that. Check the connection and try again.'); after('error', 2600);
+    }
+  };
+
+  const record = async () => {
+    setMic('asking'); setFace('voice');
+    let stream: MediaStream;
+    try {
+      // Asked only here, on the tap: Safari shows its prompt and remembers the answer for this site.
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (error) {
+      const name = (error as DOMException)?.name;
+      if (name === 'NotAllowedError' || name === 'SecurityError') blocked();
+      else { setMic('off'); say(name === 'NotFoundError' ? NO_MIC : 'The microphone didn\'t start. Close other apps using it and try again.'); after('error', 2600); }
+      return;
+    }
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported?.(t));
+    let rec: MediaRecorder;
+    try { rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream); }
+    catch { stream.getTracks().forEach((t) => t.stop()); setMic('off'); say('This browser can\'t record audio. Type your message instead.'); after('error', 2600); return; }
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+    rec.onstop = () => { if (rec.ondataavailable) void transcribe(new Blob(chunks, { type: rec.mimeType || type || 'audio/mp4' })); };
+    const timers: number[] = [window.setTimeout(() => stopMic(), 30000)];
+    const entry: { rec: MediaRecorder; stream: MediaStream; timers: number[]; ctx?: AudioContext } = { rec, stream, timers };
+    recorder.current = entry;
+    // Stop by itself after 1.6 s of quiet once you've spoken.
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx(); entry.ctx = ctx;
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      let spoke = false; let quietSince = 0;
+      const tick = () => {
+        if (recorder.current !== entry) return;
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+        const now = performance.now();
+        if (peak > 18) { spoke = true; quietSince = now; } else if (spoke && now - quietSince > 1600) { stopMic(); return; }
+        timers.push(window.setTimeout(tick, 120));
+      };
+      quietSince = performance.now(); tick();
+    } catch { /* no level meter: tap to stop, or the 30 s limit */ }
+    rec.start();
+    setMic('listening');
+  };
+
   const listen = () => {
-    if (!Recognizer) return;
-    if (hearing) { recognition.current?.stop(); return; }
+    if (mic === 'transcribing' || mic === 'asking') return;
+    if (hearing) { stopMic(); return; }
     hush();
+    if (useRecorder) { void record(); return; }
+    if (!Recognizer) return;
     const rec = new Recognizer();
     rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = false;
     let heard = '';
+    let failed = false;
     rec.onresult = (event) => {
       heard = Array.from(event.results).map((r) => r[0]?.transcript ?? '').join(' ').trim();
       setInput(heard);
     };
     rec.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') setThread((t) => [...t, { id: uid(), from: 'agent', type: 'error', text: 'Microphone access is blocked. Allow it for this site in the browser, then try again.' }]);
+      failed = true;
+      // Reset here as well: some browsers never fire onend after an error.
+      recognition.current = null;
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') { blocked(); return; }
+      setMic('off'); setFace('idle');
+      if (event.error === 'audio-capture') say(NO_MIC);
+      else if (event.error === 'network') say('Speech recognition needs a connection. Try again, or type it.');
     };
     rec.onend = () => {
-      setHearing(false); recognition.current = null;
+      recognition.current = null;
+      if (failed) return;
+      setMic('off');
       if (heard) { spokenBy.current = true; void run(heard); } else setFace('idle');
     };
     recognition.current = rec;
-    setHearing(true); setFace('voice');
-    try { rec.start(); } catch { setHearing(false); setFace('idle'); }
+    setMic('listening'); setFace('voice');
+    // Some browsers start and then never answer: give up after 12 s without a word.
+    window.setTimeout(() => { if (recognition.current === rec && !heard) { failed = true; stopMic(true); say(config.transcribeUrl && canRecord ? 'I didn\'t hear anything. Tap the mic and try again.' : 'Voice input isn\'t responding in this browser. Type your message instead.', 'answer'); } }, 12000);
+    try { rec.start(); } catch { recognition.current = null; setMic('off'); setFace('idle'); }
   };
 
   const typing = (value: string) => {
@@ -239,7 +348,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
             <header className="ws-agent-head">
               <div>
                 <b>Jarvis</b>
-                <span aria-live="polite"><i className={'ws-agent-dot is-' + face} />{STATE_LABEL[face] ?? 'Working'}</span>
+                <span aria-live="polite"><i className={'ws-agent-dot is-' + (mic === 'blocked' ? 'error' : face)} />{MIC_LABEL[mic] || (STATE_LABEL[face] ?? 'Working')}</span>
               </div>
               <div className="ws-agent-headbtns">
                 <button type="button" onClick={toggleVoice} aria-pressed={voiceOn} aria-label={voiceOn ? 'Stop reading replies aloud' : 'Read replies aloud'} title={voiceOn ? 'Voice on' : 'Voice off'}>{voiceOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
@@ -253,7 +362,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
               <div className="ws-agent-hello">
                 <p><b>Hi {config.userName.split(' ')[0]}, I'm Jarvis.</b> I can tell you what needs attention across your leads, tasks, calls and deals, draft emails for you to review, and set up tasks.</p>
                 {!config.aiReady && <p className="ws-agent-note">The briefing works now. Email drafts and free questions need the AI model turned on in Settings → BlackSync AI.</p>}
-                {Recognizer && <p className="ws-agent-note">Tap the mic to talk to me; turn on the speaker to hear replies.</p>}
+                {micAvailable && <p className="ws-agent-note">Tap the mic to talk to me; turn on the speaker to hear replies.</p>}
                 <p className="ws-agent-note">I never send, delete or spend anything. You do that, in the CRM.</p>
               </div>
             )}
@@ -275,13 +384,13 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
               rows={1}
               value={input}
               maxLength={2000}
-              placeholder="Ask Jarvis, or tell me what to draft…"
+              placeholder={mic === 'listening' ? 'Listening… tap ■ when you\'re done' : mic === 'transcribing' ? 'Turning that into text…' : 'Ask Jarvis, or tell me what to draft…'}
               aria-label="Message Jarvis"
               onChange={(e) => typing(e.target.value)}
               onBlur={() => { if (!busy && face === 'listening') setFace('idle'); }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void run(input); } }}
             />
-            {Recognizer && <button type="button" className={'ws-agent-mic' + (hearing ? ' is-on' : '')} onClick={listen} disabled={busy} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : 'Talk to Jarvis'}>{hearing ? <Square size={14} /> : <Mic size={16} />}</button>}
+            {micAvailable && <button type="button" className={'ws-agent-mic' + (hearing ? ' is-on' : '') + (mic === 'transcribing' ? ' is-busy' : '') + (mic === 'blocked' ? ' is-blocked' : '')} onClick={listen} disabled={busy || mic === 'transcribing'} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : mic === 'blocked' ? 'Microphone blocked: tap to try again' : 'Talk to Jarvis'}>{hearing ? <Square size={14} /> : mic === 'blocked' ? <MicOff size={16} /> : <Mic size={16} />}</button>}
             <button type="submit" disabled={busy || !input.trim()} aria-label="Send to Jarvis"><ArrowUp size={16} /></button>
           </form>
         </motion.section>

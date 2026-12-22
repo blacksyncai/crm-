@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\Ai\AiException;
+use Webkul\Workspace\Ai\Mistral;
 
 /** The CRM agent dock: briefings, email drafts and task proposals. It never sends, deletes or spends. */
 class AgentController extends Controller
@@ -51,6 +52,46 @@ class AgentController extends Controller
         }
 
         return response($audio->body(), 200, ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'no-store']);
+    }
+
+    /** Speech to text for browsers without reliable speech recognition (iPhone Safari): Mistral first, then Cartesia. */
+    public function transcribe(Mistral $mistral): JsonResponse
+    {
+        $file = request()->validate(['audio' => 'required|file|max:10240'])['audio'];
+        $type = strtolower((string) $file->getMimeType());
+        if (! str_starts_with($type, 'audio/') && ! in_array($type, ['video/mp4', 'video/webm', 'application/octet-stream'], true)) {
+            return response()->json(['message' => 'That recording isn\'t audio I can read.'], 422);
+        }
+        $ext = match (true) {
+            str_contains($type, 'webm') => 'webm', str_contains($type, 'ogg') => 'ogg', str_contains($type, 'wav') => 'wav',
+            str_contains($type, 'mpeg') => 'mp3', default => 'm4a',
+        };
+        $name = 'jarvis.'.$ext;
+        $language = substr((string) request()->input('language', 'en'), 0, 2) ?: null;
+        $text = null;
+        try {
+            $text = $mistral->transcribe($file->getRealPath(), $name, $language);
+        } catch (Throwable $e) {
+            report($e);
+        }
+        if ($text === null && ($key = config('workspace.voice.cartesia_key'))) {
+            try {
+                $response = Http::withToken($key)->withHeaders(['Cartesia-Version' => '2025-04-16'])->timeout(60)
+                    ->attach('file', fopen($file->getRealPath(), 'r'), $name)
+                    ->post('https://api.cartesia.ai/stt', array_filter(['model' => 'ink-whisper', 'language' => $language]));
+                $text = $response->successful() ? trim((string) $response->json('text')) : null;
+                if (! $response->successful()) {
+                    logger()->warning('Cartesia transcription failed', ['status' => $response->status()]);
+                }
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+        if ($text === null) {
+            return response()->json(['message' => 'I couldn\'t make out the recording just now. Try again, or type it.'], 503);
+        }
+
+        return response()->json(['text' => Str::limit($text, 2000, '')]);
     }
 
     public function ask(): JsonResponse

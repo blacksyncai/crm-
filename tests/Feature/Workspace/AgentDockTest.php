@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -149,4 +150,29 @@ it('falls back to the browser voice when Cartesia fails', function () {
     Http::fake(['api.cartesia.ai/*' => Http::response(['error' => 'nope'], 401)]);
 
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.speak'), ['text' => 'Hello'])->assertNoContent();
+});
+
+it('transcribes a voice recording with Mistral, falling back to Cartesia', function () {
+    config(['workspace.ai.key' => 'test-mistral', 'workspace.voice.cartesia_key' => 'test-cartesia']);
+    Http::fake([
+        'api.mistral.ai/*' => Http::response(['error' => 'down'], 500),
+        'api.cartesia.ai/stt' => Http::response(['text' => ' what needs my attention ']),
+    ]);
+    $audio = UploadedFile::fake()->createWithContent('jarvis.m4a', str_repeat("\0", 2000))->mimeType('audio/mp4');
+
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio, 'language' => 'en'], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('text', 'what needs my attention');
+
+    Http::assertSent(fn ($r) => str_contains($r->url(), 'audio/transcriptions'));
+    Http::assertSent(fn ($r) => $r->url() === 'https://api.cartesia.ai/stt' && $r->hasHeader('Cartesia-Version'));
+});
+
+it('says plainly when no transcription service can be reached', function () {
+    config(['workspace.ai.key' => null, 'workspace.voice.cartesia_key' => null]);
+    $audio = UploadedFile::fake()->createWithContent('jarvis.webm', str_repeat("\0", 2000))->mimeType('audio/webm');
+
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio], ['Accept' => 'application/json'])
+        ->assertStatus(503);
 });

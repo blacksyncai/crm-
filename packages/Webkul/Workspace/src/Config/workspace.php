@@ -60,6 +60,7 @@ return [
         'model' => env('MISTRAL_MODEL', 'mistral-medium-latest'),
         'url' => env('MISTRAL_API_URL', 'https://api.mistral.ai/v1'),
         'timeout' => (int) env('MISTRAL_TIMEOUT', 60),
+        'transcribe_model' => env('MISTRAL_TRANSCRIBE_MODEL', 'voxtral-mini-latest'),
     ],
 
     /*
