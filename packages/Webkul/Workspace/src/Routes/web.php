@@ -3,7 +3,6 @@
 use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AgentController;
-use Webkul\Workspace\Http\Controllers\PreferencesController;
 use Webkul\Workspace\Http\Controllers\AiController;
 use Webkul\Workspace\Http\Controllers\AssetController;
 use Webkul\Workspace\Http\Controllers\BlacksyncTokenController;
@@ -31,6 +30,7 @@ use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\PhoneController;
 use Webkul\Workspace\Http\Controllers\PipelineController;
 use Webkul\Workspace\Http\Controllers\PlatformController;
+use Webkul\Workspace\Http\Controllers\PreferencesController;
 use Webkul\Workspace\Http\Controllers\RealEstateController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;

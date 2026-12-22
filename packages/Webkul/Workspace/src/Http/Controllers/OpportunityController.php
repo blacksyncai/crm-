@@ -48,7 +48,7 @@ class OpportunityController extends Controller
                 'count' => (clone $query)->count(),
                 'value' => $value,
                 'weighted' => (float) (clone $query)->sum(DB::raw('leads.lead_value * COALESCE(workspace_opportunity_profiles.probability, '.(int) $stage->probability.') / 100')),
-                'leads' => $query->with(['person.organization', 'user', 'stage', 'pipeline'])
+                'leads' => $query->with(['attribute_values', 'person.attribute_values', 'person.organization.attribute_values', 'user', 'stage', 'pipeline'])
                     ->orderByDesc('lead_value')
                     ->limit(self::COLUMN_LIMIT)
                     ->get(),
@@ -91,7 +91,7 @@ class OpportunityController extends Controller
             'value' => (clone $query)->sum('lead_value'),
         ];
 
-        $leads = $query->with(['person.organization', 'user', 'stage'])
+        $leads = $query->with(['attribute_values', 'person.attribute_values', 'person.organization.attribute_values', 'user', 'stage'])
             ->orderBy($sorts[$sort], $direction)
             ->paginate(50)
             ->withQueryString();

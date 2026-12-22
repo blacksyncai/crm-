@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Inbox speed: the inbox picked each thread's latest email with a correlated subquery that slowed to tens of seconds on large mailboxes; it now uses a window function (same results, well under a second on 8,000 emails). The opportunities list loads attribute values in bulk instead of one query per deal and contact.
+
+* [feature] First run: a "Get started with BlackSync" checklist on the dashboard (add leads, connect email and calendar, invite the team, make a first call, meet Jarvis). Steps tick themselves from real data, and it can be hidden. A brand-new Leads list says "No leads yet" with New lead, Import CSV and Connect email; Contacts and Activities explain what will appear there instead of mentioning filters.
+
+* [fix] Errors: refused requests (400, 405, 409, 410, 413, 422, 423, 429) now show their real status and a plain reason on a branded page instead of "500 Internal Server Error". Settings no longer shows the placeholder sender address when email delivery is not configured.
+
 * [feature] Jarvis can make changes behind a confirm step: create or update leads, contacts and deals, add notes, log calls and schedule tasks, calls or meetings. Each request becomes an editable card, and nothing is saved until you press Confirm. The server rechecks permission (Workspace edit), the lead's visibility and every value. Jarvis also answers questions about the data from fixed read-only queries (quiet deals, closing soon, overdue, new leads, pipeline by stage, top deals, won, calls) and summarizes a lead's whole history.
 
 * [fix] Jarvis on iPhone: a denied microphone no longer leaves Jarvis stuck on "Listening"; the mic resets and shows the Safari steps to allow it, and works again without a reload. On iPhone and iPad, voice is recorded and transcribed on the server (Mistral, then Cartesia) instead of Safari's unreliable speech recognition, and stops by itself after a pause. The voice panel fits the phone screen and its field no longer zooms the page.

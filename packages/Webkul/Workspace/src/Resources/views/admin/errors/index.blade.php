@@ -1,7 +1,11 @@
+@php
+    $errorTitle = \Illuminate\Support\Facades\Lang::has("admin::app.errors.{$errorCode}.title") ? trans("admin::app.errors.{$errorCode}.title") : trans("workspace::app.errors.{$errorCode}.title");
+    $errorText = ($errorMessage ?? null) ?: (\Illuminate\Support\Facades\Lang::has("admin::app.errors.{$errorCode}.description") ? trans("admin::app.errors.{$errorCode}.description") : trans("workspace::app.errors.{$errorCode}.description"));
+@endphp
 <x-admin::layouts.anonymous>
     <!-- Page Title -->
     <x-slot:title>
-        @lang("admin::app.errors.{$errorCode}.title")
+        {{ $errorTitle }}
     </x-slot>
 
     <!-- Error page Information -->
@@ -22,7 +26,7 @@
                 </div>
 
                 <p class="text-sm text-gray-800 dark:text-white">
-                    @lang("admin::app.errors.{$errorCode}.description")
+                    {{ $errorText }}
                 </p>
 
                 <div class="flex items-center gap-2.5">
@@ -41,7 +45,7 @@
 
                     <a
                         href="{{ route('admin.dashboard.index') }}"
-                        class="hover:underlsine text-sm font-semibold text-blue-600 transition-all"
+                        class="hover:underline text-sm font-semibold text-blue-600 transition-all"
                     >
                         @lang('admin::app.errors.dashboard')
                     </a>

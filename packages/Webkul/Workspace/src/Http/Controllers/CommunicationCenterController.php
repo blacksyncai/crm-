@@ -133,16 +133,16 @@ class CommunicationCenterController extends Controller
         if (! empty($filters['source'])) {
             $query->whereHas('person', fn ($p) => $p->whereIn('organization_id', DB::table('workspace_lead_profiles')->where('original_source_id', $filters['source'])->select('organization_id')));
         }
-        // Choose the newest actual timestamp, not the newest imported database ID.
+        // One row per conversation: its newest message by actual time (not by import order).
+        // Ranked in one pass; the old per-row NOT EXISTS took over 30 s at a few thousand emails.
         if ($view !== 'drafts') {
-            $query->whereNotExists(function ($later) use ($organizationMailIds) {
-                if ($organizationMailIds) {
-                    $later->whereIn('later_email.id', clone $organizationMailIds);
-                }
-                $later->selectRaw('1')->from('workspace_mail_links as later_link')->join('emails as later_email', 'later_email.id', '=', 'later_link.email_id')->whereColumn('later_link.connection_id', 'ml.connection_id')->where(function ($same) {
-                    $same->whereColumn('later_link.remote_thread_id', 'ml.remote_thread_id')->whereNotNull('ml.remote_thread_id')->orWhereColumn('later_link.email_id', 'ml.email_id');
-                })->where(fn ($q) => $q->whereColumn('later_email.created_at', '>', 'emails.created_at')->orWhere(fn ($q) => $q->whereColumn('later_email.created_at', 'emails.created_at')->whereColumn('later_email.id', '>', 'emails.id')));
-            });
+            $heads = DB::query()->fromSub(function ($q) use ($accountIds, $organizationMailIds) {
+                $q->from('workspace_mail_links as hl')->join('emails as he', 'he.id', '=', 'hl.email_id')
+                    ->whereIn('hl.connection_id', $accountIds)
+                    ->when($organizationMailIds, fn ($q) => $q->whereIn('he.id', clone $organizationMailIds))
+                    ->selectRaw("he.id, ROW_NUMBER() OVER (PARTITION BY hl.connection_id, COALESCE(hl.remote_thread_id, CONCAT('#', hl.email_id)) ORDER BY he.created_at DESC, he.id DESC) AS thread_rank");
+            }, 'heads')->where('thread_rank', 1)->select('id');
+            $query->whereIn('emails.id', $heads);
         }
         if ($view === 'unread') {
             $query->where('emails.is_read', 0);

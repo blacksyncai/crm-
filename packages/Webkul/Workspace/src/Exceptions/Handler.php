@@ -42,6 +42,16 @@ class Handler extends \Webkul\Admin\Exceptions\Handler
             return response()->json($body, $status, $exception->getHeaders());
         }
 
+        // Krayin shows every other status as "500 Internal Server Error" when debug is off; keep the real one.
+        if ($exception instanceof HttpExceptionInterface && ! config('app.debug') && in_array($exception->getStatusCode(), [400, 405, 409, 410, 413, 422, 423, 429], true)) {
+            $status = $exception->getStatusCode();
+
+            return response()->view('admin::errors.index', [
+                'errorCode' => (string) $status,
+                'errorMessage' => $status === 429 ? null : (trim((string) $exception->getMessage()) ?: null),
+            ], $status, $exception->getHeaders());
+        }
+
         if ($exception instanceof IntegrationException) {
             return $request->expectsJson()
                 ? response()->json(['message' => $exception->getMessage()], 422)

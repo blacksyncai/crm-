@@ -165,7 +165,19 @@
                         <td class="ws-nowrap ws-muted">{{ $organization->user?->name ?? trans('workspace::app.common.unassigned') }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="8"><div class="ws-empty"><p>@lang('workspace::app.leads.empty')</p></div></td></tr>
+                    @if (! request()->filled('q') && ! $wsActiveFilters && ! \Webkul\Contact\Models\Organization::query()->exists())
+                        <tr><td colspan="8"><div class="ws-empty ws-first-run">
+                            <h3>No leads yet</h3>
+                            <p>Leads are the companies you sell to. Add one by hand, import a spreadsheet, or connect your email and BlackSync calls so they arrive on their own.</p>
+                            <div class="ws-first-run-actions">
+                                @if (bouncer()->hasPermission('workspace.edit'))<button type="button" class="ws-btn is-primary is-sm" data-ws-open="ws-new-lead">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) New lead</button>@endif
+                                @if (bouncer()->hasPermission('settings.data_transfer.imports.create'))<a class="ws-btn is-sm" href="{{ route('admin.settings.data_transfer.imports.create') }}">Import CSV</a>@endif
+                                <a class="ws-btn is-sm" href="{{ route('admin.workspace.mailboxes.index') }}">Connect email</a>
+                            </div>
+                        </div></td></tr>
+                    @else
+                        <tr><td colspan="8"><div class="ws-empty"><p>@lang('workspace::app.leads.empty')</p>@if ($wsActiveFilters || request()->filled('q'))<p><a href="{{ route('admin.workspace.leads.index') }}">Clear filters</a></p>@endif</div></td></tr>
+                    @endif
                 @endforelse
             </tbody>
         </table>

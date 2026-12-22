@@ -307,6 +307,8 @@ return [
             'phone' => 'Has phone',
         ],
         'empty' => 'No contacts match these filters.',
+        'none' => 'No contacts yet. Contacts are the people at your leads: add them on a lead, or import a spreadsheet.',
+        'new' => 'New contact',
     ],
 
     'activities' => [
@@ -315,6 +317,7 @@ return [
         'any-time' => 'Any time',
         'last-days' => 'Last :days days',
         'empty' => 'No activity matches these filters.',
+        'none' => 'Nothing logged yet. Calls, notes, meetings, tasks and emails show up here as your team works.',
         'created' => 'Activity saved.',
         'scheduled-for' => 'Scheduled for :date',
         'completed' => 'Completed',
@@ -697,5 +700,15 @@ return [
         ],
         'empty' => 'No companies match.',
         'ai-off' => 'Scores are rule-based until MISTRAL_API_KEY is set; with it, the agent reads each website and writes a tailored analysis.',
+    ],
+    'errors' => [
+        '400' => ['title' => 'Bad request', 'description' => 'Something in that request didn\'t look right. Go back and try again.'],
+        '405' => ['title' => 'Not allowed here', 'description' => 'That action isn\'t available on this page. Go back and try again.'],
+        '409' => ['title' => 'Changed meanwhile', 'description' => 'Someone changed this at the same time. Refresh and try again.'],
+        '410' => ['title' => 'No longer available', 'description' => 'This link has expired or been removed.'],
+        '413' => ['title' => 'Too large', 'description' => 'That file or message is too large. Try a smaller one.'],
+        '422' => ['title' => 'Check the details', 'description' => 'Some details need another look. Go back, fix them and try again.'],
+        '423' => ['title' => 'Locked', 'description' => 'This record is locked right now. Try again in a moment.'],
+        '429' => ['title' => 'Slow down a little', 'description' => 'Too many requests in a row. Wait a few seconds, then try again.'],
     ],
 ];

@@ -22,7 +22,7 @@
                     <button type="button" class="ws-btn is-sm" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
                 @endif
                 @if (bouncer()->hasPermission('contacts.persons.create'))
-                    <a class="ws-btn is-primary is-sm" href="{{ route('admin.contacts.persons.create') }}">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.nav.contacts')</a>
+                    <a class="ws-btn is-primary is-sm" href="{{ route('admin.contacts.persons.create') }}">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.contacts.new')</a>
                 @endif
             </div>
         </div>
@@ -92,7 +92,7 @@
                         <td class="ws-muted ws-nowrap">{{ $person->user?->name ?? trans('workspace::app.common.unassigned') }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="7"><div class="ws-empty"><p>@lang('workspace::app.contacts.empty')</p></div></td></tr>
+                    <tr><td colspan="7"><div class="ws-empty"><p>{{ collect(request()->except(['page', 'sort', 'direction']))->filter(fn ($v) => $v !== null && $v !== '')->isEmpty() ? trans('workspace::app.contacts.none') : trans('workspace::app.contacts.empty') }}</p></div></td></tr>
                 @endforelse
             </tbody>
         </table>

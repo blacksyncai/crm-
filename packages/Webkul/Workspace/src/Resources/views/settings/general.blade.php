@@ -51,7 +51,9 @@
                     @else
                         <strong>@lang('workspace::app.settings.general.email-missing')</strong>
                     @endif
-                    <p>@lang('workspace::app.settings.general.from'): {{ $fromName }} &lt;{{ $fromAddress }}&gt;</p>
+                    @unless (str_contains((string) $fromAddress, 'krayincrm.com') || str_contains((string) $fromAddress, 'example.com'))
+                        <p>@lang('workspace::app.settings.general.from'): {{ $fromName }} &lt;{{ $fromAddress }}&gt;</p>
+                    @endunless
                 </div>
             </div>
             @if (! $mailEnabled)

@@ -80,7 +80,7 @@
                 </div>
             </div>
         @empty
-            <div class="ws-empty"><p>@lang('workspace::app.activities.empty')</p></div>
+            <div class="ws-empty"><p>{{ collect(request()->except(['page', 'sort', 'direction']))->filter(fn ($v) => $v !== null && $v !== '')->isEmpty() ? trans('workspace::app.activities.none') : trans('workspace::app.activities.empty') }}</p></div>
         @endforelse
 
         @include('workspace::partials.pagination', ['paginator' => $activities])

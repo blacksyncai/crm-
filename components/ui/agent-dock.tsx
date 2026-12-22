@@ -127,7 +127,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     window.addEventListener('ws-agent-open', openFromPage);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('ws-agent-open', openFromPage); };
   }, [open]);
-  React.useEffect(() => { if (open) { setMounted(true); requestAnimationFrame(() => field.current?.focus()); } else { hush(); stopMic(true); } }, [open, hush]);
+  React.useEffect(() => { if (open) { setMounted(true); try { localStorage.setItem('ws-jarvis-met', '1'); } catch { /* ignore */ } requestAnimationFrame(() => field.current?.focus()); } else { hush(); stopMic(true); } }, [open, hush]);
 
   const after = (state: ParticleAgentState, ms: number) => {
     if (settle.current) clearTimeout(settle.current);
