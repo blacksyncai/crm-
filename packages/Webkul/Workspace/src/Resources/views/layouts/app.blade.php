@@ -134,6 +134,11 @@
 @endforeach
 
 @include('workspace::partials.scripts')
+@if (! request()->boolean('panel') && $wsUser)
+    <div id="ws-agent"></div>
+    <script type="application/json" id="ws-agent-config">{!! json_encode(['briefUrl' => route('admin.workspace.agent.brief'), 'askUrl' => route('admin.workspace.agent.ask'), 'tasksUrl' => route('admin.workspace.tasks.store'), 'userName' => $wsUser->name, 'aiReady' => app(\Webkul\Workspace\Ai\Mistral::class)->configured()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+    @vite(['resources/js/agent-dock.tsx'], 'build')
+@endif
 @include('workspace::partials.phone-script')
 
 @if (session('success') || session('error') || session('warning'))

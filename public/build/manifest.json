@@ -3,6 +3,18 @@
     "file": "assets/_commonjsHelpers-CqkleIqs.js",
     "name": "_commonjsHelpers"
   },
+  "_arrow-up-CPkB0FwZ.js": {
+    "file": "assets/arrow-up-CPkB0FwZ.js",
+    "name": "arrow-up",
+    "imports": [
+      "_index-Bk8vT4bD.js",
+      "_x-iMidCKxc.js"
+    ],
+    "dynamicImports": [
+      "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
+      "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs"
+    ]
+  },
   "_index-Bk8vT4bD.js": {
     "file": "assets/index-Bk8vT4bD.js",
     "name": "index",
@@ -10,48 +22,70 @@
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },
-  "_measure-BYyhKhJf.js": {
-    "file": "assets/measure-BYyhKhJf.js",
+  "_measure-Cs0lv-Xh.js": {
+    "file": "assets/measure-Cs0lv-Xh.js",
     "name": "measure",
     "imports": [
-      "resources/js/dashboard.tsx"
+      "_arrow-up-CPkB0FwZ.js"
     ]
   },
-  "_utils-CXPZglEU.js": {
-    "file": "assets/utils-CXPZglEU.js",
+  "_motion-value-C4yO7BvJ.js": {
+    "file": "assets/motion-value-C4yO7BvJ.js",
+    "name": "motion-value",
+    "imports": [
+      "_arrow-up-CPkB0FwZ.js"
+    ]
+  },
+  "_sparkles-CvoYp9px.js": {
+    "file": "assets/sparkles-CvoYp9px.js",
+    "name": "sparkles",
+    "imports": [
+      "_x-iMidCKxc.js"
+    ]
+  },
+  "_utils-Cllhpv4o.js": {
+    "file": "assets/utils-Cllhpv4o.js",
     "name": "utils",
+    "imports": [
+      "_x-iMidCKxc.js"
+    ]
+  },
+  "_x-iMidCKxc.js": {
+    "file": "assets/x-iMidCKxc.js",
+    "name": "x",
     "imports": [
       "_index-Bk8vT4bD.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-D-FaoI9c.js",
+    "file": "assets/drag-measure-CB4m3rHt.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "resources/js/dashboard.tsx",
-      "_measure-BYyhKhJf.js",
+      "_arrow-up-CPkB0FwZ.js",
+      "_motion-value-C4yO7BvJ.js",
+      "_measure-Cs0lv-Xh.js",
       "_index-Bk8vT4bD.js",
       "__commonjsHelpers-CqkleIqs.js",
-      "_utils-CXPZglEU.js"
+      "_x-iMidCKxc.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-4pqQLaNs.js",
+    "file": "assets/layout-fetched-5txC3fVA.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "resources/js/dashboard.tsx",
-      "_measure-BYyhKhJf.js",
+      "_arrow-up-CPkB0FwZ.js",
+      "_measure-Cs0lv-Xh.js",
       "__commonjsHelpers-CqkleIqs.js",
-      "_utils-CXPZglEU.js"
+      "_x-iMidCKxc.js"
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-RDIu2x8Q.css",
+    "file": "assets/dashboard-CcfqGwlW.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -60,6 +94,19 @@
     "src": "resources/css/real-estate.css",
     "isEntry": true
   },
+  "resources/js/agent-dock.tsx": {
+    "file": "assets/agent-dock-C0Fup7Y5.js",
+    "name": "agent-dock",
+    "src": "resources/js/agent-dock.tsx",
+    "isEntry": true,
+    "imports": [
+      "_index-Bk8vT4bD.js",
+      "_arrow-up-CPkB0FwZ.js",
+      "_sparkles-CvoYp9px.js",
+      "_x-iMidCKxc.js",
+      "__commonjsHelpers-CqkleIqs.js"
+    ]
+  },
   "resources/js/clerk-auth.ts": {
     "file": "assets/clerk-auth-CAt4AVpK.js",
     "name": "clerk-auth",
@@ -67,28 +114,29 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-CvR-As3h.js",
+    "file": "assets/dashboard-BJvqnD9J.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "_utils-CXPZglEU.js",
+      "_utils-Cllhpv4o.js",
+      "_arrow-up-CPkB0FwZ.js",
+      "_x-iMidCKxc.js",
+      "_motion-value-C4yO7BvJ.js",
       "__commonjsHelpers-CqkleIqs.js"
-    ],
-    "dynamicImports": [
-      "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
-      "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs"
     ]
   },
   "resources/js/inbox.tsx": {
-    "file": "assets/inbox-DekH4RCu.js",
+    "file": "assets/inbox-D1PceQS4.js",
     "name": "inbox",
     "src": "resources/js/inbox.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "_utils-CXPZglEU.js",
+      "_utils-Cllhpv4o.js",
+      "_x-iMidCKxc.js",
+      "_sparkles-CvoYp9px.js",
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },

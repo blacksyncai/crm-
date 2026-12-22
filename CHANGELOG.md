@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] An agent sits in the corner of every workspace page (click it, or press Ctrl/⌘+J). It tells you what needs attention (overdue tasks and calls, hot BlackSync calls with no follow-up, today's schedule, missed calls, untouched leads, deals gone quiet and connections that need you), drafts follow-up emails that open in the lead's composer for you to review and send, and proposes tasks with a due date that you add with one click. It never sends, deletes or spends anything.
+
 * [feature] The dashboard has a Reminders card with your open tasks from the Tasks board: check them off, add one with +, double-click to rename, drag to reorder, and delete with a few seconds to undo. Every change saves to the CRM task.
 
 * [bug] Google Calendar sync now says why it failed (the Calendar API turned off in Google Cloud, calendar permission not granted, or sign-in expired) instead of a generic error, and gets a fresh token once when Google reports the old one expired.

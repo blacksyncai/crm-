@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
+use Webkul\Workspace\Http\Controllers\AgentController;
 use Webkul\Workspace\Http\Controllers\AiController;
 use Webkul\Workspace\Http\Controllers\AssetController;
 use Webkul\Workspace\Http\Controllers\BlacksyncTokenController;
@@ -78,6 +79,9 @@ Route::controller(LeadController::class)->prefix('leads')->group(function () {
 });
 
 Route::post('leads/{id}/emails', [EmailController::class, 'send'])->name('admin.workspace.leads.email');
+
+Route::post('agent/brief', [AgentController::class, 'brief'])->middleware('throttle:30,1')->name('admin.workspace.agent.brief');
+Route::post('agent/ask', [AgentController::class, 'ask'])->middleware('throttle:30,1')->name('admin.workspace.agent.ask');
 
 Route::controller(AiController::class)->prefix('ai')->group(function () {
     Route::post('leads/{id}/brief', 'brief')->name('admin.workspace.ai.brief');

@@ -83,6 +83,7 @@ return [
             'admin.workspace.conversations.read',
             'admin.workspace.leads.email', 'admin.workspace.mail.compose', 'admin.workspace.mail.modify', 'admin.workspace.mail.analyze', 'admin.workspace.mail.action', 'admin.workspace.mail.draft',
             'admin.workspace.ai.draft',
+            'admin.workspace.agent.brief', 'admin.workspace.agent.ask',
             'admin.workspace.ai.rewrite',
             'admin.workspace.blacksync.scan',
         ],

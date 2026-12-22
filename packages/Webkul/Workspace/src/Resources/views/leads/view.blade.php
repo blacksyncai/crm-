@@ -463,6 +463,19 @@
         setTimeout(() => { button.innerHTML = label; button.disabled = false; }, 4000);
     });
 
+    // A draft from the agent opens in the email composer for review; nothing is sent until Send.
+    try {
+        const agentDraft = JSON.parse(sessionStorage.getItem('ws-agent-draft') || 'null');
+        if (agentDraft && agentDraft.path === location.pathname) {
+            sessionStorage.removeItem('ws-agent-draft');
+            document.querySelector('[data-ws-composer-tab][data-type="email"]')?.click();
+            const set = (selector, value) => { const el = document.querySelector(selector); if (el && value) { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+            set('#ws-email-to', agentDraft.to); set('#ws-email-subject', agentDraft.subject); set('.ws-composer-body textarea[name=body]', agentDraft.body);
+            document.querySelector('.ws-composer-body textarea[name=body]')?.scrollIntoView({ block: 'center' });
+            window.ws?.toast?.('Draft from the agent. Review it, then press Send.');
+        }
+    } catch (e) {}
+
     // Notes save in place, so an open transcript or a playing recording isn't lost.
     document.querySelectorAll('.ws-cc-notes').forEach(form => form.addEventListener('submit', async event => {
         event.preventDefault();
