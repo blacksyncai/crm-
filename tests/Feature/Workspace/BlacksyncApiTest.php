@@ -149,7 +149,7 @@ it('logs an AI call once per external_id and shows it with its transcript and in
 
     $companyId = Person::find($person['id'])->organization_id;
     $this->actingAs($user, 'user')->get(route('admin.workspace.leads.view', $companyId))->assertOk()
-        ->assertSee('AI call: Booked')->assertSee('Customer: Hi there, send me a quote')->assertSee('https://blacksync.si/calls/1');
+        ->assertSee('Outbound AI call · Maya Client')->assertSee('Interested')->assertSee('Wants a quote.')->assertSee('Hi there, send me a quote')->assertSee('https://blacksync.si/calls/1');
 });
 
 it('pages with an opaque cursor and rate limits with Retry-After', function () {

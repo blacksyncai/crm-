@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Activity\Repositories\FileRepository;
@@ -19,9 +20,11 @@ use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\Lead\Repositories\SourceRepository;
 use Webkul\Lead\Repositories\TypeRepository;
+use Webkul\Workspace\Jobs\ImportBlacksyncCalls;
 use Webkul\Workspace\Models\AiBriefProxy;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Platform\AttributionService;
+use Webkul\Workspace\Platform\BlacksyncCallHistory;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\AttributionRepository;
 use Webkul\Workspace\Repositories\CommunicationRepository;
@@ -168,6 +171,13 @@ class LeadController extends Controller
 
         $statusId = $this->leadStatusRepository->statusMap([$organization->id])[$organization->id] ?? null;
 
+        // Past BlackSync AI calls to this lead's numbers come in the background, at most every few hours.
+        $callHistory = app(BlacksyncCallHistory::class);
+        $blacksyncConnected = (bool) $callHistory->connection();
+        if ($blacksyncConnected && $organization->persons->isNotEmpty() && ! $callHistory->fresh($id)) {
+            ImportBlacksyncCalls::dispatch($id)->afterResponse();
+        }
+
         return view('workspace::leads.view', [
             'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
             'industry' => app(IndustryRepository::class)->companyMap([$id])->get($id),
@@ -180,6 +190,7 @@ class LeadController extends Controller
             'schemas' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'object_schema')->get(),
             'voiceAgents' => app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'voice_agent')->where('status', 'active')->get(),
             'communications' => $communications,
+            'blacksyncConnected' => $blacksyncConnected,
             'mailboxes' => app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'mailbox')->where('user_id', $this->currentUser()->id)->get(),
             'opportunityProfiles' => app(OpportunityProfileRepository::class)->getModel()->newQuery()->whereIn('lead_id', $opportunityIds)->get()->keyBy('lead_id'),
             'stageHistory' => DB::table('workspace_stage_history')->whereIn('lead_id', $opportunityIds)->orderByDesc('entered_at')->limit(100)->get(),
@@ -196,6 +207,24 @@ class LeadController extends Controller
             'brief' => AiBriefProxy::modelClass()::query()->with('generator')->find($organization->id),
             'blacksyncFit' => BlacksyncFitProxy::modelClass()::query()->find($organization->id),
         ]);
+    }
+
+    /** Looks up this lead's BlackSync AI call history now, from the Calls tab. */
+    public function blacksyncCalls(int $id, BlacksyncCallHistory $history)
+    {
+        $organization = $this->organizationRepository->findOrFail($id);
+        $this->ensureOwnerVisible($organization->user_id);
+        abort_unless($history->connection(), 422, 'Connect your BlackSync account first: Settings → BlackSync voice platform.');
+        try {
+            $result = $history->import($id);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'BlackSync could not be reached just now. Try again in a minute.'], 502);
+        }
+        $message = $result['added'] ? 'Added '.$result['added'].' BlackSync '.Str::plural('call', $result['added']).'.' : ($result['found'] ? 'Every BlackSync call to this lead is already here.' : 'BlackSync has no calls to this lead\'s numbers.');
+
+        return response()->json(['ok' => true, 'added' => $result['added'], 'message' => $message]);
     }
 
     /**

@@ -303,6 +303,11 @@ class BlacksyncApiController extends BaseController
                 $existing = empty($input['external_id']) ? null : app(ActivityRepository::class)->getModel()->newQuery()
                     ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(additional, '$.external_id')) = ?", [$input['external_id']])->lockForUpdate()->first();
                 if ($existing) {
+                    // Notes people wrote on the call in the CRM survive BlackSync resending it.
+                    $kept = (json_decode((string) $existing->getRawOriginal('additional'), true) ?: [])['notes'] ?? null;
+                    if (is_string($kept) && $kept !== '') {
+                        $values['additional'] = json_encode(['notes' => $kept] + (json_decode($values['additional'], true) ?: []), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    }
                     $existing->fill($values)->save();
                     $activity = $existing;
                 } else {

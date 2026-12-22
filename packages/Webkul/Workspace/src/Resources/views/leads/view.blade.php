@@ -10,6 +10,12 @@
     $defaultFrom = now()->addDay()->setTime(10, 0)->format('Y-m-d\TH:i');
     // Last 10 digits of each contact number → name (pairs first: flatMap would renumber numeric keys).
     $phoneNames = $organization->persons->flatMap(fn ($person) => collect($person->contact_numbers)->pluck('value')->filter()->map(fn ($number) => [substr(preg_replace('/\D/', '', (string) $number), -10), $person->name]))->filter(fn ($pair) => strlen($pair[0]) >= 7)->mapWithKeys(fn ($pair) => [$pair[0] => $pair[1]])->all();
+    $calls = \Webkul\Workspace\Services\CallRecords::forLead($profileActivities, $communications, $phoneNames);
+    $callsByKey = $calls->keyBy('key');
+    $texts = $communications->where('kind', '!=', 'call');
+    $callFeed = $calls->map(fn ($call) => ['call' => $call, 'at' => $call['at']])
+        ->concat($texts->map(fn ($text) => ['text' => $text, 'at' => $text->created_at]))->sortByDesc(fn ($row) => $row['at']?->getTimestamp() ?? 0)->values();
+    $latestCall = $calls->first(fn ($call) => $call['connected'] && ($call['summary'] || $call['transcript'] || $call['recording'] || $call['notes'] !== '')) ?? $calls->first();
     $defaultTo = now()->addDay()->setTime(10, 30)->format('Y-m-d\TH:i');
 @endphp
 
@@ -156,7 +162,8 @@
                 @php
                     $emailOptions = $organization->persons->flatMap(fn ($person) => collect($person->emails)->pluck('value')->filter()->map(fn ($email) => ['email' => $email, 'person' => $person]))->values();
                 @endphp
-                <div class="ws-composer" data-ws-composer>
+                <div class="ws-composer is-collapsed" data-ws-composer>
+                    <button type="button" class="ws-composer-launch" data-ws-composer-launch>@include('workspace::partials.icon', ['name' => 'note', 'size' => 15]) <span>Write a note, log a call, add a task…</span></button>
                     <div class="ws-composer-tabs">
                         <button type="button" class="ws-composer-tab is-active" data-ws-composer-tab data-type="note" data-done="1" data-schedule="0" data-title="0" data-placeholder="@lang('workspace::app.leads.view.composer.note-placeholder')">@include('workspace::partials.icon', ['name' => 'note', 'size' => 14]) @lang('workspace::app.leads.view.composer.note')</button>
                         <button type="button" class="ws-composer-tab" data-ws-composer-tab data-type="call" data-done="1" data-schedule="0" data-title="0" data-placeholder="@lang('workspace::app.leads.view.composer.call-placeholder')">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) @lang('workspace::app.leads.view.composer.call')</button>
@@ -267,18 +274,30 @@
                 </div>
             @endif
 
+            @if ($latestCall)
+                <section class="ws-latest-call" aria-label="Latest call">
+                    <div class="ws-latest-call-head"><span>Latest call</span>@if ($calls->count() > 1)<button type="button" class="ws-link" data-ws-tab-go="calls">All {{ $calls->count() }} calls</button>@endif</div>
+                    @include('workspace::leads._call', ['call' => $latestCall, 'variant' => 'hero'])
+                </section>
+            @endif
+
             <nav class="ws-profile-tabs" role="tablist" aria-label="Company history">
                 <button type="button" role="tab" data-ws-tab="activity" class="is-active">@include('workspace::partials.icon', ['name' => 'bolt', 'size' => 14]) Activity</button>
                 <button type="button" role="tab" data-ws-tab="emails">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14]) Emails <span>{{ number_format($emailCount) }}</span></button>
-                <button type="button" role="tab" data-ws-tab="calls">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) Calls & texts <span>{{ $communications->count() }}</span></button>
+                <button type="button" role="tab" data-ws-tab="calls">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) Calls & texts <span>{{ $callFeed->count() }}</span></button>
                 <button type="button" role="tab" data-ws-tab="files">@include('workspace::partials.icon', ['name' => 'paperclip', 'size' => 14]) Files <span>{{ $files->count() }}</span></button>
             </nav>
             <section data-ws-tab-panel="emails" role="tabpanel" hidden>@include('workspace::leads._emails')</section>
             <section data-ws-tab-panel="calls" role="tabpanel" hidden>
-                <div class="ws-tab-toolbar"><input class="ws-input" type="search" data-ws-list-search="calls" placeholder="Search calls, numbers, transcripts"><span class="ws-spacer"></span>@if ($canEdit)<button type="button" class="ws-btn is-sm is-primary" data-ws-open="ws-call">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 13]) Call</button><button type="button" class="ws-btn is-sm" data-ws-open="ws-sms">@include('workspace::partials.icon', ['name' => 'chat', 'size' => 13]) Text</button>@endif</div>
+                <div class="ws-tab-toolbar"><input class="ws-input" type="search" data-ws-list-search="calls" placeholder="Search calls, numbers, transcripts"><span class="ws-spacer"></span>@if ($canEdit)<button type="button" class="ws-btn is-sm is-primary" data-ws-open="ws-call">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 13]) Call</button><button type="button" class="ws-btn is-sm" data-ws-open="ws-sms">@include('workspace::partials.icon', ['name' => 'chat', 'size' => 13]) Text</button>@if ($blacksyncConnected)<button type="button" class="ws-btn is-sm" data-ws-blacksync-calls="{{ route('admin.workspace.leads.blacksync_calls', $organization->id) }}" title="Look up past BlackSync AI calls to this lead's numbers">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 13]) Check BlackSync</button>@endif @endif</div>
+                @unless ($blacksyncConnected)<p class="ws-help ws-cc-connect">BlackSync AI calls show up here on their own once BlackSync has logged them. To also bring in calls made before this contact was in the CRM, connect your BlackSync account in <a class="ws-link" href="{{ route('admin.workspace.native.index') }}" target="_top">Settings → BlackSync voice platform</a>.</p>@endunless
                 <div data-ws-list="calls">
-                    @forelse ($communications as $message)
-                        @include('workspace::leads._communication', ['message' => $message])
+                    @forelse ($callFeed as $row)
+                        @if (isset($row['call']))
+                            @include('workspace::leads._call', ['call' => $row['call'], 'variant' => 'list'])
+                        @else
+                            @include('workspace::leads._communication', ['message' => $row['text']])
+                        @endif
                     @empty
                         <div class="ws-empty" style="padding: 40px 0;"><div class="ws-empty-icon">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 24])</div><p>No calls or texts yet. Calls placed from the CRM are logged here with their recording, transcript and AI summary.</p></div>
                     @endforelse
@@ -300,8 +319,14 @@
                 </div>
 
                 @forelse ($timeline as $entry)
-                    @if ($entry['kind'] === 'communication')
+                    {{-- The latest call already sits above the tabs. --}}
+                    @continue($latestCall && $entry['kind'] !== 'email' && ($latestCall['key'] === ($entry['kind'] === 'communication' ? 'c' : 'a').$entry['record']->id))
+                    @if ($entry['kind'] === 'communication' && $callsByKey->has('c'.$entry['record']->id))
+                        @include('workspace::leads._call', ['call' => $callsByKey['c'.$entry['record']->id], 'variant' => 'timeline'])
+                    @elseif ($entry['kind'] === 'communication')
                         @include('workspace::leads._communication', ['message' => $entry['record']])
+                    @elseif ($entry['kind'] === 'activity' && $callsByKey->has('a'.$entry['record']->id))
+                        @include('workspace::leads._call', ['call' => $callsByKey['a'.$entry['record']->id], 'variant' => 'timeline'])
                     @elseif ($entry['kind'] === 'email')
                         @php $email = $entry['record']; @endphp
                         <div class="ws-event" data-ws-timeline-kind="email">
@@ -393,6 +418,64 @@
         const empty = list.querySelector('[data-ws-list-empty]');
         if (empty) empty.hidden = shown > 0 || !list.querySelector('[data-ws-search-text]');
     }
+})();
+</script>
+<script>
+(() => {
+    // The composer stays one line until someone writes.
+    const composer = document.querySelector('[data-ws-composer]');
+    const expand = () => composer?.classList.remove('is-collapsed');
+    document.addEventListener('click', event => { if (event.target.closest('[data-ws-compose], [data-ws-composer-tab]')) expand(); }, true);
+    composer?.querySelector('[data-ws-composer-launch]')?.addEventListener('click', () => { expand(); composer.querySelector('[data-ws-activity-form] textarea')?.focus(); });
+
+    // Call cards: player, playback speed, transcript search, notes saved message.
+    const fmt = s => !isFinite(s) ? '0:00' : Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+    const icons = { play: @json(view('workspace::partials.icon', ['name' => 'play', 'size' => 16])->render()), pause: @json(view('workspace::partials.icon', ['name' => 'pause', 'size' => 16])->render()) };
+    document.querySelectorAll('[data-ws-player]').forEach(player => {
+        const audio = player.querySelector('audio'), play = player.querySelector('[data-ws-play]'), seek = player.querySelector('[data-ws-seek]'), fill = player.querySelector('[data-ws-fill]'), time = player.querySelector('[data-ws-time]'), speed = player.querySelector('[data-ws-speed]');
+        const paint = () => { const p = audio.duration ? audio.currentTime / audio.duration : 0; seek.value = Math.round(p * 1000); fill.style.width = (p * 100) + '%'; time.textContent = fmt(audio.currentTime) + (audio.duration ? ' / ' + fmt(audio.duration) : ''); };
+        play.addEventListener('click', () => {
+            if (audio.paused) { document.querySelectorAll('[data-ws-player] audio').forEach(other => other !== audio && other.pause()); audio.play().catch(() => { player.classList.add('is-error'); time.textContent = 'Recording unavailable'; }); } else audio.pause();
+        });
+        audio.addEventListener('play', () => { play.innerHTML = icons.pause; player.classList.add('is-playing'); });
+        audio.addEventListener('pause', () => { play.innerHTML = icons.play; player.classList.remove('is-playing'); });
+        audio.addEventListener('timeupdate', paint); audio.addEventListener('loadedmetadata', paint);
+        audio.addEventListener('error', () => { player.classList.add('is-error'); time.textContent = 'Recording unavailable'; });
+        seek.addEventListener('input', () => { if (audio.duration) { audio.currentTime = seek.value / 1000 * audio.duration; paint(); } else { audio.preload = 'metadata'; audio.load(); } });
+        speed.addEventListener('click', () => { const next = { 1: 1.5, 1.5: 2, 2: 1 }[audio.playbackRate] || 1; audio.playbackRate = next; speed.textContent = next + '×'; });
+    });
+    document.querySelectorAll('[data-ws-cc-find]').forEach(input => input.addEventListener('input', () => {
+        const q = input.value.trim().toLowerCase();
+        input.closest('.ws-cc-transcript').querySelectorAll('.ws-cc-turn').forEach(turn => {
+            const hit = q && turn.textContent.toLowerCase().includes(q);
+            turn.classList.toggle('is-hit', !!hit); turn.classList.toggle('is-dim', !!q && !hit);
+        });
+        input.closest('.ws-cc-transcript').querySelector('.is-hit')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }));
+    document.querySelector('[data-ws-blacksync-calls]')?.addEventListener('click', async event => {
+        const button = event.currentTarget; button.disabled = true; const label = button.innerHTML; button.textContent = 'Checking BlackSync…';
+        try {
+            const response = await fetch(button.dataset.wsBlacksyncCalls, { method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '' }, credentials: 'same-origin' });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok && data.added) { sessionStorage.setItem('ws-toast', data.message); location.hash = 'calls'; location.reload(); return; }
+            button.textContent = data.message || 'BlackSync could not be reached.';
+        } catch (e) { button.textContent = 'BlackSync could not be reached.'; }
+        setTimeout(() => { button.innerHTML = label; button.disabled = false; }, 4000);
+    });
+
+    // Notes save in place, so an open transcript or a playing recording isn't lost.
+    document.querySelectorAll('.ws-cc-notes').forEach(form => form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const label = form.querySelector('[data-ws-cc-saved]'), button = form.querySelector('[type=submit]');
+        button.disabled = true; label.textContent = 'Saving…';
+        try {
+            const response = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: new FormData(form), credentials: 'same-origin' });
+            if (!response.ok) throw new Error();
+            label.textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            form.closest('[data-ws-cc-notes]')?.querySelector('summary')?.classList.toggle('has-notes', form.notes.value.trim() !== '');
+        } catch (e) { label.textContent = 'Not saved. Try again.'; }
+        button.disabled = false;
+    }));
 })();
 </script>
 <script>document.addEventListener('DOMContentLoaded',()=>{const type=new URL(location.href).searchParams.get('compose');if(['note','email','lunch','meeting'].includes(type)){document.querySelector(`[data-ws-composer-tab][data-type="${type}"]`)?.click();document.querySelector('[data-ws-composer]')?.scrollIntoView({block:'start'})}});</script>

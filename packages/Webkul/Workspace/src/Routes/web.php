@@ -200,6 +200,7 @@ Route::controller(PhoneController::class)->prefix('phone')->group(function () {
 Route::post('leads/{id}/communicate', [TelephonyController::class, 'send'])->whereNumber('id')->name('admin.workspace.communications.send');
 Route::post('calls/{id}/transcript', [TelephonyController::class, 'transcript'])->whereNumber('id')->name('admin.workspace.communications.transcript');
 Route::post('calls/{id}/outcome', [CallOutcomeController::class, 'update'])->whereNumber('id')->name('admin.workspace.calls.outcome');
+Route::post('calls/{kind}/{id}/notes', [CallOutcomeController::class, 'notes'])->whereIn('kind', ['activity', 'communication'])->whereNumber('id')->name('admin.workspace.calls.notes');
 Route::get('calls/recent-outcome', [CallOutcomeController::class, 'recent'])->name('admin.workspace.calls.recent');
 Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->name('admin.workspace.phone_numbers.index');
 Route::post('settings/phone-numbers/select', [PhoneNumberController::class, 'select'])->name('admin.workspace.phone_numbers.select');
@@ -215,6 +216,7 @@ Route::post('settings/ai-connections', [McpController::class, 'createKey'])->nam
 Route::delete('settings/ai-connections/{id}', [McpController::class, 'revoke'])->whereNumber('id')->name('admin.workspace.mcp.revoke');
 Route::put('settings/ai-connections/{id}/access', [McpController::class, 'updateAccess'])->whereNumber('id')->name('admin.workspace.mcp.access');
 
+Route::post('leads/{id}/blacksync-calls', [LeadController::class, 'blacksyncCalls'])->whereNumber('id')->middleware('throttle:20,1')->name('admin.workspace.leads.blacksync_calls');
 Route::post('leads/{id}/important', [PlatformController::class, 'important'])->whereNumber('id')->name('admin.workspace.leads.important');
 
 Route::controller(OpportunityAgentController::class)->prefix('blacksync')->group(function () {

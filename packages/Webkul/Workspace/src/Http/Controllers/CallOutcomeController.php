@@ -42,6 +42,37 @@ class CallOutcomeController extends Controller
             : back()->with('success', $message);
     }
 
+    /** Saves a person's notes on a call: a BlackSync AI call (an activity) or a CRM phone call. */
+    public function notes(string $kind, int $id)
+    {
+        $notes = (string) (request()->validate(['notes' => 'nullable|string|max:20000'])['notes'] ?? '');
+        if ($kind === 'communication') {
+            $call = $this->call($id);
+            $call->data = array_merge($call->data ?? [], ['notes' => $notes]);
+            $call->save();
+        } else {
+            $activity = DB::table('activities')->where('type', 'call')->where('id', $id)->first();
+            abort_unless($activity, 404);
+            $owners = DB::table('workspace_organization_activities as l')->join('organizations as o', 'o.id', '=', 'l.organization_id')
+                ->where('l.activity_id', $id)->pluck('o.user_id')->push($activity->user_id)->all();
+            $userIds = $this->authorizedUserIds();
+            abort_if($userIds !== null && ! array_intersect($owners, $userIds), 401, trans('admin::app.errors.unauthorized'));
+            $extra = json_decode((string) $activity->additional, true) ?: [];
+            if (str_starts_with((string) ($extra['external_id'] ?? ''), 'blacksync-call-') || isset($extra['outcome_label'])) {
+                $extra['notes'] = $notes;
+                DB::table('activities')->where('id', $id)->update(['additional' => json_encode($extra, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'updated_at' => now()]);
+            } else {
+                // A call someone logged by hand keeps its notes in the comment, as the composer wrote them.
+                DB::table('activities')->where('id', $id)->update(['comment' => $notes, 'updated_at' => now()]);
+            }
+        }
+        AttributionService::audit('call.notes_saved', $kind, $id, ['length' => mb_strlen($notes)]);
+
+        return request()->expectsJson()
+            ? response()->json(['ok' => true, 'message' => 'Notes saved.'])
+            : back()->with('success', 'Notes saved.');
+    }
+
     /** The call this person just finished, so the phone panel can ask how it went. */
     public function recent()
     {

@@ -2,7 +2,7 @@
 @php
     $lastTouch = $timeline->first(fn ($entry) => $entry['kind'] !== 'activity' || $entry['record']->type !== 'system')['at'] ?? null;
     $nextTask = $tasks->first();
-    $callCount = $communications->where('kind', 'call')->count();
+    $callCount = isset($calls) ? $calls->count() : $communications->where('kind', 'call')->count();
 @endphp
 <header class="ws-profile-head">
     <div class="ws-profile-id">

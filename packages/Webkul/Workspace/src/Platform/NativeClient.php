@@ -12,7 +12,7 @@ class NativeClient
 {
     public const BASE = 'https://blacksync.si';
 
-    public const READ = ['get_started', 'list_agents', 'get_agent', 'list_campaigns', 'get_campaign', 'list_calls', 'get_call', 'get_analytics', 'list_phone_numbers', 'list_contacts', 'get_contact', 'list_meetings'];
+    public const READ = ['get_started', 'list_agents', 'get_agent', 'list_campaigns', 'get_campaign', 'list_calls', 'get_call', 'get_analytics', 'list_phone_numbers', 'list_contacts', 'get_contact', 'list_meetings', 'search'];
 
     public const WRITE = ['start_campaign', 'pause_campaign', 'bulk_update_contacts', 'add_contacts'];
 

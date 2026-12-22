@@ -4,6 +4,14 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Calls on a lead file are now one call card each, wherever they came from (BlackSync AI, the CRM phone, or logged by hand): the recording player comes first (play, seek, 1×/1.5×/2× speed, download), then the summary, the meeting booked and the agreed next step in the contact's own words, then Notes, a searchable transcript shown as a conversation, and the details the AI collected. The latest call sits at the top of the file, and the Calls & texts tab and call count now include BlackSync AI calls.
+
+* [feature] Notes can be written on any call and save in place; BlackSync resending a call keeps them.
+
+* [feature] Past BlackSync AI calls come into lead files: with a BlackSync account connected under Settings → BlackSync voice platform, opening a lead (and a half-hourly run, `workspace:blacksync-calls`) looks up its phone numbers in BlackSync and adds calls the CRM doesn't have yet, with summary, outcome and transcript. A Check BlackSync button in the Calls tab does it on demand.
+
+* [enhancement] The lead file is less cramped: one-row stats, a one-line composer that opens when you write, and a narrower side column in the lead drawer.
+
 * [feature] Real Estate gets free Realtor.com data through HomeHarvest (our fork, blacksyncai/lead-finder-re): address lookups and Get property details fill in the value estimate, facts, listing status and sale and tax history at no cost, and a new Pull listings button adds for-sale, pending, sold, for-rent or expired & withdrawn listings for a city or ZIP. RentCast remains for owners of record.
 
 * [feature] Incoming calls pop up a caller card over whatever page is open: for a known number it shows the person, company, owner, open deals, the last call's outcome and summary and the next task, with Open file, Decline and Answer; an unknown number shows the number with "No contact".
