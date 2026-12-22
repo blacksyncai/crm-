@@ -73,6 +73,9 @@ it('fills the form from the wording', function () {
     $note = app(AgentActions::class)->propose('add_note', [], $org, 'add a note to them: wants a quote by Friday');
     expect($note['fields'][0]['value'])->toContain('wants a quote by Friday');
 
+    $call = fn (string $text) => collect(app(AgentActions::class)->propose('log_call', ['direction' => 'inbound'], $org, $text)['fields'])->pluck('value', 'name')['direction'];
+    expect($call('log a call with them, wants pricing'))->toBe('outbound')->and($call('Dana called me back about pricing'))->toBe('inbound');
+
     expect(AgentActions::guess('I just spoke with Dana, she wants a demo'))->toBe('log_call')
         ->and(AgentActions::guess('move the Harbor deal to negotiation'))->toBe('update_deal')
         ->and(AgentActions::guess('change Dana\'s email to new@example.test'))->toBe('update_contact');

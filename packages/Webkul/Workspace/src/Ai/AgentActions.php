@@ -115,7 +115,7 @@ class AgentActions
             ],
             'log_call' => [
                 $this->field('person_id', 'With', 'select', (string) ($person?->id ?? ''), false, array_merge([['value' => '', 'label' => 'Someone at '.$lead->name]], $people)),
-                $this->field('direction', 'Direction', 'select', $v('direction') === 'inbound' ? 'inbound' : 'outbound', true, [['value' => 'outbound', 'label' => 'I called them'], ['value' => 'inbound', 'label' => 'They called me']]),
+                $this->field('direction', 'Direction', 'select', preg_match('/\b(called me|called us|called in|rang me|inbound|they called|(he|she) called|returned my call|call(ed)? back)\b/i', $text) ? 'inbound' : 'outbound', true, [['value' => 'outbound', 'label' => 'I called them'], ['value' => 'inbound', 'label' => 'They called me']]),
                 $this->field('summary', 'What happened', 'textarea', $v('summary') ?: $v('note') ?: $this->stripCommand($text, $lead?->name), true),
             ],
             'create_deal' => [
