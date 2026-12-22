@@ -24,7 +24,7 @@ class PipelineController extends Controller
         $pipelines = $this->pipelines->getModel()->with('stages')->get();
         $stageCounts = DB::table('leads')->whereNotNull('lead_pipeline_stage_id')->groupBy('lead_pipeline_stage_id')->pluck(DB::raw('count(*)'), 'lead_pipeline_stage_id');
         $old = old('_pipeline_key');
-        $selected = $old ?? ($template || request()->has('new') ? 'new' : (string) (request('pipeline') ?: $pipelines->first()?->id ?? 'new'));
+        $selected = $old ?? ($template || request()->has('new') ? 'new' : (string) (request('pipeline') ?: ($pipelines->firstWhere('is_default', true) ?? $pipelines->first())?->id ?? 'new'));
 
         return view('workspace::pipelines.index', ['template' => $template, 'templateStages' => $templateStages, 'pipelines' => $pipelines, 'stageCounts' => $stageCounts, 'selected' => $selected]);
     }
