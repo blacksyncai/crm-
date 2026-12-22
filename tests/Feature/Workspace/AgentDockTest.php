@@ -160,7 +160,7 @@ it('transcribes a voice recording with Mistral, falling back to Cartesia', funct
     ]);
     $audio = UploadedFile::fake()->createWithContent('jarvis.m4a', str_repeat("\0", 2000))->mimeType('audio/mp4');
 
-    test()->actingAs(getDefaultAdmin(), 'user')
+    test()->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
         ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio, 'language' => 'en'], ['Accept' => 'application/json'])
         ->assertOk()->assertJsonPath('text', 'what needs my attention');
 
@@ -172,7 +172,7 @@ it('says plainly when no transcription service can be reached', function () {
     config(['workspace.ai.key' => null, 'workspace.voice.cartesia_key' => null]);
     $audio = UploadedFile::fake()->createWithContent('jarvis.webm', str_repeat("\0", 2000))->mimeType('audio/webm');
 
-    test()->actingAs(getDefaultAdmin(), 'user')
+    test()->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
         ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio], ['Accept' => 'application/json'])
         ->assertStatus(503);
 });
