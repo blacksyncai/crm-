@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Time zones, ready to switch on: `php artisan workspace:timezone go` backs up the database, loads MySQL's named zones and moves every stored time from the old app zone (Asia/Kolkata) to UTC; `rollback` swaps the backup back. With `WORKSPACE_USER_TIMEZONES=1`, each person then sees their own zone, reported by their browser (fallback `WORKSPACE_DEFAULT_TIMEZONE`, America/New_York). Off until run; see docs/timezone-runbook.md.
+
 * [feature] Jarvis (the agent) talks: tap the mic to ask out loud (browser speech recognition), and turn on the speaker to hear replies. Replies use the Cartesia voice when `CARTESIA_API_KEY` is set on the server (optional `CARTESIA_VOICE_ID`, `CARTESIA_MODEL`), and the browser's own voice otherwise.
 
 * [enhancement] On phones the leads list starts right under the page title: filters, columns, export and saved views move behind a Filters button or stay on desktop, and the agent opens from a header icon instead of a floating button that covered card actions.

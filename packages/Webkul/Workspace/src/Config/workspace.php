@@ -42,6 +42,13 @@ return [
     | Leave MISTRAL_API_KEY empty to hide the AI features.
     |
     */
+    'timezone' => [
+        // Each person sees their own zone once the database stores UTC (workspace:timezone go).
+        'per_user' => (bool) env('WORKSPACE_USER_TIMEZONES', false),
+        // For anyone whose browser hasn't told us their zone yet.
+        'default' => env('WORKSPACE_DEFAULT_TIMEZONE', 'America/New_York'),
+    ],
+
     'voice' => [
         'cartesia_key' => env('CARTESIA_API_KEY'),
         'cartesia_voice' => env('CARTESIA_VOICE_ID', '97f03c16-fab2-4747-b655-9caefbd68fcf'),

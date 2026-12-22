@@ -134,6 +134,9 @@
 @endforeach
 
 @include('workspace::partials.scripts')
+@if ($wsUser)
+<script>try{const k='ws-tz-sent-{{ $wsUser->id }}',tz=Intl.DateTimeFormat().resolvedOptions().timeZone;if(tz&&localStorage.getItem(k)!==tz){fetch(@json(route('admin.workspace.preferences.timezone')),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content},body:JSON.stringify({timezone:tz})}).then(r=>{if(r.ok)localStorage.setItem(k,tz)})}}catch(e){}</script>
+@endif
 @if (! request()->boolean('panel') && $wsUser)
     <div id="ws-agent"></div>
     <script type="application/json" id="ws-agent-config">{!! json_encode(['briefUrl' => route('admin.workspace.agent.brief'), 'askUrl' => route('admin.workspace.agent.ask'), 'speakUrl' => route('admin.workspace.agent.speak'), 'voice' => (bool) config('workspace.voice.cartesia_key'), 'tasksUrl' => route('admin.workspace.tasks.store'), 'userName' => $wsUser->name, 'aiReady' => app(\Webkul\Workspace\Ai\Mistral::class)->configured()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>

@@ -30,6 +30,19 @@ php artisan package:discover --ansi
 php artisan migrate --force
 php artisan workspace:tenants migrate || echo "Workspace migrations reported a problem; continuing."
 
+# Time zones (docs/timezone-runbook.md). "go" backs up, then moves stored times to UTC, once;
+# "rollback" puts the backup back. A failure stops this deploy so the running one stays up.
+case "${WORKSPACE_TIMEZONE_MIGRATE:-}" in
+    go)
+        php artisan workspace:timezone go
+        php artisan workspace:tenants run "workspace:timezone go"
+        ;;
+    rollback)
+        php artisan workspace:timezone rollback
+        php artisan workspace:tenants run "workspace:timezone rollback"
+        ;;
+esac
+
 # First boot: seed the default data, then replace the well-known default admin login.
 if [ "$(php artisan tinker --execute='echo \Webkul\User\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
     php artisan db:seed --force

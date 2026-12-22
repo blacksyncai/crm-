@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AgentController;
+use Webkul\Workspace\Http\Controllers\PreferencesController;
 use Webkul\Workspace\Http\Controllers\AiController;
 use Webkul\Workspace\Http\Controllers\AssetController;
 use Webkul\Workspace\Http\Controllers\BlacksyncTokenController;
@@ -82,6 +83,7 @@ Route::post('leads/{id}/emails', [EmailController::class, 'send'])->name('admin.
 
 Route::post('agent/brief', [AgentController::class, 'brief'])->middleware('throttle:30,1')->name('admin.workspace.agent.brief');
 Route::post('agent/ask', [AgentController::class, 'ask'])->middleware('throttle:30,1')->name('admin.workspace.agent.ask');
+Route::post('preferences/timezone', [PreferencesController::class, 'timezone'])->middleware('throttle:20,1')->name('admin.workspace.preferences.timezone');
 Route::post('agent/speak', [AgentController::class, 'speak'])->middleware('throttle:40,1')->name('admin.workspace.agent.speak');
 
 Route::controller(AiController::class)->prefix('ai')->group(function () {

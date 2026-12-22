@@ -37,6 +37,7 @@ use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\Console\TimezoneCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
 use Webkul\Workspace\Exceptions\Handler;
 use Webkul\Workspace\Http\Controllers\ApiController;
@@ -52,6 +53,7 @@ use Webkul\Workspace\Http\Middleware\BlacksyncApiToken;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
 use Webkul\Workspace\Http\Middleware\EmbeddedWorkspace;
 use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
+use Webkul\Workspace\Http\Middleware\UserTimezone;
 use Webkul\Workspace\Models\InvitationProxy;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Platform\RecordObserver;
@@ -108,6 +110,7 @@ class WorkspaceServiceProvider extends ServiceProvider
         app('router')->pushMiddlewareToGroup('web', TrialGate::class);
 
         app('router')->pushMiddlewareToGroup('web', ClerkSession::class);
+        app('router')->pushMiddlewareToGroup('web', UserTimezone::class);
 
         // Stateless endpoints (MCP, OAuth token calls, webhooks): once for the main CRM, and
         // again under /t/{workspace} for each self-serve workspace.
@@ -156,6 +159,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 TenantsCommand::class,
                 BlacksyncScanCommand::class,
                 BlacksyncCallsCommand::class,
+                TimezoneCommand::class,
             ]);
         }
 
