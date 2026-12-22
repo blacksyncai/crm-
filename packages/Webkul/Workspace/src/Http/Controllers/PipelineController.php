@@ -21,7 +21,12 @@ class PipelineController extends Controller
         $template = $templates[(string) request('template')] ?? null;
         $templateStages = $template ? collect($template['stages'])->map(fn ($name, $index) => ['name' => $name, 'type' => 'open', 'probability' => min(90, 10 + $index * 15)])->push(['name' => $template['won'], 'type' => 'won', 'probability' => 100])->push(['name' => $template['lost'], 'type' => 'lost', 'probability' => 0]) : null;
 
-        return view('workspace::pipelines.index', ['template' => $template, 'templateStages' => $templateStages, 'pipelines' => $this->pipelines->getModel()->with('stages')->get()]);
+        $pipelines = $this->pipelines->getModel()->with('stages')->get();
+        $stageCounts = DB::table('leads')->whereNotNull('lead_pipeline_stage_id')->groupBy('lead_pipeline_stage_id')->pluck(DB::raw('count(*)'), 'lead_pipeline_stage_id');
+        $old = old('_pipeline_key');
+        $selected = $old ?? ($template || request()->has('new') ? 'new' : (string) (request('pipeline') ?: $pipelines->first()?->id ?? 'new'));
+
+        return view('workspace::pipelines.index', ['template' => $template, 'templateStages' => $templateStages, 'pipelines' => $pipelines, 'stageCounts' => $stageCounts, 'selected' => $selected]);
     }
 
     public function save(?int $id = null)
@@ -36,6 +41,8 @@ class PipelineController extends Controller
             'stages.*.type' => 'required|in:open,won,lost',
             'stages.*.probability' => 'required|integer|min:0|max:100',
         ]);
+        // Validation rebuilds the rows with existing stages first: put them back in the order they were sent.
+        ksort($data['stages']);
         $types = collect($data['stages'])->pluck('type');
         if ($types->filter(fn ($v) => $v === 'won')->count() !== 1 || $types->filter(fn ($v) => $v === 'lost')->count() !== 1 || ! $types->contains('open')) {
             throw ValidationException::withMessages(['stages' => 'Include at least one open stage, exactly one won stage and exactly one lost stage.']);
@@ -69,6 +76,6 @@ class PipelineController extends Controller
             return $pipeline;
         });
 
-        return redirect()->route('admin.workspace.opportunities.index', ['pipeline' => $pipeline->id])->with('success', 'Pipeline saved.');
+        return redirect()->route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id])->with('success', 'Pipeline saved.');
     }
 }

@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Pipelines & stages is now an editor instead of collapsed sections: pipelines are listed with their stage and deal counts, and the selected one shows every stage as a row to rename, drag to reorder, set its win % or remove (stages that still hold deals can't be removed). Saving stays on the page.
+
+* [fix] A new stage added between existing stages was saved after Won and Lost; it now keeps its place.
+
 * [fix] Real Estate: a looked-up address now shows on the map and in the list (the search kept filtering on the full typed address, and the map searched the wrong area after the property panel opened). The property panel shows one clear next step when only the address is known instead of a page of "Unknown", hides views and setup messages that need admin keys, and Data sources moved to Settings → Property data (admins only). A RentCast account without an active API plan now says so.
 
 * [feature] Call outcomes: every call gets an outcome from one list of 25 (no answer, left voicemail, busy, wrong number, connected, call back later, interested, meeting booked, not interested, already has a provider, do not call and more). The phone network sets unanswered ones, the AI picks one from each transcript with its reason, confidence and any callback time, and a person can change it on the call or in a "How did the call go?" card after each browser call, with a note and an optional follow-up task. A person's pick is never overwritten; Do not call suppresses the number (from the AI only when it is sure). Reports show the outcome mix, and the app API and MCP accept and return outcome codes.

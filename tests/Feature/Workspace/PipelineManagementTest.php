@@ -83,3 +83,18 @@ it('protects a removed stage referenced by opportunity history', function () {
     test()->putJson(route('admin.workspace.pipelines.update', $pipeline->id), $data)->assertUnprocessable();
     expect($extra->fresh())->not->toBeNull();
 });
+
+it('keeps a new stage where it was placed among existing stages', function () {
+    test()->actingAs(getDefaultAdmin(), 'user');
+    $data = pipelineInput();
+    test()->post(route('admin.workspace.pipelines.store'), $data)->assertRedirect();
+    $pipeline = app(PipelineRepository::class)->findOneByField('name', $data['name']);
+    $rows = $pipeline->stages->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'type' => in_array($s->code, ['won', 'lost']) ? $s->code : 'open', 'probability' => $s->probability])->all();
+    array_splice($rows, 1, 0, [['name' => 'Appointment set', 'type' => 'open', 'probability' => 40]]);
+
+    test()->put(route('admin.workspace.pipelines.update', $pipeline->id), ['name' => $data['name'], 'rotten_days' => 14, 'stages' => $rows])
+        ->assertRedirect(route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]));
+
+    expect($pipeline->fresh()->stages->pluck('name')->all())->toBe(['Prospect', 'Appointment set', 'Customer', 'Lost']);
+    test()->get(route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]))->assertOk()->assertSee('Appointment set')->assertSee('Save changes');
+});
