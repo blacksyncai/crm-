@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] The dashboard has a Reminders card with your open tasks from the Tasks board: check them off, add one with +, double-click to rename, drag to reorder, and delete with a few seconds to undo. Every change saves to the CRM task.
+
 * [bug] Google Calendar sync now says why it failed (the Calendar API turned off in Google Cloud, calendar permission not granted, or sign-in expired) instead of a generic error, and gets a fresh token once when Google reports the old one expired.
 
 * [feature] Calls on a lead file are now one call card each, wherever they came from (BlackSync AI, the CRM phone, or logged by hand): the recording player comes first (play, seek, 1×/1.5×/2× speed, download), then the summary, the meeting booked and the agreed next step in the contact's own words, then Notes, a searchable transcript shown as a conversation, and the details the AI collected. The latest call sits at the top of the file, and the Calls & texts tab and call count now include BlackSync AI calls.

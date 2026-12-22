@@ -10,48 +10,48 @@
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },
-  "_measure-DSLOjC8Q.js": {
-    "file": "assets/measure-DSLOjC8Q.js",
+  "_measure-BYyhKhJf.js": {
+    "file": "assets/measure-BYyhKhJf.js",
     "name": "measure",
     "imports": [
       "resources/js/dashboard.tsx"
     ]
   },
-  "_x-IphZhgkr.js": {
-    "file": "assets/x-IphZhgkr.js",
-    "name": "x",
+  "_utils-CXPZglEU.js": {
+    "file": "assets/utils-CXPZglEU.js",
+    "name": "utils",
     "imports": [
       "_index-Bk8vT4bD.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-Yx2Zz1R6.js",
+    "file": "assets/drag-measure-D-FaoI9c.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/dashboard.tsx",
-      "_measure-DSLOjC8Q.js",
+      "_measure-BYyhKhJf.js",
       "_index-Bk8vT4bD.js",
       "__commonjsHelpers-CqkleIqs.js",
-      "_x-IphZhgkr.js"
+      "_utils-CXPZglEU.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-CriF_PLw.js",
+    "file": "assets/layout-fetched-4pqQLaNs.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
       "resources/js/dashboard.tsx",
-      "_measure-DSLOjC8Q.js",
+      "_measure-BYyhKhJf.js",
       "__commonjsHelpers-CqkleIqs.js",
-      "_x-IphZhgkr.js"
+      "_utils-CXPZglEU.js"
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-CHuZhdp2.css",
+    "file": "assets/dashboard-RDIu2x8Q.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -67,13 +67,13 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-Dyweg_S9.js",
+    "file": "assets/dashboard-CvR-As3h.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "_x-IphZhgkr.js",
+      "_utils-CXPZglEU.js",
       "__commonjsHelpers-CqkleIqs.js"
     ],
     "dynamicImports": [
@@ -82,13 +82,13 @@
     ]
   },
   "resources/js/inbox.tsx": {
-    "file": "assets/inbox-BHlr7sIz.js",
+    "file": "assets/inbox-DekH4RCu.js",
     "name": "inbox",
     "src": "resources/js/inbox.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "_x-IphZhgkr.js",
+      "_utils-CXPZglEU.js",
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },
