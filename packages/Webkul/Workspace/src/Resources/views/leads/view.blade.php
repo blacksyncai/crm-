@@ -377,7 +377,7 @@
                                     <span class="ws-muted">{{ $presenter::sender($email) }}</span>
                                     <span class="ws-event-time">{{ $email->created_at?->format('M j, Y g:ia') }}</span>
                                 </div>
-                                <details><summary class="ws-link">Read email</summary><div class="ws-event-body">{{ \Webkul\Workspace\Http\Controllers\CommunicationCenterController::plain($email->reply) }}</div></details>
+                                <details><summary class="ws-link">Read email</summary><div class="ws-event-body">{!! \Webkul\Workspace\Services\MailText::linked(\Webkul\Workspace\Http\Controllers\CommunicationCenterController::plain($email->reply)) !!}</div></details>
                             </div>
                         </div>
                     @else

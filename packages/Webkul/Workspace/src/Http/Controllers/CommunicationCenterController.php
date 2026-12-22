@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Ai\Mistral;
+use Webkul\Workspace\Jobs\RefreshMailText;
 use Webkul\Workspace\Models\MailLink;
 use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Platform\FollowUps;
@@ -22,6 +23,7 @@ use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\FileResponse;
 use Webkul\Workspace\Services\LeadMail;
 use Webkul\Workspace\Services\MailHtml;
+use Webkul\Workspace\Services\MailText;
 use Webkul\Workspace\Services\NeedsReply;
 
 class CommunicationCenterController extends Controller
@@ -74,7 +76,7 @@ class CommunicationCenterController extends Controller
             'accounts' => $accounts->map(fn ($account) => [
                 'id' => $account->id, 'address' => $account->address, 'provider' => $account->provider, 'status' => $account->status,
                 'error' => $account->status === 'error' ? ($account->data['last_error'] ?? 'Sync could not finish.') : null,
-                'importing' => ! empty($account->data['cursor']), 'signature' => $account->data['signature'] ?? '',
+                'importing' => in_array($account->status, ['queued', 'syncing']) || ! empty($account->data['cursor']), 'signature' => $account->data['signature'] ?? '',
                 'messages' => MailLink::where('connection_id', $account->id)->count(),
                 'syncUrl' => route('admin.workspace.mailboxes.sync', $account->id), 'progressUrl' => route('admin.workspace.mailboxes.progress', $account->id),
                 'signatureUrl' => route('admin.workspace.mail.signature', $account->id),
@@ -246,21 +248,7 @@ class CommunicationCenterController extends Controller
     /** Readable text from an email body: no styles, scripts, entities or invisible characters. */
     public static function plain(?string $html): string
     {
-        $html = preg_replace('#<(style|script|head|title)\b[^>]*>.*?</\1>#is', ' ', (string) $html);
-        $html = preg_replace('#<(br|/p|/div|/li|/tr|/h[1-6])\b[^>]*>#i', "\n", $html);
-        $text = strip_tags($html);
-        // Some stored bodies are entity-encoded twice (e.g. "&amp;zwnj;").
-        for ($i = 0; $i < 3 && ($decoded = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')) !== $text; $i++) {
-            $text = $decoded;
-        }
-        $text = preg_replace('/[\x{200B}-\x{200D}\x{2060}\x{FEFF}\x{00AD}\x{034F}]/u', '', $text);
-        // CSS left behind by a stripped <style> tag (e.g. "@media only screen{...}").
-        $text = preg_replace('/@(?:media|font-face|import|supports|keyframes)[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/', ' ', $text);
-        // Leading rule blocks such as ".x{}" or "body{margin:0}" (only declaration-shaped ones).
-        $text = preg_replace('/^(?:\s*[^{}\s][^{}]{0,200}?\{(?:\s*|[^{}]*:[^{}]*)\})+/u', ' ', $text);
-        $text = preg_replace("/[ \t\x{00A0}]+/u", ' ', $text);
-
-        return trim(preg_replace("/\n\s*\n\s*\n+/", "\n\n", $text));
+        return MailText::plain((string) $html);
     }
 
     protected function threadData(int $id, $organizationMailIds = null, $organization = null): array
@@ -268,6 +256,10 @@ class CommunicationCenterController extends Controller
         [$account,$selected] = $this->link($id);
         if ($organizationMailIds) {
             abort_unless((clone $organizationMailIds)->where('emails.id', $selected->email_id)->exists(), 404);
+        }
+        if ($account->provider === 'google' && in_array($account->status, ['connected', 'queued', 'syncing']) && ($selected->metadata['body_version'] ?? 0) < 2 && ($selected->metadata['format_refresh_at'] ?? 0) < time() - 3600) {
+            $selected->update(['metadata' => array_merge($selected->metadata ?? [], ['format_refresh_pending' => true, 'format_refresh_at' => time()])]);
+            RefreshMailText::dispatch($selected->id)->onConnection('database')->onQueue('mail-history')->afterCommit();
         }
         $messageQuery = app(EmailRepository::class)->getModel()->newQuery()->join('workspace_mail_links as ml', 'ml.email_id', '=', 'emails.id')->where('ml.connection_id', $account->id)->select('emails.*', 'ml.id as link_id', 'ml.metadata as link_metadata');
         if ($selected->remote_thread_id) {
@@ -290,6 +282,7 @@ class CommunicationCenterController extends Controller
 
         return [
             'id' => $selected->id, 'accountId' => $account->id, 'account' => $account->address, 'gmail' => $account->provider === 'google',
+            'formattingPending' => (bool) ($selected->metadata['format_refresh_pending'] ?? false),
             'subject' => $subject ?: '(No subject)', 'isRead' => (bool) $last?->is_read, 'folders' => array_values((array) ($last?->folders ?? [])),
             'messages' => $messages->map(function ($message) use ($mine) {
                 $meta = json_decode($message->link_metadata ?? '{}', true) ?: [];

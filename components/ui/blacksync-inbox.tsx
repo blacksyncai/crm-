@@ -5,6 +5,7 @@
  * shadcn-studio email application layout (mailboxes · list · reader).
  * Data and every action go through the CRM's own mail endpoints.
  */
+import { mailTextParts } from './mail-links'
 import { format, formatDistanceToNowStrict, isThisYear, isToday, isYesterday } from 'date-fns'
 import {
   AlertCircleIcon,
@@ -120,6 +121,7 @@ export type ThreadMessage = {
 }
 
 export type Thread = {
+  formattingPending?: boolean
   id: number
   accountId: number
   account: string
@@ -534,7 +536,7 @@ function MessageCard({ message, expanded, onToggle }: { message: ThreadMessage; 
       </button>
       {expanded && (
         <div className='px-3 pb-4 sm:pl-15'>
-          {message.html ? <EmailFrame html={message.html} /> : <div className='text-foreground/90 text-sm leading-relaxed break-words whitespace-pre-wrap'>{message.body || <span className='text-muted-foreground italic'>No text content.</span>}</div>}
+          {message.html ? <EmailFrame html={message.html} /> : <div className='text-foreground/90 text-sm leading-relaxed break-words whitespace-pre-wrap'>{message.body ? mailTextParts(message.body).map((part,index) => part.href ? <a key={index} href={part.href} target='_blank' rel='noopener noreferrer' className='underline break-all'>{part.text}</a> : <span key={index}>{part.text}</span>) : <span className='text-muted-foreground italic'>No text content.</span>}</div>}
           {message.attachments.length > 0 && (
             <div className='mt-3 flex flex-wrap gap-2'>
               {message.attachments.map(file => (
@@ -965,7 +967,7 @@ function MailNav({
             {data.accounts.map(a => (
               <div key={a.id} className='flex flex-col'>
                 <Button variant='ghost' className={item(account === a.id)} onClick={() => onAccount(account === a.id ? null : a.id)} title={a.address}>
-                  <span className={cn('size-2 shrink-0 rounded-full', a.status === 'error' ? 'bg-red-500' : a.status === 'syncing' || a.importing ? 'bg-amber-400' : 'bg-emerald-500')} />
+                  <span className={cn('size-2 shrink-0 rounded-full', a.status === 'error' ? 'bg-red-500' : a.status === 'queued' || a.status === 'syncing' || a.importing ? 'bg-amber-400' : 'bg-emerald-500')} />
                   <span className='truncate'>{a.address}</span>
                 </Button>
                 {(a.error || a.importing) && (
@@ -1158,6 +1160,16 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
     },
     [data.urls.thread, data.urls.modify, data.can.edit, organization, threads, notify]
   )
+
+  useEffect(() => {
+    if (!selectedId || !thread?.formattingPending) return
+    let attempts = 0
+    const timer = window.setInterval(() => {
+      if (++attempts > 10) { window.clearInterval(timer); return }
+      void openThread(selectedId, true)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [selectedId, thread?.formattingPending, openThread])
 
   const modify = useCallback(
     async (target: Thread, action: 'read' | 'unread' | 'archive') => {
@@ -1384,8 +1396,8 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
                 </>
               ) : (
                 <>
-                  <p className='text-sm font-semibold'>{query || activeFilters ? 'No matches' : tab === 'unread' ? "You're all caught up" : tab === 'focused' && threads.length > 0 ? 'Only automatic mail here' : 'Nothing here yet'}</p>
-                  <p className='text-muted-foreground text-xs'>{query || activeFilters ? 'Try a different search or clear the filters.' : 'New conversations appear here as Gmail syncs.'}</p>
+                  <p className='text-sm font-semibold'>{query || activeFilters ? 'No matches' : data.accounts.some(a => a.importing) ? 'Gmail connected — importing your history' : tab === 'unread' ? "You're all caught up" : tab === 'focused' && threads.length > 0 ? 'Only automatic mail here' : 'Nothing here yet'}</p>
+                  <p className='text-muted-foreground text-xs'>{query || activeFilters ? 'Try a different search or clear the filters.' : data.accounts.some(a => a.importing) ? 'Your account is connected. Messages are importing; you do not need to connect again.' : 'New conversations appear here as Gmail syncs.'}</p>
                 </>
               )}
             </div>

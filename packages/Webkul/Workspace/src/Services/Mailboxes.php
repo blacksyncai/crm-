@@ -14,6 +14,7 @@ use Webkul\Contact\Models\PersonProxy;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Platform\Gmail;
+use Webkul\Workspace\Platform\Nango;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 
 class Mailboxes
@@ -53,7 +54,7 @@ class Mailboxes
     {
         $credentials = $account->credentials;
         if (isset($credentials['nango'])) {
-            return app(\Webkul\Workspace\Platform\Nango::class)->token($credentials['nango'], $refresh);
+            return app(Nango::class)->token($credentials['nango'], $refresh);
         }
         if (! $refresh && ($credentials['expires_at'] ?? 0) > time() + 60) {
             return $credentials['access_token'];
@@ -253,7 +254,7 @@ class Mailboxes
                     ->where('l.connection_id', $account->id)->where('l.remote_thread_id', $message['thread_id'])->whereNotNull('e.person_id')->value('e.person_id');
                 $person = $threadPerson ? PersonProxy::modelClass()::query()->find($threadPerson) : null;
             }
-            $metadata = array_merge(array_filter($message['metadata'] ?? [], fn ($v) => $v !== null), ['association_status' => $candidates->count() > 1 ? 'ambiguous' : ($person ? 'matched' : 'unknown')]);
+            $metadata = array_merge(['body_version' => 2], array_filter($message['metadata'] ?? [], fn ($v) => $v !== null), ['association_status' => $candidates->count() > 1 ? 'ambiguous' : ($person ? 'matched' : 'unknown')]);
             $values = ['subject' => mb_substr($message['subject'], 0, 255), 'name' => mb_substr($message['name'], 0, 255), 'from' => [$message['from']], 'sender' => [$message['from']], 'reply_to' => $message['to'], 'cc' => $message['cc'], 'folders' => [$message['folder']], 'is_read' => (int) $message['read'], 'reply' => ! empty($message['html']) ? $message['html'] : nl2br(e($message['body'])), 'person_id' => $person?->id, 'source' => $account->provider, 'created_at' => $message['at']];
             if ($link) {
                 $this->emails->update($values, $link->email_id);
@@ -275,19 +276,6 @@ class Mailboxes
 
     protected function googleBody(array $part): string
     {
-        if (($part['mimeType'] ?? '') === 'text/plain' && isset($part['body']['data'])) {
-            return base64_decode(strtr($part['body']['data'], '-_', '+/')) ?: '';
-        }
-        foreach ($part['parts'] ?? [] as $child) {
-            $body = $this->googleBody($child);
-            if ($body !== '') {
-                return $body;
-            }
-        }
-        if (isset($part['body']['data'])) {
-            return html_entity_decode(strip_tags(base64_decode(strtr($part['body']['data'], '-_', '+/')) ?: ''));
-        }
-
-        return '';
+        return MailText::mime($part);
     }
 }
