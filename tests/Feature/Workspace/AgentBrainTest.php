@@ -2,10 +2,12 @@
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Webkul\Activity\Models\Activity;
 use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
 use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\Ai\AgentActions;
 use Webkul\Workspace\Ai\AgentBrain;
@@ -158,4 +160,53 @@ it('offers one-tap follow-ups in the briefing only with the model', function () 
     $section = (new ReflectionMethod($agent, 'oneTap'))->invoke($agent, ['key' => 'stale', 'title' => 'Deals gone quiet', 'items' => [['title' => 'Big deal · Acme', 'detail' => '', 'url' => null]]]);
 
     expect($section['actions'][0]['label'])->toBe('Revive the top 3')->and($section['items'][0]['prompt'])->toContain('Big deal · Acme');
+});
+
+it('researches on the web and lists its sources, within a daily limit', function () {
+    Cache::forget('jarvis-searches-'.now()->toDateString());
+    config(['workspace.ai.search_daily_limit' => 1]);
+    Http::fake([
+        'api.mistral.ai/v1/conversations' => Http::response(['outputs' => [
+            ['type' => 'tool.execution', 'name' => 'web_search'],
+            ['type' => 'message.output', 'content' => [
+                ['type' => 'text', 'text' => '- Acme makes roofing tools'],
+                ['type' => 'tool_reference', 'title' => 'Acme · About', 'url' => 'https://acme.example.com/about'],
+                ['type' => 'tool_reference', 'title' => 'Bad', 'url' => 'javascript:alert(1)'],
+            ]],
+        ], 'usage' => ['connectors' => ['web_search' => 1]]]),
+        'api.mistral.ai/v1/chat/*' => Http::sequence()
+            ->push(toolTurn([['web_search', ['query' => 'Acme roofing tools']]]))
+            ->push(toolTurn([['web_search', ['query' => 'Acme leadership']]]))
+            ->push(textTurn('Acme makes roofing tools. Sources are below.')),
+    ]);
+
+    $response = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'research Acme before my call'])
+        ->assertOk()->assertJsonPath('type', 'agent');
+
+    $sources = collect($response->json('cards'))->firstWhere('type', 'brief');
+    expect($sources['sections'][0]['key'])->toBe('sources')
+        ->and(collect($sources['sections'][0]['items'])->pluck('url')->all())->toBe(['https://acme.example.com/about'])
+        ->and($response->json('steps'))->toContain('Searched the web: Acme roofing tools');
+    // The second search hit the daily limit: only one search was paid for.
+    Http::assertSentCount(4);
+    expect(collect(Http::recorded())->filter(fn ($r) => str_ends_with($r[0]->url(), '/conversations'))->count())->toBe(1);
+});
+
+it('opens the daily brief with today\'s tasks and new replies', function () {
+    Http::fake(['api.mistral.ai/*' => Http::response(textTurn('Good morning. Start with the reply.'))]);
+    $admin = getDefaultAdmin();
+    $lead = brainLead('ZB Reply Co');
+    $person = Person::query()->create(['name' => 'Rhea Reply', 'organization_id' => $lead->id, 'user_id' => $admin->id, 'emails' => [['value' => 'rhea@reply.example.com', 'label' => 'work']]]);
+    $mailbox = DB::table('workspace_connections')->insertGetId(['user_id' => $admin->id, 'kind' => 'mailbox', 'provider' => 'gmail', 'address' => 'me@test.example.com', 'credentials' => '', 'status' => 'connected', 'created_at' => now(), 'updated_at' => now()]);
+    $email = DB::table('emails')->insertGetId(['subject' => 'Re: pricing', 'source' => 'email', 'name' => 'Rhea Reply', 'reply' => 'Can we talk Friday?', 'from' => json_encode(['rhea@reply.example.com']), 'folders' => json_encode(['inbox']), 'person_id' => $person->id, 'is_read' => 0, 'unique_id' => uniqid(), 'message_id' => uniqid().'@t', 'created_at' => now()->subHour(), 'updated_at' => now()]);
+    DB::table('workspace_mail_links')->insert(['connection_id' => $mailbox, 'email_id' => $email, 'remote_id' => uniqid(), 'remote_thread_id' => 't'.uniqid(), 'created_at' => now(), 'updated_at' => now()]);
+    $task = Activity::query()->create(['title' => 'Call Rhea back', 'type' => 'call', 'user_id' => $admin->id, 'is_done' => 0, 'schedule_from' => now()->setTime(23, 0), 'schedule_to' => now()->setTime(23, 30)]);
+
+    $brief = app(Agent::class)->briefing($admin, null);
+    $sections = collect($brief['sections'])->keyBy('key');
+
+    expect($sections->has('replies'))->toBeTrue()
+        ->and($sections['replies']['items'][0]['title'])->toContain('Rhea Reply')
+        ->and($sections['replies']['items'][0]['prompt_label'])->toBe('Draft reply')
+        ->and(collect($sections['tasks_today']['items'] ?? [])->pluck('title'))->toContain('Call Rhea back');
 });

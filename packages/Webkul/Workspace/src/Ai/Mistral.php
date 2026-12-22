@@ -134,6 +134,55 @@ class Mistral
         return ['message' => $message, 'usage' => (array) $response->json('usage'), 'finish' => $response->json('choices.0.finish_reason')];
     }
 
+    /**
+     * A web search answered by Mistral's web_search tool (Conversations API, not stored).
+     *
+     * @return array{answer: string, sources: array<int, array{title: string, url: string}>, searches: int}
+     */
+    public function webSearch(string $question): array
+    {
+        if (! $this->configured()) {
+            throw new AiException(trans('workspace::app.ai.errors.not-configured'));
+        }
+        try {
+            $response = Http::baseUrl(rtrim((string) config('workspace.ai.url'), '/').'/')
+                ->withToken((string) $this->key())->acceptJson()->timeout(45)
+                ->post('conversations', [
+                    'model' => config('workspace.ai.search_model', 'mistral-medium-latest'),
+                    'inputs' => mb_substr($question, 0, 1000),
+                    'tools' => [['type' => 'web_search']],
+                    'store' => false,
+                    'instructions' => 'Research for a B2B sales rep. Business facts only: what the company does, size, locations, leadership, recent news, and a person\'s public professional role. Never look for home addresses, family, health or other private details. Be brief: at most 6 short bullets, each with a source.',
+                    'completion_args' => ['max_tokens' => 700, 'temperature' => 0.2],
+                ]);
+        } catch (ConnectionException) {
+            throw new AiException(trans('workspace::app.ai.errors.unreachable'));
+        }
+        if (! $response->successful()) {
+            logger()->warning('Jarvis web search failed', ['status' => $response->status()]);
+
+            throw new AiException(trans('workspace::app.ai.errors.failed', ['status' => $response->status()]));
+        }
+        $answer = '';
+        $sources = [];
+        foreach ((array) $response->json('outputs') as $output) {
+            if (($output['type'] ?? '') !== 'message.output') {
+                continue;
+            }
+            foreach ((array) ($output['content'] ?? []) as $chunk) {
+                if (is_string($chunk)) {
+                    $answer .= $chunk;
+                } elseif (($chunk['type'] ?? '') === 'text') {
+                    $answer .= (string) ($chunk['text'] ?? '');
+                } elseif (($chunk['type'] ?? '') === 'tool_reference' && ! empty($chunk['url']) && preg_match('#^https?://#i', (string) $chunk['url'])) {
+                    $sources[$chunk['url']] = ['title' => mb_substr((string) ($chunk['title'] ?? $chunk['url']), 0, 120), 'url' => (string) $chunk['url']];
+                }
+            }
+        }
+
+        return ['answer' => trim($answer), 'sources' => array_values($sources), 'searches' => (int) $response->json('usage.connectors.web_search', 1)];
+    }
+
     /** The answer text of a reply, leaving out any reasoning ("thinking") parts. */
     protected function text(mixed $content): string
     {

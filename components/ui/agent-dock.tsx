@@ -9,7 +9,7 @@ import { ParticleAgent, type ParticleAgentState } from '@/components/ui/particle
  */
 export interface AgentDockConfig { briefUrl: string; askUrl: string; actUrl?: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
 
-interface Item { title: string; detail: string; url: string | null; lead_id?: number; prompt?: string; prompt_label?: string }
+interface Item { title: string; detail: string; url: string | null; lead_id?: number; prompt?: string; prompt_label?: string; external?: boolean }
 interface Section { key: string; title: string; items: Item[]; actions?: { label: string; prompt: string }[] }
 interface Draft { to: string | null; to_name: string | null; subject: string; body: string; lead: string; lead_url: string }
 interface Field { name: string; label: string; type: string; value: string; required?: boolean; options?: { value: string | number; label: string }[] }
@@ -24,6 +24,9 @@ type Message =
   | { id: string; from: 'agent'; type: 'action'; text: string; proposal: Proposal; group?: string; done?: { ok: boolean; message: string; url?: string | null } };
 
 const STORE = 'ws-agent-thread';
+const today = () => new Date().toLocaleDateString('en-CA');
+const BRIEF_KEY = 'ws-jarvis-brief-day';
+const briefSeen = () => { try { return localStorage.getItem(BRIEF_KEY) === today(); } catch { return true; } };
 const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 const uid = () => Math.random().toString(36).slice(2, 10);
 type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
@@ -77,6 +80,10 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   });
   const threadRef = React.useRef<Message[]>([]);
   threadRef.current = thread;
+  // The first time Jarvis opens each day, it starts with the daily brief.
+  const [briefDue, setBriefDue] = React.useState(() => !briefSeen());
+  // The phone opens Jarvis from the top bar: mark its button too.
+  React.useEffect(() => { document.documentElement.toggleAttribute('data-jarvis-brief', briefDue); }, [briefDue]);
   // Each open action card registers how to submit itself, so "Confirm all" can save them one after another.
   const submitters = React.useRef(new Map<string, () => Promise<void>>());
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -154,7 +161,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     if (busy) return;
     const clean = text.trim();
     if (kind === 'ask' && !clean) return;
-    setThread((t) => [...t, { id: uid(), from: 'me', text: kind === 'brief' ? 'What needs my attention?' : clean }]);
+    setThread((t) => [...t, { id: uid(), from: 'me', text: kind === 'brief' ? (briefDue ? 'Today\'s brief' : 'What needs my attention?') : clean }]);
     setInput('');
     setBusy(true);
     if (settle.current) clearTimeout(settle.current);
@@ -188,6 +195,14 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       setBusy(false);
     }
   };
+
+  React.useEffect(() => {
+    if (!open || !briefDue) return;
+    try { localStorage.setItem(BRIEF_KEY, today()); } catch { /* ignore */ }
+    setBriefDue(false);
+    void run('', 'brief');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const say = (text: string, type: 'answer' | 'error' = 'error') => setThread((t) => [...t, { id: uid(), from: 'agent', type, text }]);
 
@@ -387,6 +402,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
           >
             <span className="ws-agent-orb" aria-hidden="true" />
             <Sparkles size={18} strokeWidth={1.8} aria-hidden="true" />
+            {briefDue && <span className="ws-agent-new" aria-label="Today's brief is ready" />}
           </motion.button>
         )}
       </AnimatePresence>
@@ -543,7 +559,7 @@ function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask, onCo
             <ul>
               {section.items.map((item, i) => (
                 <li key={i} className={item.url ? '' : 'is-plain'}>
-                  {item.url ? <a href={item.url}><b>{item.title}</b><small>{item.detail}</small></a> : <div><b>{item.title}</b><small>{item.detail}</small></div>}
+                  {item.url && (!item.external || /^https?:\/\//i.test(item.url)) ? <a href={item.url} {...(item.external ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})}><b>{item.title}</b><small>{item.detail}</small></a> : <div><b>{item.title}</b><small>{item.detail}</small></div>}
                   {item.prompt ? <button type="button" className="ws-agent-do" onClick={() => onPrompt(item.prompt as string)}>{item.prompt_label || 'Handle it'}</button>
                     : item.lead_id && <button type="button" onClick={() => onDraft(item.title)} title="Draft a follow-up email"><Mail size={13} /></button>}
                   {item.url && <ArrowRight size={13} aria-hidden="true" />}

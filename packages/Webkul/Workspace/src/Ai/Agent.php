@@ -38,6 +38,8 @@ class Agent
         $sections = array_values(array_filter([
             $this->section('overdue', 'Overdue follow-ups', $this->overdue($user)),
             $this->section('hot', 'Hot AI calls with no next step', $this->hotCalls($ownerIds)),
+            $this->section('tasks_today', 'Due today', $this->dueToday($user)),
+            $this->section('replies', 'New replies waiting on you', $this->replies($user, $ownerIds)),
             $this->section('today', 'On today', collect($schedule['upcoming'] ?? [])->filter(fn ($m) => ($m['day'] ?? '') === 'Today')->take(5)->map(fn ($m) => ['title' => $m['title'], 'detail' => trim($m['time'].($m['lead'] ? ' · '.$m['lead'] : '')), 'url' => $m['join_url'] ?? $m['lead_url']])->values()->all()),
             $this->section('missed', 'Missed calls to return', collect($schedule['calls']['missed'] ?? [])->map(fn ($c) => ['title' => $c['number'], 'detail' => 'Called '.$c['when'], 'url' => $c['lead_url']])->all()),
             $this->section('untouched', 'New leads nobody has touched', collect($schedule['untouched']['items'] ?? [])->map(fn ($l) => ['title' => $l['name'], 'detail' => 'Added '.$l['age'].($l['owner'] ? ' · '.$l['owner'] : ''), 'url' => $l['url']])->all()),
@@ -56,6 +58,8 @@ class Agent
     protected function oneTap(array $section): array
     {
         $actions = [
+            'replies' => [['label' => 'Draft replies', 'prompt' => 'Draft a reply to each new email that is waiting on me (from the last 3 days), using each lead\'s history.']],
+            'tasks_today' => [['label' => 'Plan my day', 'prompt' => 'Look at what is due today and my meetings, and give me a plan for today in order, with anything I should prepare.']],
             'overdue' => [['label' => 'Move them to tomorrow', 'prompt' => 'Reschedule my overdue follow-ups to tomorrow.']],
             'hot' => [['label' => 'Follow up on all', 'prompt' => 'For each lead with a hot AI call and no next step, draft a short follow-up email and schedule a call for tomorrow.']],
             'missed' => [['label' => 'Schedule callbacks', 'prompt' => 'Schedule callbacks for tomorrow morning for my missed calls that belong to a lead.']],
@@ -64,7 +68,10 @@ class Agent
         ][$section['key']] ?? [];
         $section['actions'] = $actions;
         foreach ($section['items'] as &$item) {
-            if (in_array($section['key'], ['hot', 'untouched'], true)) {
+            if ($section['key'] === 'replies' && ! empty($item['reply_to'])) {
+                $item['prompt'] = 'Draft a reply to the latest email from '.$item['title'].', using the lead\'s history.';
+                $item['prompt_label'] = 'Draft reply';
+            } elseif (in_array($section['key'], ['hot', 'untouched'], true)) {
                 $item['prompt'] = 'Draft a follow-up email to '.$item['title'].' and schedule a follow-up call for tomorrow.';
                 $item['prompt_label'] = 'Follow up';
             } elseif ($section['key'] === 'stale') {
@@ -79,6 +86,42 @@ class Agent
     protected function section(string $key, string $title, array $items): ?array
     {
         return $items ? ['key' => $key, 'title' => $title, 'items' => array_values($items)] : null;
+    }
+
+    /** Open tasks, calls and meetings due today. */
+    protected function dueToday($user): array
+    {
+        return DB::table('activities as a')
+            ->leftJoin('workspace_organization_activities as oa', 'oa.activity_id', '=', 'a.id')
+            ->leftJoin('organizations as o', 'o.id', '=', 'oa.organization_id')
+            ->where('a.user_id', $user->id)->where('a.is_done', 0)->whereIn('a.type', ['call', TaskBoard::TYPE])
+            ->whereBetween('a.schedule_from', [now()->startOfDay(), now()->endOfDay()])
+            ->orderBy('a.schedule_from')->limit(6)->get(['a.title', 'a.type', 'a.schedule_from', 'o.id as org_id', 'o.name as org'])
+            ->map(fn ($r) => ['title' => $r->title ?: ($r->type === 'call' ? 'Call' : 'Task'), 'detail' => Carbon::parse($r->schedule_from)->format('g:i A').($r->org ? ' · '.$r->org : ''), 'url' => $r->org_id ? route('admin.workspace.leads.view', $r->org_id) : route('admin.workspace.tasks.index')])->all();
+    }
+
+    /**
+     * Conversations from known contacts whose newest message is theirs (last 3 days), as the inbox's
+     * "Needs reply" view counts them: no promotions or mailing lists.
+     */
+    protected function replies($user, ?array $ownerIds): array
+    {
+        $accounts = DB::table('workspace_connections')->where('user_id', $user->id)->where('kind', 'mailbox')->pluck('id');
+        if ($accounts->isEmpty()) {
+            return [];
+        }
+        $heads = DB::query()->fromSub(fn ($q) => $q->from('workspace_mail_links as hl')->join('emails as he', 'he.id', '=', 'hl.email_id')
+            ->whereIn('hl.connection_id', $accounts)->where('he.created_at', '>=', now()->subDays(3))
+            ->selectRaw("he.id, ROW_NUMBER() OVER (PARTITION BY hl.connection_id, COALESCE(hl.remote_thread_id, CONCAT('#', hl.email_id)) ORDER BY he.created_at DESC, he.id DESC) AS thread_rank"), 'h')
+            ->where('thread_rank', 1)->select('id');
+
+        return DB::table('emails as e')->join('persons as p', 'p.id', '=', 'e.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
+            ->leftJoin('workspace_mail_links as ml', 'ml.email_id', '=', 'e.id')
+            ->whereIn('e.id', $heads)->whereJsonContains('e.folders', 'inbox')
+            ->whereRaw("COALESCE(ml.metadata,'{}') NOT LIKE '%CATEGORY_PROMOTIONS%'")->whereRaw("COALESCE(ml.metadata,'{}') NOT LIKE '%list_unsubscribe%'")
+            ->when($ownerIds !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('o.user_id', $ownerIds)->orWhereNull('o.id')))
+            ->orderByDesc('e.created_at')->limit(5)->get(['e.id', 'e.subject', 'e.created_at', 'p.name as person', 'o.id as org_id', 'o.name as org'])
+            ->unique('person')->map(fn ($r) => ['title' => $r->person.($r->org ? ' · '.$r->org : ''), 'detail' => Str::limit($r->subject ?: '(No subject)', 70).' · '.Carbon::parse($r->created_at)->diffForHumans(), 'url' => route('admin.workspace.inbox.index', ['view' => 'needs_reply', 'message' => $r->id]), 'lead_id' => $r->org_id ? (int) $r->org_id : null, 'reply_to' => $r->org])->values()->all();
     }
 
     protected function overdue($user): array
@@ -143,6 +186,8 @@ class Agent
         }
         $words = [
             'overdue' => ['overdue follow-up', 'overdue follow-ups'],
+            'tasks_today' => ['task due today', 'tasks due today'],
+            'replies' => ['new reply waiting on you', 'new replies waiting on you'],
             'hot' => ['hot AI call with no next step', 'hot AI calls with no next step'],
             'today' => ['thing on today', 'things on today'],
             'missed' => ['missed call to return', 'missed calls to return'],
@@ -163,7 +208,7 @@ class Agent
             $facts = collect($sections)->map(fn ($s) => $s['title'].":\n".collect($s['items'])->map(fn ($i) => '- '.$i['title'].' ('.$i['detail'].')')->implode("\n"))->implode("\n\n");
 
             return Str::limit($this->mistral->chat([
-                ['role' => 'system', 'content' => 'You are the CRM agent for '.$user->name.'. Today is '.now()->format('l, F j').'. In 2-3 short sentences, say where to start and why, naming the most important records. Use only the facts given. No greeting, no lists, no markdown.'],
+                ['role' => 'system', 'content' => 'You are Jarvis, the CRM agent for '.$user->name.'. Today is '.now()->format('l, F j').'. Write a crisp daily brief: one short line opening with "Good '.(now()->hour < 12 ? 'morning' : (now()->hour < 17 ? 'afternoon' : 'evening')).', '.Str::before($user->name, ' ').'." and the headline, then 2 short sentences on where to start and why, naming the most important records. Use only the facts given. No lists, no markdown.'],
                 ['role' => 'user', 'content' => mb_substr($facts, 0, 6000)],
             ], ['max_tokens' => 220, 'temperature' => 0.3]), 600);
         } catch (Throwable) {

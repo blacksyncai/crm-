@@ -67,6 +67,9 @@ return [
         'agent_token_budget' => (int) env('JARVIS_TOKEN_BUDGET', 120000),
         'agent_timeout' => (int) env('JARVIS_TIMEOUT', 45),
         'agent_web' => (bool) env('JARVIS_WEB', true),
+        // Web search through Mistral's web_search tool (about $0.03 a search): a daily cap for the whole app.
+        'search_model' => env('JARVIS_SEARCH_MODEL', 'mistral-medium-latest'),
+        'search_daily_limit' => (int) env('JARVIS_SEARCH_DAILY_LIMIT', 40),
     ],
 
     /*
