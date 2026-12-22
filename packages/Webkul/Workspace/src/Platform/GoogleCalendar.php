@@ -16,11 +16,36 @@ class GoogleCalendar
         return Http::withToken(app(Mailboxes::class)->token($account))->timeout(25);
     }
 
+    /** A Calendar API GET that gets a fresh token once when Google says the old one expired. */
+    public function get(Connection $account, string $url, array $query = [])
+    {
+        $response = $this->request($account)->get($url, $query);
+        if ($response->status() === 401) {
+            $response = Http::withToken(app(Mailboxes::class)->token($account, true))->timeout(25)->get($url, $query);
+        }
+
+        return $response;
+    }
+
+    /** What went wrong, in words the person can act on. Never includes the response body. */
+    public function explain($response): string
+    {
+        $reason = app(Mailboxes::class)->googleReason($response);
+
+        return match (true) {
+            in_array($reason, ['accessNotConfigured', 'SERVICE_DISABLED'], true) => 'The Google Calendar API is turned off in the Google Cloud project behind this CRM\'s Google sign-in. Turn on "Google Calendar API" there, then press Sync now.',
+            in_array($reason, ['insufficientPermissions', 'PERMISSION_DENIED', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'], true) => 'Google did not grant calendar access. Reconnect and tick both calendar boxes on Google\'s permission screen.',
+            $response->status() === 401 => 'Google sign-in for this calendar expired. Reconnect it.',
+            in_array($reason, ['rateLimitExceeded', 'userRateLimitExceeded', 'RESOURCE_EXHAUSTED'], true) || $response->status() === 429 => 'Google is rate limiting calendar requests. It will retry on its own.',
+            default => 'Google Calendar answered '.$response->status().' ('.$reason.').',
+        };
+    }
+
     public function calendars(Connection $account): array
     {
-        $r = $this->request($account)->get('https://www.googleapis.com/calendar/v3/users/me/calendarList', ['maxResults' => 100]);
+        $r = $this->get($account, 'https://www.googleapis.com/calendar/v3/users/me/calendarList', ['maxResults' => 100]);
         if (! $r->successful()) {
-            throw new IntegrationException('Google Calendar list access failed. Reconnect with calendar permissions.');
+            throw new IntegrationException($this->explain($r));
         }
 
         return array_map(fn ($c) => collect($c)->only(['id', 'summary', 'timeZone', 'accessRole', 'primary'])->all(), $r->json('items', []));
@@ -55,7 +80,7 @@ class GoogleCalendar
             if (! empty($cursor['page'])) {
                 $query['pageToken'] = $cursor['page'];
             }
-            $response = $this->request($account)->get('https://www.googleapis.com/calendar/v3/calendars/'.rawurlencode($calendarId).'/events', $query);
+            $response = $this->get($account, 'https://www.googleapis.com/calendar/v3/calendars/'.rawurlencode($calendarId).'/events', $query);
             if ($response->status() === 410) {
                 unset($state['sync'][$calendarId]);
                 $state['last_error'] = 'Google sync cursor expired. Reconciliation is queued.';
@@ -64,7 +89,7 @@ class GoogleCalendar
                 return;
             }
             if (! $response->successful()) {
-                throw new IntegrationException('Google Calendar synchronization failed.');
+                throw new IntegrationException($this->explain($response));
             }
             foreach ($response->json('items', []) as $event) {
                 $this->persist($account, $calendarId, $event);

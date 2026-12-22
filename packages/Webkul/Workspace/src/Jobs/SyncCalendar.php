@@ -8,6 +8,7 @@ use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Throwable;
 use Webkul\Workspace\Platform\ConnectionAccess;
 use Webkul\Workspace\Platform\GoogleCalendar;
+use Webkul\Workspace\Platform\IntegrationException;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 
 class SyncCalendar implements ShouldQueue
@@ -40,7 +41,7 @@ class SyncCalendar implements ShouldQueue
             app(ConnectionAccess::class)->assertActive($account);
             $calendar->sync($account);
         } catch (Throwable $e) {
-            $account->refresh()->update(['status' => 'error', 'data' => array_merge($account->data ?? [], ['last_error' => 'Calendar sync failed. Review permissions or reconnect; previous meetings are preserved.', 'last_attempt_at' => now()->toIso8601String()])]);
+            $account->refresh()->update(['status' => 'error', 'data' => array_merge($account->data ?? [], ['last_error' => ($e instanceof IntegrationException ? $e->getMessage() : 'Calendar sync failed.').' Meetings already synced are kept.', 'last_attempt_at' => now()->toIso8601String()])]);
             throw $e;
         }
     }
