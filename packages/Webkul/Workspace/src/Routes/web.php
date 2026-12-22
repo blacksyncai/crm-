@@ -336,6 +336,7 @@ Route::controller(RealEstateController::class)->prefix('real-estate')->group(fun
     Route::get('rows', 'rowsPage')->name('admin.workspace.real_estate.rows');
     Route::post('area', 'area')->name('admin.workspace.real_estate.area');
     Route::post('lookup', 'lookup')->name('admin.workspace.real_estate.lookup');
+    Route::post('listings/import', 'importListings')->middleware('throttle:10,1')->name('admin.workspace.real_estate.listings');
     Route::post('calculate', 'calculate')->name('admin.workspace.real_estate.calculate');
     Route::get('properties/{id}', 'show')->whereNumber('id')->name('admin.workspace.real_estate.show');
     Route::get('properties/{id}/rent-benchmark', 'rentBenchmark')->whereNumber('id')->name('admin.workspace.real_estate.rent_benchmark');

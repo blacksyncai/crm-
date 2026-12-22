@@ -21,6 +21,12 @@ class Registry
             'about' => 'Property facts, owner of record, sale history, value and rent estimates, comparable listings and sale listings. One request per lookup.',
             'docs' => 'https://developers.rentcast.io/reference/introduction', 'signup' => 'https://app.rentcast.io/app/api',
         ],
+        'homeharvest' => [
+            'name' => 'Realtor.com listings', 'env' => null, 'side' => 'server', 'keyless' => true,
+            'capabilities' => ['facts', 'valuation', 'listings', 'sale_history', 'tax_assessments', 'area_search'],
+            'about' => 'Built in and free, through HomeHarvest. Looks up any address for its value estimate, beds, baths, size, listing status, sale and tax history, and pulls for-sale, pending, sold and expired listings by city or ZIP. No owner of record.',
+            'docs' => 'https://github.com/blacksyncai/lead-finder-re', 'signup' => null,
+        ],
         'census' => [
             'name' => 'US Census address lookup', 'env' => null, 'side' => 'server', 'keyless' => true,
             'capabilities' => ['geocoding', 'county'],
@@ -67,6 +73,9 @@ class Registry
 
     public static function configured(string $provider): bool
     {
+        if ($provider === 'homeharvest') {
+            return app(HomeHarvest::class)->configured();
+        }
         if (! empty(self::PROVIDERS[$provider]['keyless'])) {
             return true;
         }

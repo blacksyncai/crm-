@@ -20,6 +20,7 @@ use Webkul\Workspace\RealEstate\Pipelines;
 use Webkul\Workspace\RealEstate\PropertySearch;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
+use Webkul\Workspace\RealEstate\Providers\HomeHarvest;
 use Webkul\Workspace\RealEstate\Providers\HudFairMarketRent;
 use Webkul\Workspace\RealEstate\Providers\ProviderException;
 use Webkul\Workspace\RealEstate\Providers\Registry;
@@ -148,6 +149,21 @@ class RealEstateController extends Controller
     public function lookup()
     {
         $data = request()->validate(['address' => 'required|string|min:5|max:200', 'confirm' => 'nullable|boolean', 'free' => 'nullable|boolean']);
+        // Free first: Realtor.com through HomeHarvest gives value, facts and listing status at no cost.
+        $harvest = app(HomeHarvest::class);
+        if ($harvest->configured() && empty($data['confirm'])) {
+            abort_unless($this->can()['edit'], 403, 'You need Real Estate edit access to add properties.');
+            try {
+                $record = $harvest->lookup($data['address']);
+            } catch (ProviderException) {
+                $record = null;
+            }
+            if ($record && $record['address_line'] && $record['lat'] !== null) {
+                $id = $this->storeHarvested($record);
+
+                return response()->json(['id' => $id, 'property' => $this->profile($this->property($id)), 'notice' => 'Found on Realtor.com: value estimate, facts and listing status. Owner of record needs RentCast.']);
+            }
+        }
         $provider = app(RentCast::class);
         // Without RentCast, or when asked, place the address with the free Census geocoder.
         if (! $provider->configured() || ! empty($data['free'])) {
@@ -167,6 +183,49 @@ class RealEstateController extends Controller
         $id = app(PropertyStore::class)->upsert('rentcast', $record);
 
         return response()->json(['id' => $id, 'property' => $this->profile($this->property($id))]);
+    }
+
+    /** Saves one HomeHarvest record with its estimate and listing; returns the property id. */
+    protected function storeHarvested(array $record): int
+    {
+        $store = app(PropertyStore::class);
+        $id = $store->upsert('homeharvest', $record);
+        if ($record['estimate']) {
+            $store->valuation($id, 'homeharvest', ['value' => $record['estimate']]);
+        }
+        if ($record['listing']['status']) {
+            $store->listing($id, 'homeharvest', $record['listing']);
+        }
+
+        return $id;
+    }
+
+    /** Pulls listings for a city, ZIP or address from Realtor.com onto the map. Free. */
+    public function importListings(HomeHarvest $harvest)
+    {
+        abort_unless($this->can()['edit'], 403, 'You need Real Estate edit access to add properties.');
+        $data = request()->validate(['location' => 'required|string|min:2|max:120', 'type' => 'required|in:'.implode(',', array_keys(HomeHarvest::TYPES)),
+            'days' => 'nullable|integer|min:1|max:365', 'limit' => 'nullable|integer|min:1|max:200']);
+        if (! $harvest->configured()) {
+            return response()->json(['message' => 'Realtor.com listings are not installed on this server.'], 409);
+        }
+        try {
+            $records = $harvest->area($data['location'], $data['type'], (int) ($data['days'] ?? 30), (int) ($data['limit'] ?? 100));
+        } catch (ProviderException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status);
+        }
+        $ids = [];
+        foreach ($records as $record) {
+            if ($record['address_line'] && $record['lat'] !== null) {
+                $ids[] = $this->storeHarvested($record);
+            }
+        }
+
+        $ids = array_values(array_unique($ids));
+        $first = $ids ? DB::table('re_properties')->whereIn('id', $ids)->whereNotNull('lat')->first(['lat', 'lng']) : null;
+
+        return response()->json(['count' => count($ids), 'ids' => $ids, 'label' => HomeHarvest::TYPES[$data['type']], 'center' => $first ? [(float) $first->lng, (float) $first->lat] : null,
+            'message' => count($ids) ? count($ids).' '.strtolower(HomeHarvest::TYPES[$data['type']]).' listings added from Realtor.com.' : 'No '.strtolower(HomeHarvest::TYPES[$data['type']]).' listings found there.']);
     }
 
     protected function placeWithCensus(string $address, ?string $note)
@@ -225,6 +284,25 @@ class RealEstateController extends Controller
     {
         $property = $this->property($id);
         abort_if($property->is_demo, 422, 'Sample properties are not looked up with a provider.');
+        $address = trim($property->address_line.($property->unit ? ' '.$property->unit : '').', '.$property->city.', '.$property->state.' '.$property->zip);
+        // Free first: Realtor.com through HomeHarvest. RentCast (paid) only when that finds nothing.
+        $harvest = app(HomeHarvest::class);
+        if ($harvest->configured() && ! request()->boolean('confirm')) {
+            try {
+                $record = $harvest->lookup($address);
+            } catch (ProviderException $e) {
+                $record = null;
+                $harvestError = $e->getMessage();
+            }
+            if ($record && $record['address_line'] && strcasecmp(preg_replace('/\W/', '', $record['address_line']), preg_replace('/\W/', '', (string) $property->address_line)) === 0) {
+                $saved = $this->storeHarvested($record);
+
+                return response()->json(['property' => $this->profile($this->property($saved)), 'errors' => []]);
+            }
+            if (! app(RentCast::class)->configured()) {
+                return response()->json(['property' => $this->profile($property), 'errors' => [$harvestError ?? 'Realtor.com has no record for this address.']]);
+            }
+        }
         $provider = app(RentCast::class);
         abort_unless($provider->configured(), 409, 'No property data source is connected.');
         if (! request()->boolean('confirm')) {
@@ -756,7 +834,7 @@ class RealEstateController extends Controller
     {
         return [
             'search' => route('admin.workspace.real_estate.search'), 'rows' => route('admin.workspace.real_estate.rows'), 'area' => route('admin.workspace.real_estate.area'),
-            'show' => route('admin.workspace.real_estate.show', '__ID__'), 'rent_benchmark' => route('admin.workspace.real_estate.rent_benchmark', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
+            'show' => route('admin.workspace.real_estate.show', '__ID__'), 'rent_benchmark' => route('admin.workspace.real_estate.rent_benchmark', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'listings' => route('admin.workspace.real_estate.listings'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
             'correct' => route('admin.workspace.real_estate.correct', '__ID__'), 'save' => route('admin.workspace.real_estate.save', '__ID__'), 'task' => route('admin.workspace.real_estate.task', '__ID__'),
             'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
             'comp' => route('admin.workspace.real_estate.comp', ['__ID__', '__COMP__']), 'analyze' => route('admin.workspace.real_estate.analyze', '__ID__'),

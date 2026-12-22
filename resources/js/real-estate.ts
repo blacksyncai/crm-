@@ -38,7 +38,9 @@ function boot() {
   // ── Notices: be explicit about what is and is not connected ──
   const providers = Object.fromEntries((cfg.providers || []).map((p: any) => [p.key, p]));
   const notes: string[] = [];
-  if (!providers.rentcast?.configured && cfg.can.settings) notes.push(`Search any address to put it on the map. To see values, owners and sale history, <a href="${cfg.routes.settings}">turn on property data</a>.`);
+  if (providers.homeharvest?.configured) {
+    if (!providers.rentcast?.configured && cfg.can.settings) notes.push(`Search any address, or use Pull listings, for free values, listings and sale history from Realtor.com. Owner names need <a href="${cfg.routes.settings}">RentCast</a>.`);
+  } else if (!providers.rentcast?.configured && cfg.can.settings) notes.push(`Search any address to put it on the map. To see values, owners and sale history, <a href="${cfg.routes.settings}">turn on property data</a>.`);
   if (!cfg.hasReal && !cfg.hasSample && cfg.can.edit) notes.push(`<button type="button" class="ws-btn is-sm" data-re-load-sample>Load clearly labelled sample data</button> to try the workspace.`);
   if (notes.length) { notice.innerHTML = notes.map((n) => `<p>${n}</p>`).join(''); notice.hidden = false; }
   notice.addEventListener('click', async (e) => {
@@ -251,9 +253,31 @@ function boot() {
     p.delete('bbox');
     const data = await (await fetch(cfg.routes.rows + '?' + p, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })).json();
     const hit = data.rows.find((r: Row) => r.lat !== null);
-    if (hit) { map.flyTo({ center: [hit.lng, hit.lat], zoom: 17 }); focus(hit.id, false); return; }
+    // Found here: clear the box so the list shows the area around it, not only exact text matches.
+    if (hit) { ($('[data-re-search] input') as HTMLInputElement).value = ''; map.once('moveend', () => { search().then(() => focus(hit.id, false)); }); map.flyTo({ center: [hit.lng, hit.lat], zoom: 17 }); return; }
     if (/\d/.test(q) && q.length > 6 && cfg.can.edit) return lookup(q);
     toast('No saved property matches. Type a full street address, with city and state or ZIP, to look it up.');
+  });
+
+  // Free listing pulls from Realtor.com (HomeHarvest): for sale, pending, sold, expired / withdrawn.
+  $('[data-re-listings]')?.addEventListener('click', async () => {
+    const typed = ($('[data-re-search] input') as HTMLInputElement).value.trim();
+    const f = await formDialog('Pull listings from Realtor.com', `<p class="re-muted-line">Free. Adds listings with their list price, value estimate, days on market and history to the map. No owner names.</p>
+      <label>City, ZIP or neighborhood<input name="location" required minlength="2" maxlength="120" value="${esc(typed)}" placeholder="Austin, TX or 78731"></label>
+      <label>Listings<select name="type"><option value="expired">Expired &amp; withdrawn</option><option value="for_sale" selected>For sale</option><option value="pending">Pending</option><option value="sold">Sold</option><option value="for_rent">For rent</option></select></label>
+      <label>From the last<select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="180">6 months</option></select></label>
+      <label>At most<select name="limit"><option>50</option><option selected>100</option><option>200</option></select></label>`, 'Pull listings');
+    if (!f) return;
+    toast('Pulling listings from Realtor.com…');
+    try {
+      const data = await api('POST', cfg.routes.listings, { location: f.get('location'), type: f.get('type'), days: Number(f.get('days')), limit: Number(f.get('limit')) });
+      toast(data.message);
+      if (!data.count) return;
+      cfg.hasReal = true;
+      if (sampleOn()) { (filtersForm.elements.namedItem('sample') as HTMLInputElement).checked = false; }
+      ($('[data-re-search] input') as HTMLInputElement).value = '';
+      if (data.center) { map.once('moveend', () => { search(); }); map.flyTo({ center: data.center, zoom: 12 }); } else search();
+    } catch (e: any) { toast(e.message, true); }
   });
 
   async function lookup(address: string, confirmed = false, free = false): Promise<void> {
@@ -399,11 +423,11 @@ function boot() {
     const detailKeys = ['est_value', 'last_sale_price', 'last_sale_date', 'beds', 'baths', 'sqft', 'year_built', 'property_type', 'owner_names', 'rent_estimate'];
     const hasDetails = p.sample || known.some((f: any) => detailKeys.includes(f.key));
     const county = fact(p, 'county').value;
-    const rentcastOn = providers.rentcast?.configured;
+    const rentcastOn = providers.rentcast?.configured || providers.homeharvest?.configured;
     const fetchedAt = p.refreshed_at ? new Date(String(p.refreshed_at).replace(' ', 'T')).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
     const sourceLine = p.sample ? 'Sample data' : p.source === 'census' ? `Address verified${county ? ' · ' + esc(county) : ''}` : `Property records${fetchedAt ? ' · updated ' + esc(fetchedAt) : ''}`;
     const getDetails = !p.sample && cfg.can.edit && rentcastOn
-      ? `<button type="button" class="ws-btn is-primary is-sm" data-act="refresh">Get property details</button><small>Uses 1 lookup from your monthly allowance.</small>`
+      ? `<button type="button" class="ws-btn is-primary is-sm" data-act="refresh">Get property details</button><small>${providers.homeharvest?.configured ? 'Free from Realtor.com: value estimate, facts, listing and sale history.' : 'Uses 1 lookup from your monthly allowance.'}</small>`
       : cfg.can.settings ? `<a class="ws-btn is-primary is-sm" href="${cfg.routes.settings}">Turn on property data</a><small>Connect a property records provider once; everyone on your team gets values, owners and sales.</small>`
       : '<small>Property details are not turned on for this workspace yet. Ask an admin to turn them on.</small>';
     const metric = (label: string, f: any, sub: string) => `<div><span>${label}</span><strong>${f.value !== null && f.value !== undefined ? money(f.value) : '<span class="re-missing">—</span>'}</strong><small>${sub}</small></div>`;

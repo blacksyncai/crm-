@@ -69,7 +69,7 @@ of 4,210 homes 30 ms. Move to PostGIS or vector tiles once a parcel provider bri
 
 ## API (session-authenticated, under `/admin/workspace/real-estate`)
 
-`GET search` (bbox, filters, sort, cursor) · `GET rows` · `POST area` (ring or circle) · `POST lookup` (address, confirm) ·
+`GET search` (bbox, filters, sort, cursor) · `GET rows` · `POST area` (ring or circle) · `POST lookup` (address, confirm) · `POST listings/import` (location, type, days, limit) ·
 `GET properties/{id}` · `PATCH properties/{id}` (field, value) · `POST properties/{id}/refresh` (confirm) · `POST properties/{id}/crm` ·
 `POST properties/{id}/task` · `POST properties/{id}/consent` · `POST properties/{id}/summary` · `POST properties/{id}/comps/{comp}` ·
 `GET|POST properties/{id}/analysis` · `PUT properties/{id}/analysis/{analysis}` · `POST calculate` · `GET|POST lists` ·
@@ -85,5 +85,13 @@ and Fair Housing rules forbid targeting by protected class. Record only consent 
 
 ## Free sources
 
+- **Realtor.com listings (HomeHarvest)** — built in, no key, no per-request bill. Uses our fork of HomeHarvest
+  ([blacksyncai/lead-finder-re](https://github.com/blacksyncai/lead-finder-re)), installed into the app image by the
+  Dockerfile at `/opt/homeharvest` (pinned by `HOMEHARVEST_REF`; override the interpreter with `HOMEHARVEST_PYTHON`).
+  PHP runs `docker/homeharvest/bridge.py` with a timeout and caches answers for 6 hours.
+  - *Address lookups* try it first: value estimate, beds, baths, size, lot, year built, listing status and price, last sale and tax history. No owner of record (RentCast still supplies that).
+  - *Get property details* / *Refresh* on an address-only property uses it first, then RentCast only if it finds nothing and RentCast is connected.
+  - *Pull listings* (next to the search box) adds for-sale, pending, sold, for-rent or **expired & withdrawn** listings for a city, ZIP or neighborhood, up to 200 at a time. Expired means Realtor.com off-market sale listings whose MLS status is Expired, Withdrawn or Cancelled; rentals under $10,000 are left out.
+  - It reads Realtor.com's public site, which may rate-limit or block server traffic; the CRM then says so and nothing else breaks. Check Realtor.com's terms for how you use the data. Every call is counted in Settings → Property data.
 - **US Census address lookup** — built in, no key. Search a full street address with city and state or ZIP; it is placed on the map with its county. Address only: no owner or property facts. Some landmarks and traffic circles have no Census match.
 - **HUD Fair Market Rents** — free. Create a HUD User account at huduser.gov, generate an access token, and paste it in Settings → Property data → HUD Fair Market Rents (or set `HUD_API_TOKEN`). Shown on each property as an area benchmark, not that property's rent. Cached 30 days per county.

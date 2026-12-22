@@ -14,6 +14,9 @@
             <input type="search" name="q" placeholder="Address, ZIP, city, county or APN" aria-label="Search properties" autocomplete="off">
             <button class="ws-btn is-sm" type="submit">Search</button>
         </form>
+        @if($config['can']['edit'] ?? false)
+            <button type="button" class="ws-btn is-sm" data-re-listings title="Pull for-sale, pending, sold or expired listings from Realtor.com. Free.">@include('workspace::partials.icon', ['name' => 'download', 'size' => 14]) Pull listings</button>
+        @endif
         <div class="re-modes" role="group" aria-label="Map view">
             <button type="button" data-re-mode="map" aria-pressed="true">Map</button>
             <button type="button" data-re-mode="satellite">Aerial</button>

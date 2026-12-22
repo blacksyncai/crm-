@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Real Estate gets free Realtor.com data through HomeHarvest (our fork, blacksyncai/lead-finder-re): address lookups and Get property details fill in the value estimate, facts, listing status and sale and tax history at no cost, and a new Pull listings button adds for-sale, pending, sold, for-rent or expired & withdrawn listings for a city or ZIP. RentCast remains for owners of record.
+
 * [feature] Incoming calls pop up a caller card over whatever page is open: for a known number it shows the person, company, owner, open deals, the last call's outcome and summary and the next task, with Open file, Decline and Answer; an unknown number shows the number with "No contact".
 
 * [feature] The dashboard shows upcoming sales calls and meetings for the next 14 days (when, who, which lead, assigned to, and a Join link for video meetings, including Google Calendar and Cal.com bookings), calls this week with outcomes and missed calls to return, and new leads nobody has touched.

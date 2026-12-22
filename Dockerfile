@@ -19,6 +19,16 @@ RUN apt-get update \
     && a2enmod rewrite headers \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
+# HomeHarvest (our fork, blacksyncai/lead-finder-re) for free Realtor.com listing data in Real Estate.
+# Pinned to a commit so a push to the fork never changes production without a deploy.
+ARG HOMEHARVEST_REF=8a6ac96db419b56a18d295935217649039bcdd0a
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv \
+    && python3 -m venv /opt/homeharvest \
+    && /opt/homeharvest/bin/pip install --no-cache-dir "homeharvest @ git+https://github.com/blacksyncai/lead-finder-re@${HOMEHARVEST_REF}" \
+    && /opt/homeharvest/bin/python -c "import homeharvest" \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public \

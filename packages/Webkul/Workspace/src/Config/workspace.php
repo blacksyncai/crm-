@@ -155,5 +155,7 @@ return [
             'regrid' => env('REGRID_TOKEN'),
             'hud' => env('HUD_API_TOKEN'),
         ],
+        // Python with HomeHarvest (blacksyncai/lead-finder-re) installed; the Dockerfile puts it here.
+        'homeharvest' => ['python' => env('HOMEHARVEST_PYTHON', '/opt/homeharvest/bin/python')],
     ],
 ];
