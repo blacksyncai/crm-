@@ -92,6 +92,9 @@
                                     <a class="ws-card-action" title="Email {{ $lead->person?->name }}" href="{{ route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>'email']) }}">@include('workspace::partials.icon',['name'=>'mail','size'=>15])<span>Email</span></a>
                                     @foreach(['meeting'=>['calendar','Schedule meeting'],'note'=>['note','Add note'],'lunch'=>['task','Create task']] as $action=>[$icon,$label])<a class="ws-card-action is-icon" aria-label="{{ $label }}" title="{{ $label }}" href="{{ $action==='meeting' ? route('admin.workspace.calendar.index',['organization_id'=>$organization->id]) : route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>$action]) }}">@include('workspace::partials.icon',['name'=>$icon,'size'=>15])</a>@endforeach
                                     @endif
+                                    @if($canEdit)
+                                    <label class="ws-card-action is-icon ws-card-move" title="Move to another stage">@include('workspace::partials.icon',['name'=>'chevrons-right','size'=>15])<select data-ws-move aria-label="Move {{ $heading }} to stage">@foreach($columns as $option)<option value="{{ $option['stage']->id }}" @selected($option['stage']->id === $stage->id)>{{ $option['stage']->name }}</option>@endforeach</select></label>
+                                    @endif
                                     @if(!$canEdit || !$organization)
                                     <a class="ws-card-action is-icon is-open" aria-label="Open {{ $heading }}" title="Open lead" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}">@include('workspace::partials.icon', ['name' => 'external', 'size' => 15])</a>
                                     @endif

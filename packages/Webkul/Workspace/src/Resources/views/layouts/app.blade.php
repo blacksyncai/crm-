@@ -133,6 +133,7 @@
     <template data-ws-icon="{{ $iconName }}">@include('workspace::partials.icon', ['name' => $iconName, 'size' => 15])</template>
 @endforeach
 
+@include('workspace::partials.shortcuts')
 @include('workspace::partials.scripts')
 @if ($wsUser)
 <script>try{const k='ws-tz-sent-{{ $wsUser->id }}',tz=Intl.DateTimeFormat().resolvedOptions().timeZone;if(tz&&localStorage.getItem(k)!==tz){fetch(@json(route('admin.workspace.preferences.timezone')),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content},body:JSON.stringify({timezone:tz})}).then(r=>{if(r.ok)localStorage.setItem(k,tz)})}}catch(e){}</script>

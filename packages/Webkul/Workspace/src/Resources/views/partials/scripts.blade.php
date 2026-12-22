@@ -353,6 +353,9 @@
         return target.closest('input, textarea, select, [contenteditable]');
     }
 
+    let goPending = false;
+    let goTimer = null;
+
     document.addEventListener('keydown', function (event) {
         if (document.querySelector('.cw-more-panel:not([hidden])')) return;
 
@@ -387,6 +390,32 @@
         }
 
         if (isTyping(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+
+        /* ? shows the shortcuts; g then a letter goes to a page. */
+        if (event.key === '?') {
+            event.preventDefault();
+            ws.openModal('ws-shortcuts');
+
+            return;
+        }
+        if (goPending) {
+            goPending = false;
+            const sheet = document.querySelector('#ws-shortcuts');
+            const target = sheet ? (JSON.parse(sheet.dataset.wsGo || '{}')[event.key.toLowerCase()]) : null;
+            if (target) {
+                event.preventDefault();
+                window.location.href = target;
+
+                return;
+            }
+        }
+        if (event.key === 'g' && ! event.shiftKey) {
+            goPending = true;
+            clearTimeout(goTimer);
+            goTimer = setTimeout(() => { goPending = false; }, 1200);
+
+            return;
+        }
 
         /* Inbox navigation: j / k to move, e to mark done, Enter to open. */
         const rows = Array.from(document.querySelectorAll('.ws-row[data-ws-item]'));
@@ -694,19 +723,46 @@
         column.querySelector('[data-ws-col-value]').textContent = ws.money(column.dataset.value);
     }
 
-    document.addEventListener('drop', async function (event) {
+    document.addEventListener('drop', function (event) {
         const body = event.target.closest('.ws-col-body');
 
         if (! body || ! dragged) return;
 
         event.preventDefault();
         body.classList.remove('is-over');
+        moveCard(dragged, body.closest('.ws-col'));
+    });
 
-        const card = dragged;
+    /* Touch and keyboard: the card's "Move to stage" menu does the same as a drag. */
+    document.addEventListener('change', function (event) {
+        const select = event.target.closest('[data-ws-move]');
+
+        if (! select) return;
+
+        const card = select.closest('.ws-card');
+        const column = document.querySelector('.ws-col[data-stage="' + CSS.escape(select.value) + '"]');
+
+        if (card && column) moveCard(card, column, true);
+    });
+
+    /* Dragging near the board's edge scrolls it, so far stages can be reached. */
+    document.addEventListener('dragover', function (event) {
+        const board = dragged && event.target.closest('.ws-board');
+
+        if (! board) return;
+
+        const box = board.getBoundingClientRect();
+        const edge = Math.min(90, box.width / 6);
+
+        if (event.clientX < box.left + edge) board.scrollLeft -= 18;
+        else if (event.clientX > box.right - edge) board.scrollLeft += 18;
+    });
+
+    async function moveCard(card, toColumn, fromMenu) {
         const fromColumn = card.closest('.ws-col');
-        const toColumn = body.closest('.ws-col');
+        const body = toColumn.querySelector('.ws-col-body');
 
-        if (fromColumn === toColumn) return;
+        if (! fromColumn || ! body || fromColumn === toColumn) return;
 
         const value = Number(card.dataset.value) || 0;
         const fromBody = card.parentElement;
@@ -728,14 +784,24 @@
             const data = await ws.request('PUT', card.dataset.url, { lead_pipeline_stage_id: toColumn.dataset.stage });
 
             ws.toast(data.message);
+            const select = card.querySelector('[data-ws-move]');
+            if (select) select.value = toColumn.dataset.stage;
+            if (fromMenu) {
+                card.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+                card.classList.add('is-moved');
+                setTimeout(() => card.classList.remove('is-moved'), 1600);
+                card.querySelector('[data-ws-move]')?.focus({ preventScroll: true });
+            }
         } catch (error) {
             if (probability) probability.textContent = previousProbability;
             fromBody.insertBefore(card, nextSibling);
             adjustColumn(fromColumn, 1, value);
             adjustColumn(toColumn, -1, -value);
+            const select = card.querySelector('[data-ws-move]');
+            if (select) select.value = fromColumn.dataset.stage;
             ws.toast(error.message, true);
         }
-    });
+    }
 
     /* ---------- Activity composer ---------- */
     document.querySelectorAll('[data-ws-composer]').forEach(function (composer) {

@@ -334,6 +334,11 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-card-action:hover { background:var(--ws-hover); border-color:var(--ws-border); }
 .ws-card-action.is-call { background:var(--ws-text); color:var(--ws-bg); }
 .ws-card-action.is-icon { width:30px; padding:6px; }
+.ws-card-move { position:relative; margin-left:auto; cursor:pointer; }
+.ws-card-move select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px; }
+.ws-card-move:focus-within { outline:2px solid var(--ws-accent, #2563eb); outline-offset:1px; }
+.ws-card.is-moved { animation: ws-moved 1.6s ease-out; }
+@keyframes ws-moved { 0% { box-shadow:0 0 0 3px var(--ws-accent, #2563eb); } 100% { box-shadow:0 0 0 0 transparent; } }
 .ws-card-action.is-disabled { opacity:.45; cursor:default; }
 .ws-card-action.is-open { margin-left:auto; }
 .ws-col-more { text-align: center; padding: 6px; font-size: 12px; }

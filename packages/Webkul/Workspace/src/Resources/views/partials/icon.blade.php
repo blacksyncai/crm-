@@ -40,6 +40,7 @@
         'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
         'chevron-left' => '<path d="m15 18-6-6 6-6"/>',
         'chevron-right' => '<path d="m9 18 6-6-6-6"/>',
+        'chevrons-right' => '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
         'filter' => '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
         'sort' => '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
         'x' => '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
