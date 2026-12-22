@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\Ai\AgentActions;
+use Webkul\Workspace\Ai\AgentBrain;
 use Webkul\Workspace\Ai\AgentInsights;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
@@ -16,7 +17,7 @@ use Webkul\Workspace\Ai\Mistral;
 /** The CRM agent dock: briefings, answers, email drafts and confirmed changes. It never sends, deletes or spends. */
 class AgentController extends Controller
 {
-    public function __construct(protected Agent $agent, protected AgentActions $actions, protected AgentInsights $insights) {}
+    public function __construct(protected Agent $agent, protected AgentActions $actions, protected AgentInsights $insights, protected AgentBrain $brain) {}
 
     public function brief(): JsonResponse
     {
@@ -98,9 +99,27 @@ class AgentController extends Controller
 
     public function ask(): JsonResponse
     {
-        $text = trim((string) request()->validate(['message' => 'required|string|max:2000'])['message']);
+        $input = request()->validate([
+            'message' => 'required|string|max:2000',
+            'history' => 'nullable|array|max:20', 'history.*.role' => 'required_with:history|in:user,assistant', 'history.*.content' => 'nullable|string|max:4000',
+            'page' => 'nullable|array', 'page.path' => 'nullable|string|max:300', 'page.title' => 'nullable|string|max:200',
+        ]);
+        $text = trim((string) $input['message']);
         $user = $this->currentUser();
         $owners = $this->authorizedUserIds();
+
+        // The agent loop when the model is set up; the keyword routes below if it isn't or it fails.
+        if ($this->brain->available()) {
+            try {
+                $run = $this->brain->run($text, $input['history'] ?? [], $input['page'] ?? [], $user, $owners);
+
+                return response()->json(['type' => 'agent', 'reply' => $run['reply'], 'cards' => $run['cards'], 'steps' => $run['steps']]);
+            } catch (AiException $e) {
+                logger()->warning('Jarvis agent fell back to simple mode', ['error' => $e->getMessage()]);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
         $intent = $this->agent->understand($text);
 
         try {

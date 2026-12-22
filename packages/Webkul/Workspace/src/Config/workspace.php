@@ -51,7 +51,7 @@ return [
 
     'voice' => [
         'cartesia_key' => env('CARTESIA_API_KEY'),
-        'cartesia_voice' => env('CARTESIA_VOICE_ID', '97f03c16-fab2-4747-b655-9caefbd68fcf'),
+        'cartesia_voice' => env('CARTESIA_VOICE_ID', '30894953-bcce-41fe-892c-15ce19c843ff'),
         'cartesia_model' => env('CARTESIA_MODEL', 'sonic-3.5'),
     ],
 
@@ -61,6 +61,12 @@ return [
         'url' => env('MISTRAL_API_URL', 'https://api.mistral.ai/v1'),
         'timeout' => (int) env('MISTRAL_TIMEOUT', 60),
         'transcribe_model' => env('MISTRAL_TRANSCRIBE_MODEL', 'voxtral-mini-latest'),
+        // Jarvis's agent loop: the strongest tool-calling model, a step cap and a token budget per request.
+        'agent_model' => env('JARVIS_MODEL', 'mistral-large-latest'),
+        'agent_steps' => (int) env('JARVIS_MAX_STEPS', 8),
+        'agent_token_budget' => (int) env('JARVIS_TOKEN_BUDGET', 120000),
+        'agent_timeout' => (int) env('JARVIS_TIMEOUT', 45),
+        'agent_web' => (bool) env('JARVIS_WEB', true),
     ],
 
     /*

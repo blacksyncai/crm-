@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
+use Webkul\Activity\Models\Activity;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Repositories\OrganizationRepository;
@@ -31,12 +32,12 @@ use Webkul\Workspace\Services\TaskBoard;
  */
 class AgentActions
 {
-    public const ACTIONS = ['create_lead', 'update_lead', 'create_contact', 'update_contact', 'add_note', 'log_call', 'create_deal', 'update_deal', 'schedule_follow_up'];
+    public const ACTIONS = ['create_lead', 'update_lead', 'create_contact', 'update_contact', 'add_note', 'log_call', 'create_deal', 'update_deal', 'schedule_follow_up', 'update_task'];
 
     public const TITLES = [
         'create_lead' => 'Create a lead', 'update_lead' => 'Update the lead', 'create_contact' => 'Add a contact',
         'update_contact' => 'Update a contact', 'add_note' => 'Add a note', 'log_call' => 'Log a call',
-        'create_deal' => 'Create a deal', 'update_deal' => 'Update a deal', 'schedule_follow_up' => 'Schedule a follow-up',
+        'create_deal' => 'Create a deal', 'update_deal' => 'Update a deal', 'schedule_follow_up' => 'Schedule a follow-up', 'update_task' => 'Reschedule or complete a task',
     ];
 
     /** Actions that work on an existing lead. */
@@ -133,14 +134,25 @@ class AgentActions
                 $this->field('value', 'Value', 'number', $this->number($v('value')) ?: (string) (float) $deal->lead_value),
                 $this->field('expected_close_date', 'Expected close', 'date', $this->date($v('close_date')) ?: ($deal->expected_close_date ? Carbon::parse($deal->expected_close_date)->toDateString() : '')),
             ],
+            'update_task' => ($tasks = $this->openTasks($values['user'] ?? null, $lead, (int) $v('task_id')))->isEmpty() ? null : [
+                $this->field('task_id', 'Task', 'select', (string) ($tasks->firstWhere('id', (int) $v('task_id'))?->id ?? $tasks->first()->id), true,
+                    $tasks->map(fn ($t) => ['value' => $t->id, 'label' => Str::limit(($t->title ?: ucfirst($t->type)), 60).($t->schedule_from ? ' · '.Carbon::parse($t->schedule_from)->format('M j') : '')])->values()->all()),
+                $this->field('date', 'New date', 'date', $this->date($v('date'))),
+                $this->field('time', 'Time (optional)', 'time', preg_match('/^\d{1,2}:\d{2}$/', $v('time')) ? $v('time') : ''),
+                $this->field('done', 'Mark done', 'select', in_array(Str::lower($v('done')), ['1', 'yes', 'true'], true) ? 'yes' : 'no', true, [['value' => 'no', 'label' => 'No, keep it open'], ['value' => 'yes', 'label' => 'Yes, it\'s done']]),
+            ],
             'schedule_follow_up' => [
                 $this->field('kind', 'Type', 'select', in_array($v('kind'), ['call', 'meeting'], true) ? $v('kind') : (Str::contains(Str::lower($text), 'meeting') ? 'meeting' : (! Str::contains(Str::lower($text), 'remind') && preg_match('/\b(call|ring|phone)\b/i', $text) ? 'call' : 'task')), true,
                     [['value' => 'task', 'label' => 'Task'], ['value' => 'call', 'label' => 'Call'], ['value' => 'meeting', 'label' => 'Meeting']]),
                 $this->field('title', 'What', 'text', $v('title') ?: Agent::taskTitle($text), true),
                 $this->field('date', 'Date', 'date', $this->date($due) ?: now()->addDay()->toDateString(), true),
                 $this->field('time', 'Time (optional)', 'time', preg_match('/^\d{1,2}:\d{2}$/', $v('time')) ? $v('time') : ''),
+                ...($lead ? [] : [$this->field('lead_name', 'For lead (optional)', 'text', $v('lead_name') ?: $v('company'))]),
             ],
         };
+        if ($fields === null && $action === 'update_task') {
+            return ['error' => 'There are no open tasks'.($lead ? ' on '.$lead->name : '').' to change.'];
+        }
         if ($fields === null) {
             return ['error' => $lead->name.' has no deals yet. Say "create a deal for '.$lead->name.'" to add one.'];
         }
@@ -173,7 +185,7 @@ class AgentActions
         $url = $lead ? route('admin.workspace.leads.view', $lead->id) : null;
         $check = fn (array $rules) => Validator::make($input, $rules)->validate();
 
-        return DB::transaction(function () use ($action, $user, $lead, $url, $check) {
+        return DB::transaction(function () use ($action, $user, $lead, $url, $check, $ownerIds) {
             switch ($action) {
                 case 'create_lead':
                     $data = $check(['name' => 'required|string|max:255|unique:organizations,name', 'contact_name' => 'nullable|string|max:255', 'contact_email' => 'nullable|email|max:255', 'contact_phone' => 'nullable|string|max:50', 'deal_title' => 'nullable|string|max:255', 'deal_value' => 'nullable|numeric|min:0']);
@@ -281,8 +293,35 @@ class AgentActions
 
                     return ['message' => 'Updated "'.$deal->title.'".', 'url' => $url];
 
+                case 'update_task':
+                    $data = $check(['task_id' => 'required|integer', 'date' => 'nullable|date', 'time' => ['nullable', 'regex:/^\d{1,2}:\d{2}$/'], 'done' => 'required|in:yes,no']);
+                    $task = Activity::query()->whereIn('type', ['call', 'meeting', TaskBoard::TYPE])->find((int) $data['task_id']);
+                    abort_unless($task, 422, 'That task no longer exists.');
+                    abort_unless((int) $task->user_id === (int) $user->id || ($ownerIds !== null ? in_array($task->user_id, $ownerIds) : true), 403, 'That task isn\'t one you can change.');
+                    if (! empty($data['date'])) {
+                        $from = Carbon::parse($data['date'].' '.($data['time'] ?: ($task->schedule_from ? Carbon::parse($task->schedule_from)->format('H:i') : '17:00')));
+                        $length = $task->schedule_from && $task->schedule_to ? Carbon::parse($task->schedule_from)->diffInMinutes(Carbon::parse($task->schedule_to)) : 30;
+                        $task->schedule_from = $from;
+                        $task->schedule_to = $from->copy()->addMinutes(max(0, (int) $length));
+                    }
+                    if ($data['done'] === 'yes') {
+                        $task->is_done = 1;
+                    }
+                    $task->save();
+                    if ($data['done'] === 'yes' && $task->type === TaskBoard::TYPE) {
+                        app(TaskBoard::class)->complete($task, $user->id);
+                    }
+
+                    return ['message' => ($data['done'] === 'yes' ? 'Marked done' : 'Moved').': '.($task->title ?: 'task').(! empty($data['date']) ? ' · '.Carbon::parse($task->schedule_from)->format('D M j') : '').'.', 'url' => route('admin.workspace.tasks.index')];
+
                 case 'schedule_follow_up':
-                    $data = $check(['kind' => 'required|in:task,call,meeting', 'title' => 'required|string|max:255', 'date' => 'required|date', 'time' => ['nullable', 'regex:/^\d{1,2}:\d{2}$/']]);
+                    $data = $check(['kind' => 'required|in:task,call,meeting', 'title' => 'required|string|max:255', 'date' => 'required|date', 'time' => ['nullable', 'regex:/^\d{1,2}:\d{2}$/'], 'lead_name' => 'nullable|string|max:255']);
+                    // A lead named on the card (often one created a moment ago from another card): link it.
+                    if (! $lead && ! empty($data['lead_name'])) {
+                        $lead = Organization::query()->where('name', trim($data['lead_name']))->when($ownerIds !== null, fn ($q) => $q->whereIn('user_id', $ownerIds))->first();
+                        abort_unless($lead, 422, 'There is no lead called "'.trim($data['lead_name']).'" yet. Confirm the new lead first, or clear the lead name.');
+                        $url = route('admin.workspace.leads.view', $lead->id);
+                    }
                     $when = Carbon::parse($data['date'].' '.($data['time'] ?: '17:00'));
                     if ($data['kind'] === 'task') {
                         $activity = $this->activity(TaskBoard::TYPE, $data['title'], null, $when, false, $lead, null, $user->id);
@@ -372,6 +411,20 @@ class AgentActions
     }
 
     /** Open and closed deals of a lead's people, newest first. */
+    /** Open tasks, calls and meetings: the person's own, or every open one on a lead. */
+    public function openTasks($user, ?Organization $lead, int $include = 0)
+    {
+        $named = $include ? DB::table('activities as a')->whereIn('a.type', ['call', 'meeting', TaskBoard::TYPE])->where('a.is_done', 0)->where('a.id', $include)
+            ->when(! $lead, fn ($q) => $q->where('a.user_id', $user?->id ?? auth()->guard('user')->id()))->get(['a.id', 'a.title', 'a.type', 'a.schedule_from']) : collect();
+
+        return $named->merge(DB::table('activities as a')
+            ->whereIn('a.type', ['call', 'meeting', TaskBoard::TYPE])->where('a.is_done', 0)
+            ->when($lead, fn ($q) => $q->whereIn('a.id', DB::table('workspace_organization_activities')->where('organization_id', $lead->id)->select('activity_id')))
+            ->when(! $lead, fn ($q) => $q->where('a.user_id', $user?->id ?? auth()->guard('user')->id()))
+            ->where('a.id', '!=', $include)
+            ->orderByRaw('a.schedule_from IS NULL, a.schedule_from')->limit(25)->get(['a.id', 'a.title', 'a.type', 'a.schedule_from']))->values();
+    }
+
     public function deals(Organization $lead)
     {
         return DB::table('leads')->whereIn('person_id', $lead->persons()->select('persons.id'))->orderByDesc('id')->limit(20)

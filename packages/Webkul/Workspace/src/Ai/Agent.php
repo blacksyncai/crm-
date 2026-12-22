@@ -45,8 +45,35 @@ class Agent
             $this->section('connections', 'Connections that need you', $this->brokenConnections($user)),
         ]));
         $counts = collect($sections)->mapWithKeys(fn ($s) => [$s['key'] => count($s['items'])])->all();
+        if ($this->available()) {
+            $sections = array_map(fn ($s) => $this->oneTap($s), $sections);
+        }
 
         return ['summary' => $this->summarize($sections, $user), 'sections' => $sections, 'counts' => $counts];
+    }
+
+    /** One-tap follow-ups for a briefing section: each runs as a request to Jarvis, which prepares cards to confirm. */
+    protected function oneTap(array $section): array
+    {
+        $actions = [
+            'overdue' => [['label' => 'Move them to tomorrow', 'prompt' => 'Reschedule my overdue follow-ups to tomorrow.']],
+            'hot' => [['label' => 'Follow up on all', 'prompt' => 'For each lead with a hot AI call and no next step, draft a short follow-up email and schedule a call for tomorrow.']],
+            'missed' => [['label' => 'Schedule callbacks', 'prompt' => 'Schedule callbacks for tomorrow morning for my missed calls that belong to a lead.']],
+            'untouched' => [['label' => 'Draft intro emails', 'prompt' => 'Draft a short intro email for each new lead nobody has touched yet.']],
+            'stale' => [['label' => 'Revive the top 3', 'prompt' => 'Find my 3 hottest deals that went quiet, draft a follow-up for each, and set a follow-up task for Friday.']],
+        ][$section['key']] ?? [];
+        $section['actions'] = $actions;
+        foreach ($section['items'] as &$item) {
+            if (in_array($section['key'], ['hot', 'untouched'], true)) {
+                $item['prompt'] = 'Draft a follow-up email to '.$item['title'].' and schedule a follow-up call for tomorrow.';
+                $item['prompt_label'] = 'Follow up';
+            } elseif ($section['key'] === 'stale') {
+                $item['prompt'] = 'Look at the deal "'.$item['title'].'", draft a follow-up email for it and set a follow-up task for tomorrow.';
+                $item['prompt_label'] = 'Revive';
+            }
+        }
+
+        return $section;
     }
 
     protected function section(string $key, string $title, array $items): ?array
@@ -90,11 +117,12 @@ class Agent
     {
         return DB::table('leads')
             ->join('lead_pipeline_stages as s', 's.id', '=', 'leads.lead_pipeline_stage_id')
+            ->leftJoin('persons as p', 'p.id', '=', 'leads.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
             ->whereNotIn('s.code', ['won', 'lost'])->where('leads.updated_at', '<', now()->subDays(14))
             ->when($ownerIds !== null, fn ($q) => $q->whereIn('leads.user_id', $ownerIds))
             ->orderByDesc('leads.lead_value')->orderBy('leads.updated_at')->limit(5)
-            ->get(['leads.id', 'leads.title', 'leads.lead_value', 'leads.updated_at', 's.name as stage'])
-            ->map(fn ($r) => ['title' => $r->title, 'detail' => $r->stage.' · quiet '.Carbon::parse($r->updated_at)->diffForHumans(['parts' => 1, 'syntax' => Carbon::DIFF_ABSOLUTE]).((float) $r->lead_value ? ' · '.number_format((float) $r->lead_value) : ''), 'url' => route('admin.leads.view', $r->id)])->all();
+            ->get(['leads.id', 'leads.title', 'leads.lead_value', 'leads.updated_at', 's.name as stage', 'o.name as company'])
+            ->map(fn ($r) => ['title' => $r->title.($r->company && ! Str::contains(Str::lower($r->title), Str::lower($r->company)) ? ' · '.$r->company : ''), 'detail' => $r->stage.' · quiet '.Carbon::parse($r->updated_at)->diffForHumans(['parts' => 1, 'syntax' => Carbon::DIFF_ABSOLUTE]).((float) $r->lead_value ? ' · $'.number_format((float) $r->lead_value) : ''), 'url' => route('admin.leads.view', $r->id)])->all();
     }
 
     protected function brokenConnections($user): array

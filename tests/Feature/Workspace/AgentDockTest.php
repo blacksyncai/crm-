@@ -75,18 +75,21 @@ it('drafts an email for review without sending it', function () {
     $client = Organization::create(['name' => 'AG Client Dental '.uniqid(), 'user_id' => $admin->id]);
     Person::create(['name' => 'AG Person Dana', 'emails' => [['value' => 'dana@example.test', 'label' => 'work']], 'organization_id' => $client->id, 'user_id' => $admin->id]);
     config(['workspace.ai.key' => 'test-key']);
+    // The agent calls draft_email; the draft itself is a second model call; then the agent answers.
     Http::fake(['*' => Http::sequence()
-        ->push(['choices' => [['message' => ['content' => json_encode(['intent' => 'draft_email', 'lead' => $client->name, 'instruction' => 'follow up on the quote'])]]]])
-        ->push(['choices' => [['message' => ['content' => json_encode(['subject' => 'Your quote', 'body' => 'Hi Dana, following up on the quote.'])]]]]),
+        ->push(['choices' => [['finish_reason' => 'tool_calls', 'message' => ['role' => 'assistant', 'content' => '', 'tool_calls' => [['id' => 'call00001', 'type' => 'function', 'function' => ['name' => 'draft_email', 'arguments' => json_encode(['lead_id' => $client->id, 'instruction' => 'follow up on the quote'])]]]]]]])
+        ->push(['choices' => [['message' => ['content' => json_encode(['subject' => 'Your quote', 'body' => 'Hi Dana, following up on the quote.'])]]]])
+        ->push(['choices' => [['finish_reason' => 'stop', 'message' => ['role' => 'assistant', 'content' => 'Here is a draft for Dana. Review it and send it yourself.']]]]),
     ]);
     Mail::fake();
 
     $data = test()->actingAs($admin, 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'Draft a follow-up email to '.$client->name.' about the quote'])->assertOk()->json();
 
-    expect($data['type'])->toBe('draft')
-        ->and($data['draft']['to'])->toBe('dana@example.test')
-        ->and($data['draft']['subject'])->toBe('Your quote')
-        ->and($data['draft']['lead_url'])->toBe(route('admin.workspace.leads.view', $client->id));
+    expect($data['type'])->toBe('agent')
+        ->and($data['cards'][0]['type'])->toBe('draft')
+        ->and($data['cards'][0]['draft']['to'])->toBe('dana@example.test')
+        ->and($data['cards'][0]['draft']['subject'])->toBe('Your quote')
+        ->and($data['cards'][0]['draft']['lead_url'])->toBe(route('admin.workspace.leads.view', $client->id));
     Mail::assertNothingSent();
     Mail::assertNothingQueued();
 });

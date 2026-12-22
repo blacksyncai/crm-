@@ -92,6 +92,48 @@ class Mistral
         return trim($content);
     }
 
+    /**
+     * One turn with tools: returns the assistant message (content and tool_calls) and token usage.
+     *
+     * @return array{message: array, usage: array, finish: ?string}
+     */
+    public function turn(array $messages, array $tools, array $options = []): array
+    {
+        if (! $this->configured()) {
+            throw new AiException(trans('workspace::app.ai.errors.not-configured'));
+        }
+        try {
+            $response = Http::baseUrl(rtrim((string) config('workspace.ai.url'), '/').'/')
+                ->withToken((string) $this->key())->acceptJson()
+                ->timeout((int) config('workspace.ai.agent_timeout', 45))
+                ->retry(2, 1500, fn ($exception) => ! method_exists($exception, 'response') || ! $exception->response || $exception->response->status() === 429 || $exception->response->status() >= 500, throw: false)
+                ->post('chat/completions', array_filter(array_merge([
+                    'model' => config('workspace.ai.agent_model') ?: config('workspace.ai.model'),
+                    'messages' => $messages,
+                    'tools' => $tools ?: null,
+                    'tool_choice' => $tools ? 'auto' : null,
+                    'parallel_tool_calls' => $tools ? true : null,
+                    'temperature' => 0.2,
+                    'max_tokens' => 1500,
+                ], $options), fn ($v) => $v !== null));
+        } catch (ConnectionException) {
+            throw new AiException(trans('workspace::app.ai.errors.unreachable'));
+        }
+        if (! $response->successful()) {
+            logger()->warning('Jarvis model call failed', ['status' => $response->status(), 'error' => mb_substr((string) $response->body(), 0, 300)]);
+
+            throw new AiException(match ($response->status()) {
+                401, 403 => trans('workspace::app.ai.errors.auth'),
+                429 => trans('workspace::app.ai.errors.rate-limited'),
+                default => trans('workspace::app.ai.errors.failed', ['status' => $response->status()]),
+            });
+        }
+        $message = (array) $response->json('choices.0.message');
+        $message['content'] = $this->text($message['content'] ?? '');
+
+        return ['message' => $message, 'usage' => (array) $response->json('usage'), 'finish' => $response->json('choices.0.finish_reason')];
+    }
+
     /** The answer text of a reply, leaving out any reasoning ("thinking") parts. */
     protected function text(mixed $content): string
     {
