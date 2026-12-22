@@ -26,7 +26,7 @@ Map → property intelligence → lists → CRM → deal analysis → outreach d
 
 Nothing is bought or switched on automatically. Paid lookups run only when someone clicks them and confirms.
 
-1. **RentCast** (property data). Create a key at app.rentcast.io → API. Paste it in Real Estate → Data sources,
+1. **RentCast** (property data). Create a key at app.rentcast.io → API. Paste it in Settings → Property data,
    or set `RENTCAST_API_KEY`. Set a monthly request limit (default 50). Each address lookup is 1 request; *Refresh data* is 3.
    Check your plan's coverage and redistribution terms before exporting RentCast data.
 2. **MapTiler** (optional: aerial imagery, terrain and MapTiler street styles; without a key the map uses free OpenFreeMap / OpenStreetMap streets, which allow commercial use). Create a key at cloud.maptiler.com, restrict it
@@ -86,4 +86,4 @@ and Fair Housing rules forbid targeting by protected class. Record only consent 
 ## Free sources
 
 - **US Census address lookup** — built in, no key. Search a full street address with city and state or ZIP; it is placed on the map with its county. Address only: no owner or property facts. Some landmarks and traffic circles have no Census match.
-- **HUD Fair Market Rents** — free. Create a HUD User account at huduser.gov, generate an access token, and paste it in Real Estate → Data sources → HUD Fair Market Rents (or set `HUD_API_TOKEN`). Shown on each property as an area benchmark, not that property's rent. Cached 30 days per county.
+- **HUD Fair Market Rents** — free. Create a HUD User account at huduser.gov, generate an access token, and paste it in Settings → Property data → HUD Fair Market Rents (or set `HUD_API_TOKEN`). Shown on each property as an area benchmark, not that property's rent. Cached 30 days per county.

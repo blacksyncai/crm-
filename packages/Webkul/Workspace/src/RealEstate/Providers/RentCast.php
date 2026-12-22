@@ -113,11 +113,11 @@ class RentCast implements PropertyProvider
     protected function get(string $path, array $query): ?array
     {
         $key = Registry::key('rentcast');
-        throw_unless($key && $this->configured(), ProviderException::class, 'RentCast is not connected. Add a key in Real Estate → Data sources.', 409);
+        throw_unless($key && $this->configured(), ProviderException::class, 'RentCast is not connected. Add a key in Settings → Property data.', 409);
         $limit = Registry::monthlyLimit('rentcast');
         if (Registry::usedThisMonth('rentcast') >= $limit) {
             Registry::record('rentcast', $path, 'blocked', 0);
-            throw new ProviderException("This month's RentCast limit ({$limit} requests) is used up. Raise it in Data sources if your plan allows.", 429);
+            throw new ProviderException("This month's RentCast limit ({$limit} requests) is used up. Raise it in Settings → Property data if your plan allows.", 429);
         }
 
         try {
@@ -132,7 +132,9 @@ class RentCast implements PropertyProvider
 
         return match (true) {
             $response->status() === 404 => null,
-            $response->status() === 401 || $response->status() === 403 => throw new ProviderException('RentCast refused the key. Check it in Data sources.', 502),
+            $response->status() === 401 || $response->status() === 403 => throw new ProviderException(str_contains((string) $response->body(), 'subscription')
+                ? 'Property details are paused: the RentCast API plan on this account is not active. Turn it on at app.rentcast.io (API → plan), then try again.'
+                : 'RentCast refused the key. Check it in Settings → Property data.', 502),
             $response->status() === 429 => throw new ProviderException('RentCast rate limit reached. Try again in a minute.', 429),
             ! $response->successful() => throw new ProviderException('RentCast returned an error ('.$response->status().').', 502),
             default => $response->json(),

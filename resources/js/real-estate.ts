@@ -38,7 +38,7 @@ function boot() {
   // ── Notices: be explicit about what is and is not connected ──
   const providers = Object.fromEntries((cfg.providers || []).map((p: any) => [p.key, p]));
   const notes: string[] = [];
-  if (!providers.rentcast?.configured) notes.push(`Search any full address to place it on the map for free (US Census: address and county). ${cfg.can.settings ? `<a href="${cfg.routes.settings}">Connect RentCast</a>` : 'Ask an admin to connect RentCast'} for owners, values and sale history.`);
+  if (!providers.rentcast?.configured && cfg.can.settings) notes.push(`Search any address to put it on the map. To see values, owners and sale history, <a href="${cfg.routes.settings}">turn on property data</a>.`);
   if (!cfg.hasReal && !cfg.hasSample && cfg.can.edit) notes.push(`<button type="button" class="ws-btn is-sm" data-re-load-sample>Load clearly labelled sample data</button> to try the workspace.`);
   if (notes.length) { notice.innerHTML = notes.map((n) => `<p>${n}</p>`).join(''); notice.hidden = false; }
   notice.addEventListener('click', async (e) => {
@@ -65,6 +65,8 @@ function boot() {
   let map: MLMap;
   try {
     map = new maplibregl.Map({ container: $('[data-re-map]'), style: styles.map, center: [start.lng, start.lat], zoom: start.zoom, maxPitch: 75, attributionControl: { compact: true } });
+    // The property panel opening or closing changes the map's width: keep the map's own idea of its size in step.
+    new ResizeObserver(() => map.resize()).observe($('[data-re-map]'));
   } catch {
     $('[data-re-map]').innerHTML = '<p class="re-nogl">This browser cannot draw the map (WebGL is off). The property list still works.</p>';
     loadRows();
@@ -119,8 +121,9 @@ function boot() {
   // ── View modes ──
   document.querySelectorAll<HTMLButtonElement>('[data-re-mode]').forEach((b) => {
     const mode = b.dataset.reMode!;
-    if (mode === 'satellite' && !keys.maptiler) { b.disabled = true; b.title = 'Needs a MapTiler key (Data sources)'; }
-    if (mode === 'photo3d' && !keys.google_3d) { b.disabled = true; b.title = 'Needs a Google Map Tiles key with Photorealistic 3D Tiles (Data sources)'; }
+    // Views that need a map key the workspace hasn't added are left out rather than shown greyed out.
+    if (mode === 'satellite' && !keys.maptiler) b.hidden = true;
+    if (mode === 'photo3d' && !keys.google_3d) b.hidden = true;
     b.addEventListener('click', () => setMode(mode));
   });
   function setMode(mode: string) {
@@ -264,10 +267,20 @@ function boot() {
       }
       if (data.notice) toast(data.notice);
       const p = data.property;
-      if (p.lat !== null) map.flyTo({ center: [p.lng, p.lat], zoom: 17.5 });
       cfg.hasReal = true;
       if (sampleOn()) { (filtersForm.elements.namedItem('sample') as HTMLInputElement).checked = false; }
-      setTimeout(() => focus(p.id, false), 700);
+      // The address was found: clear the box so the map shows everything around it, not only exact text matches.
+      ($('[data-re-search] input') as HTMLInputElement).value = '';
+      state.focused = p.id;
+      renderInspector(p);
+      inspector.hidden = false;
+      if (p.lat === null) { search(); return; }
+      // Let the panel take its width first, so the map centres the house in the space that is left.
+      requestAnimationFrame(() => {
+        map.resize();
+        map.once('moveend', () => { map.resize(); map.jumpTo({ center: [p.lng, p.lat] }); search().then(() => focus(p.id, false)); });
+        map.flyTo({ center: [p.lng, p.lat], zoom: 17.5 });
+      });
     } catch (e: any) { toast(e.message, true); }
   }
 
@@ -301,7 +314,7 @@ function boot() {
       <label class="re-row-check" title="Select"><input type="checkbox" ${state.selected.has(r.id) ? 'checked' : ''} data-select="${r.id}" aria-label="Select ${esc(r.address)}"></label>
       <button type="button" class="re-row-main" data-focus="${r.id}">
         <strong>${esc(r.address)}${r.sample ? ' <em class="re-badge is-sample">Sample</em>' : ''}${r.saved ? ' <em class="re-badge is-crm">CRM</em>' : ''}</strong>
-        <span>${[r.type, r.beds !== null ? r.beds + ' bd' : null, r.baths !== null ? r.baths + ' ba' : null, r.sqft ? num(r.sqft) + ' sq ft' : null].filter(Boolean).map(esc).join(' · ') || 'Details unknown'}</span>
+        <span>${[r.type, r.beds !== null ? r.beds + ' bd' : null, r.baths !== null ? r.baths + ' ba' : null, r.sqft ? num(r.sqft) + ' sq ft' : null].filter(Boolean).map(esc).join(' · ') || 'Address only'}</span>
         <span>${r.value !== null ? `${money(r.value)} <small>${r.value_kind === 'asking' ? 'asking' : 'estimate'}</small>` : '<small>No value</small>'}${r.last_sale_date ? ` · sold ${esc(r.last_sale_date.slice(0, 4))}` : ''}${r.listing ? ` · ${esc(r.listing.replace('_', ' '))}` : ''}</span>
       </button>
       <span class="re-score is-${r.band}" title="Opportunity score">${r.score}</span></li>`).join('');
@@ -345,6 +358,7 @@ function boot() {
     try {
       const r = await api('GET', url('rent_benchmark', { id }));
       if (state.focused !== id) return;
+      if (!r.configured && !cfg.can.settings) { box.hidden = true; return; }
       if (!r.configured) { box.innerHTML = `<h3>Area rent benchmark</h3><p class="re-missing">${esc(r.message)}${cfg.can.settings ? ` <a href="${cfg.routes.settings}">Add it</a>` : ''}</p>`; box.hidden = false; return; }
       const b = r.benchmark;
       if (!b) { box.innerHTML = `<h3>Area rent benchmark</h3><p class="re-missing">${esc(r.message || 'Not available.')}</p>`; box.hidden = false; return; }
@@ -381,42 +395,60 @@ function boot() {
     const crm = p.crm;
     const ownerName = (fact(p, 'owner_names').value || [])[0] || '';
     const comps = p.comps;
+    const known = p.facts.filter((f: any) => f.value !== null && f.value !== undefined && !(Array.isArray(f.value) && !f.value.length));
+    const detailKeys = ['est_value', 'last_sale_price', 'last_sale_date', 'beds', 'baths', 'sqft', 'year_built', 'property_type', 'owner_names', 'rent_estimate'];
+    const hasDetails = p.sample || known.some((f: any) => detailKeys.includes(f.key));
+    const county = fact(p, 'county').value;
+    const rentcastOn = providers.rentcast?.configured;
+    const fetchedAt = p.refreshed_at ? new Date(String(p.refreshed_at).replace(' ', 'T')).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const sourceLine = p.sample ? 'Sample data' : p.source === 'census' ? `Address verified${county ? ' · ' + esc(county) : ''}` : `Property records${fetchedAt ? ' · updated ' + esc(fetchedAt) : ''}`;
+    const getDetails = !p.sample && cfg.can.edit && rentcastOn
+      ? `<button type="button" class="ws-btn is-primary is-sm" data-act="refresh">Get property details</button><small>Uses 1 lookup from your monthly allowance.</small>`
+      : cfg.can.settings ? `<a class="ws-btn is-primary is-sm" href="${cfg.routes.settings}">Turn on property data</a><small>Connect a property records provider once; everyone on your team gets values, owners and sales.</small>`
+      : '<small>Property details are not turned on for this workspace yet. Ask an admin to turn them on.</small>';
+    const metric = (label: string, f: any, sub: string) => `<div><span>${label}</span><strong>${f.value !== null && f.value !== undefined ? money(f.value) : '<span class="re-missing">—</span>'}</strong><small>${sub}</small></div>`;
     inspector.innerHTML = `
       <header class="re-insp-head">
         <div><h2>${esc(p.address)}</h2>
-          <p>${p.sample ? '<em class="re-badge is-sample">Sample data</em> ' : ''}${crm.saved ? '<em class="re-badge is-crm">In CRM</em> ' : '<em class="re-badge">Map property</em> '}<small>Source: ${esc(p.source === 'demo' ? 'sample' : p.source)}${p.refreshed_at ? ' · updated ' + esc(String(p.refreshed_at).slice(0, 10)) : ''}</small></p></div>
+          <p class="re-insp-sub">${p.sample ? '<em class="re-badge is-sample">Sample</em>' : ''}${crm.saved ? '<em class="re-badge is-crm">In CRM</em>' : ''}<small>${sourceLine}</small></p></div>
         <button type="button" class="cw-icon-button" data-close aria-label="Close">✕</button>
       </header>
-      <div class="re-metrics">
-        <div><span>Estimated value ${kindBadge(ev)}</span><strong>${money(ev.value)}</strong><small>${lo.value ? money(lo.value) + ' – ' + money(hi.value) : 'No range'}${ev.as_of ? ' · ' + esc(ev.as_of) : ''}</small></div>
-        <div><span>Last recorded sale ${kindBadge(sale)}</span><strong>${money(sale.value)}</strong><small>${fact(p, 'last_sale_date').value ? esc(fact(p, 'last_sale_date').value) + ` · ${p.history.years_owned} yrs ago` : 'Date unknown'}</small></div>
-        <div><span>Equity</span><strong class="re-missing">Unknown</strong><small>${esc(p.equity.note)}</small></div>
-        <div><span>Rent estimate ${kindBadge(fact(p, 'rent_estimate'))}</span><strong>${money(fact(p, 'rent_estimate').value)}</strong><small>per month</small></div>
-      </div>
-      <section class="re-score-box is-${score.band}"><header><strong>Opportunity score ${score.score}</strong><small>${Math.round(score.completeness * 100)}% of key facts known</small></header>
-        <ul>${score.reasons.map((r: any) => `<li class="${r.points < 0 ? 'is-neg' : ''}">${r.points > 0 ? '+' : ''}${r.points} ${esc(r.text)}</li>`).join('') || '<li>No signals from the known facts.</li>'}</ul>
-        ${score.unknowns.length ? `<p>Unknown: ${score.unknowns.map(esc).join(', ')}</p>` : ''}<p><small>${esc(score.note)}</small></p></section>
+      ${hasDetails ? `<div class="re-metrics">
+        ${metric('Estimated value', ev, lo.value ? money(lo.value) + ' – ' + money(hi.value) : (ev.kind === 'estimated' ? 'Estimate' : 'No range'))}
+        ${metric('Last sale', sale, fact(p, 'last_sale_date').value ? esc(fact(p, 'last_sale_date').value) + ` · ${p.history.years_owned} yrs ago` : 'Date unknown')}
+        ${metric('Rent estimate', fact(p, 'rent_estimate'), 'per month')}
+        <div><span>Opportunity</span><strong class="re-band is-${score.band}">${score.score}</strong><small>${score.band === 'high' ? 'High' : score.band === 'medium' ? 'Medium' : 'Low'} · ${Math.round(score.completeness * 100)}% of facts known</small></div>
+      </div>` : `<section class="re-details-cta">
+        <div class="re-details-icon" aria-hidden="true">⌂</div>
+        <div><strong>Only the address is on file</strong>
+        <p>Value, last sale, owner, beds and baths, and rent estimate come from property records.</p>
+        <div class="re-details-act">${getDetails}</div></div>
+      </section>`}
       <div class="re-actions">
-        ${cfg.can.edit ? `<button type="button" class="ws-btn is-primary is-sm" data-act="crm">${crm.saved ? 'CRM records' : 'Save to CRM'}</button>
+        ${cfg.can.edit ? `<button type="button" class="ws-btn ${hasDetails ? 'is-primary' : ''} is-sm" data-act="crm">${crm.saved ? 'Open in CRM' : 'Save to CRM'}</button>
         <a class="ws-btn is-sm" href="${url('analyze', { id: p.id })}">Analyze deal</a>
         <button type="button" class="ws-btn is-sm" data-act="list">Add to list</button>
         <button type="button" class="ws-btn is-sm" data-act="task">Task</button>
-        <button type="button" class="ws-btn is-sm" data-act="summary">Summary</button>
-        ${!p.sample && providers.rentcast?.configured ? '<button type="button" class="ws-btn is-sm" data-act="refresh">Refresh data</button>' : ''}` : `<a class="ws-btn is-sm" href="${url('analyze', { id: p.id })}">Deal analysis</a>`}
+        ${hasDetails ? '<button type="button" class="ws-btn is-sm" data-act="summary">AI summary</button>' : ''}
+        ${hasDetails && !p.sample && rentcastOn ? '<button type="button" class="ws-btn is-ghost is-sm" data-act="refresh" title="Pull the latest property records">Refresh</button>' : ''}` : `<a class="ws-btn is-sm" href="${url('analyze', { id: p.id })}">Deal analysis</a>`}
       </div>
+      ${hasDetails && score.reasons.length ? `<details class="re-score-box is-${score.band}"><summary>Why the opportunity score is ${score.score}</summary>
+        <ul>${score.reasons.map((r: any) => `<li class="${r.points < 0 ? 'is-neg' : ''}">${r.points > 0 ? '+' : ''}${r.points} ${esc(r.text)}</li>`).join('')}</ul>
+        ${score.unknowns.length ? `<p>Not known yet: ${score.unknowns.map(esc).join(', ')}</p>` : ''}<p><small>${esc(score.note)}</small></p></details>` : ''}
       <div data-panel></div>
       ${crm.saved ? `<section class="re-sec"><h3>In the CRM</h3><p>${crm.company_url ? `<a href="${crm.company_url}">Lead</a>` : ''}${crm.contact ? ` · Contact: ${esc(crm.contact)}` : ''}${crm.opportunity_url ? ` · <a href="${crm.opportunity_url}">Opportunity</a>` : ''}</p>
         <p>Call consent: ${crm.consent && crm.consent.status === 'active' ? `recorded (${esc(crm.consent.scope === 'calls_ai_voice' ? 'calls incl. AI voice' : 'calls')}, ${esc(crm.consent.source)}, ${esc(crm.consent.obtained_at)})` : 'none recorded'} ${cfg.can.edit ? '<button type="button" class="ws-btn is-ghost is-sm" data-act="consent">Update</button>' : ''}</p></section>` : ''}
-      <section class="re-sec"><h3>Property facts</h3><table class="re-facts">${p.facts.filter((f: any) => !['est_value', 'est_value_low', 'est_value_high', 'rent_estimate'].includes(f.key)).map((f: any) => `<tr><th>${esc(f.label)}</th><td>${factValue(f)} ${f.value !== null ? kindBadge(f) : ''}${f.conflicts?.length ? `<div class="re-conflict">Other source: ${f.conflicts.map((c: any) => esc(c.source) + ' says ' + esc(typeof c.value === 'object' ? JSON.stringify(c.value) : c.value)).join('; ')}</div>` : ''}</td></tr>`).join('')}</table>
-        ${p.county_search ? `<p><a href="${esc(p.county_search)}" target="_blank" rel="noopener noreferrer">Find the county assessor record ↗</a></p>` : ''}</section>
+      <section class="re-sec"><h3>Property facts</h3><table class="re-facts">${known.filter((f: any) => !['est_value', 'est_value_low', 'est_value_high', 'rent_estimate', 'last_sale_price', 'last_sale_date'].includes(f.key)).map((f: any) => `<tr><th>${esc(f.label)}</th><td>${factValue(f)} ${f.value !== null ? kindBadge(f) : ''}${f.conflicts?.length ? `<div class="re-conflict">Other source: ${f.conflicts.map((c: any) => esc(c.source) + ' says ' + esc(typeof c.value === 'object' ? JSON.stringify(c.value) : c.value)).join('; ')}</div>` : ''}</td></tr>`).join('')}</table>
+        ${hasDetails && p.facts.length > known.length ? `<p class="re-muted-line">${p.facts.length - known.length} more facts not reported for this property.</p>` : ''}
+        ${p.county_search ? `<p><a href="${esc(p.county_search)}" target="_blank" rel="noopener noreferrer">Open the county assessor record ↗</a></p>` : ''}</section>
       <section class="re-sec" data-re-bench hidden></section>
-      <section class="re-sec"><h3>Ownership & sale history</h3>
+      ${hasDetails ? `<section class="re-sec"><h3>Ownership & sale history</h3>
         <p class="re-hist-sum">${p.history.recorded_sales} recorded sale${p.history.recorded_sales === 1 ? '' : 's'} with a price (${p.history.arms_length_sales} reported arm's-length) · ${p.history.transfers} transfer${p.history.transfers === 1 ? '' : 's'} without a sale price</p>
         <ol class="re-timeline">${p.history.events.map((e: any) => `<li class="is-${esc(e.kind)}"><time>${esc(e.date ?? 'Date unknown')}</time><strong>${esc(({ sale: 'Sale', transfer: 'Transfer (not a sale)', assessment: 'Tax assessment', listed: 'Listed', listing_update: 'Listing update', mortgage: 'Mortgage recorded (original amount)' } as any)[e.kind] || e.kind)}</strong> ${e.price !== null ? money(e.price) : '<span class="re-missing">no price reported</span>'}${e.arms_length === true ? ' <small>arm\'s-length</small>' : ''} <small>${esc(e.source === 'demo' ? 'sample' : e.source)}${e.document_ref ? ' · ' + esc(e.document_ref) : ''}</small></li>`).join('') || '<li>No recorded history yet.</li>'}</ol>
         <p><small>${esc(p.history.note)}</small></p></section>
       <section class="re-sec"><h3>Comparables</h3>${comps.items.length ? `<p>${comps.summary.count} used · median ${money(comps.summary.median_ppsf)}/sq ft${comps.summary.implied_value ? ' · implies about ' + money(comps.summary.implied_value) : ''}${comps.summary.from ? ` · ${esc(comps.summary.from)} to ${esc(comps.summary.to)}` : ''}</p>
         ${comps.items.some((c: any) => c.basis === 'listing') ? '<p class="re-warn">Some comparables are listings, so their prices are asking prices, not sale prices.</p>' : ''}
-        <table class="re-comps"><thead><tr><th></th><th>Address</th><th>Price</th><th>$/sq ft</th><th>Beds/Baths</th><th>Date</th><th>Mi</th></tr></thead><tbody>${comps.items.map((c: any) => `<tr class="${c.excluded ? 'is-excluded' : ''}"><td>${cfg.can.edit ? `<input type="checkbox" ${c.excluded ? '' : 'checked'} data-comp="${c.id}" aria-label="Use this comparable">` : ''}</td><td>${esc(c.address)}<small>${c.basis === 'listing' ? 'asking' : 'sold'}</small></td><td>${money(c.price)}</td><td>${money(c.ppsf)}</td><td>${c.beds ?? '—'}/${c.baths ?? '—'}</td><td>${esc(c.date ?? '—')}</td><td>${c.distance_mi ?? '—'}</td></tr>`).join('')}</tbody></table><p><small>${esc(comps.summary.method)}</small></p>` : '<p class="re-missing">No comparables yet. They come from a valuation provider; none are invented.</p>'}</section>
+        <table class="re-comps"><thead><tr><th></th><th>Address</th><th>Price</th><th>$/sq ft</th><th>Beds/Baths</th><th>Date</th><th>Mi</th></tr></thead><tbody>${comps.items.map((c: any) => `<tr class="${c.excluded ? 'is-excluded' : ''}"><td>${cfg.can.edit ? `<input type="checkbox" ${c.excluded ? '' : 'checked'} data-comp="${c.id}" aria-label="Use this comparable">` : ''}</td><td>${esc(c.address)}<small>${c.basis === 'listing' ? 'asking' : 'sold'}</small></td><td>${money(c.price)}</td><td>${money(c.ppsf)}</td><td>${c.beds ?? '—'}/${c.baths ?? '—'}</td><td>${esc(c.date ?? '—')}</td><td>${c.distance_mi ?? '—'}</td></tr>`).join('')}</tbody></table><p><small>${esc(comps.summary.method)}</small></p>` : '<p class="re-missing">No comparables reported for this property.</p>'}</section>` : ''}
       ${p.lists.length ? `<section class="re-sec"><h3>Lists</h3><p>${p.lists.map((l: any) => esc(l.name)).join(', ')}</p></section>` : ''}`;
 
     inspector.querySelector('[data-close]')!.addEventListener('click', () => { inspector.hidden = true; state.focused = null; paint(); renderRows(true); });

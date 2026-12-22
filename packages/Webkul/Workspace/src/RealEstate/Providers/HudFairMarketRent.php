@@ -55,7 +55,7 @@ class HudFairMarketRent
         }
         if (in_array($response->status(), [401, 403], true)) {
             Registry::record('hud', 'fmr', 'unauthorized', 0);
-            throw new ProviderException('HUD rejected the token. Check it in Real Estate → Data sources.', 401);
+            throw new ProviderException('HUD rejected the token. Check it in Settings → Property data.', 401);
         }
         if (! $response->successful()) {
             Registry::record('hud', 'fmr', 'error', 0);

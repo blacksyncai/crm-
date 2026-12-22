@@ -1,11 +1,13 @@
-@extends('workspace::layouts.app')
-@section('title', 'Real Estate data sources')
+@extends('workspace::settings._layout')
+@section('title', 'Property data')
 
-@section('content')
-<div class="ws-page-head">
-    <div class="ws-page-title-row"><h1 class="ws-page-title">Real Estate</h1></div>
-    @include('workspace::real-estate._tabs')
-</div>
+@section('settings')
+<header>
+    <div>
+        <h1>Property data</h1>
+        <p>Where Real Estate gets property values, owners, sales and rents. Only admins see this page; your team just sees the data.</p>
+    </div>
+</header>
 
 <div style="display:grid;gap:16px;max-width:980px">
     <p class="ws-muted" style="margin:0">Connect licensed data sources. Server keys are stored encrypted and never shown again. Map keys are sent to the browser by design, so restrict them to this domain at the provider. Nothing is bought or turned on here: paid lookups only run when someone clicks them, within the monthly limit you set.</p>

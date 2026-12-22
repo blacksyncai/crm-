@@ -190,7 +190,7 @@ class RealEstateController extends Controller
     {
         $p = $this->property($id);
         if (! $hud->configured()) {
-            return response()->json(['configured' => false, 'message' => 'Add a free HUD token in Data sources to see the area rent benchmark.']);
+            return response()->json(['configured' => false, 'message' => 'Add a free HUD token in Settings → Property data to see the area rent benchmark.']);
         }
         $fips = $p->fips;
         if (! $fips && $p->lat !== null && ! $p->is_demo) {

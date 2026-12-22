@@ -27,6 +27,9 @@
             @if (! $isMainWorkspace)
                 <a href="{{ route('admin.workspace.subscription.index') }}" class="{{ $link('admin.workspace.subscription.*') }}">Plan & billing</a>
             @endif
+            @if (bouncer()->hasPermission('workspace.real_estate.settings'))
+                <a href="{{ route('admin.workspace.real_estate.settings') }}" class="{{ $link('admin.workspace.real_estate.settings*') }}">Property data</a>
+            @endif
             @if ($canSettings)
                 <a href="{{ route('admin.workspace.settings.general') }}" class="{{ $link('admin.workspace.settings.general') }}">General</a>
             @endif

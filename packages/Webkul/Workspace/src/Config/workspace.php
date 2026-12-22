@@ -144,7 +144,7 @@ return [
 
     /*
     | Real Estate workspace (map, property intelligence, deal analysis). Set REAL_ESTATE_ENABLED=false to hide it.
-    | Provider keys are added in Real Estate → Data sources (or RENTCAST_API_KEY, MAPTILER_KEY, GOOGLE_MAP_TILES_KEY).
+    | Provider keys are added in Settings → Property data (or RENTCAST_API_KEY, MAPTILER_KEY, GOOGLE_MAP_TILES_KEY).
     */
     'real_estate' => [
         'enabled' => (bool) env('REAL_ESTATE_ENABLED', true),

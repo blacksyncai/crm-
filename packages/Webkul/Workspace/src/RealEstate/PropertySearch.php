@@ -61,7 +61,9 @@ class PropertySearch
         }
         if (! empty($f['q'])) {
             $term = '%'.str_replace(['%', '_'], ['\%', '\_'], $f['q']).'%';
-            $q->where(fn ($w) => $w->where('p.address_line', 'like', $term)->orWhere('p.zip', 'like', $term)->orWhere('p.city', 'like', $term)->orWhere('p.apn', 'like', $term)->orWhere('p.county', 'like', $term));
+            // A full typed address ("2792 Ashcombe Dr, Ann Arbor, MI 48105") matches on its street part too.
+            $street = '%'.str_replace(['%', '_'], ['\\%', '\\_'], trim(explode(',', $f['q'])[0])).'%';
+            $q->where(fn ($w) => $w->where('p.address_line', 'like', $term)->orWhere('p.address_line', 'like', $street)->orWhere('p.zip', 'like', $term)->orWhere('p.city', 'like', $term)->orWhere('p.apn', 'like', $term)->orWhere('p.county', 'like', $term));
         }
         if (! empty($f['type'])) {
             $q->where(fn ($w) => $unknown ? $w->whereIn('p.property_type', $f['type'])->orWhereNull('p.property_type') : $w->whereIn('p.property_type', $f['type']));
