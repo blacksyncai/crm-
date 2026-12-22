@@ -184,3 +184,5 @@
 .cb[data-palette="mono"]:not([data-theme="dark"]) .cb-dock-btn[data-on="true"]::after{background:#fff}
 @media (prefers-reduced-motion:reduce){.cb-mesh i,.cb-ping::after{animation:none}}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.cb-outcome{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;background:var(--cb-well);color:var(--cb-text)}
+.cb-outcome.is-good{background:#dcfce7;color:#15803d}.cb-outcome.is-bad{background:#fee2e2;color:#b91c1c}.cb-outcome.is-warn{background:#fef3c7;color:#92400e}.cb-outcome.is-info{background:#dbeafe;color:#1d4ed8}

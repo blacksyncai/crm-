@@ -192,6 +192,7 @@ Route::put('leads/{id}/labels', [PlatformController::class, 'labels'])->whereNum
 Route::post('workflows/{id}/enroll', [PlatformController::class, 'enroll'])->whereNumber('id')->name('admin.workspace.workflows.enroll');
 Route::controller(PhoneController::class)->prefix('phone')->group(function () {
     Route::get('state', 'state')->name('admin.workspace.phone.state');
+    Route::get('caller', 'caller')->middleware('throttle:60,1')->name('admin.workspace.phone.caller');
     Route::post('preferences', 'preferences')->name('admin.workspace.phone.preferences');
     Route::post('token', 'token')->middleware('throttle:20,1')->name('admin.workspace.phone.token');
     Route::post('dial', 'dial')->middleware('throttle:30,1')->name('admin.workspace.phone.dial');

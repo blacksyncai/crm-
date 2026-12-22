@@ -18,13 +18,16 @@
         </div>
     </div>
 
-    <nav class="ws-tabs">
+    @include('workspace::conversations._channels', ['channel' => 'email', 'counts' => []])
+
+    <nav class="ws-tabs is-sub" aria-label="Email folders">
         @foreach (trans('workspace::app.conversations.folders') as $key => $label)
-            <a href="{{ route('admin.workspace.conversations.index', ['folder' => $key]) }}" class="ws-tab {{ $folder === $key ? 'is-active' : '' }}">{{ $label }}</a>
+            <a href="{{ route('admin.workspace.conversations.index', ['channel' => 'email', 'folder' => $key]) }}" class="ws-tab {{ $folder === $key ? 'is-active' : '' }}">{{ $label }}</a>
         @endforeach
     </nav>
 
     <form method="GET" class="ws-toolbar" data-ws-autosubmit>
+        <input type="hidden" name="channel" value="email">
         <input type="hidden" name="folder" value="{{ $folder }}">
         <div class="ws-search-inline">
             @include('workspace::partials.icon', ['name' => 'search', 'size' => 14])

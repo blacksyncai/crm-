@@ -271,6 +271,7 @@
         toggle.setAttribute('aria-expanded', 'true');
         incomingView.hidden = false;
         $('[data-ws-phone-incoming-number]').textContent = pretty(incoming.from);
+        showCallerCard(incoming);
         const lead = $('[data-ws-phone-incoming-lead]');
         lead.hidden = ! incoming.lead;
         if (incoming.lead) lead.href = urls.lead.replace('__ID__', incoming.lead);
@@ -288,7 +289,48 @@
         }
     }
 
+    /* A big caller card over whatever page is open: who it is and their file, or "Unknown caller". */
+    let callerCard = null;
+    window.wsPreviewIncoming = (from, lead) => showCallerCard({ from: from, lead: lead || 0 });
+    async function showCallerCard(call) {
+        callerCard?.remove();
+        const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const card = callerCard = document.createElement('section');
+        card.className = 'ws-incoming-card';
+        card.setAttribute('role', 'alertdialog');
+        card.setAttribute('aria-label', 'Incoming call');
+        const render = (info) => {
+            const known = info && info.known;
+            const title = known ? (info.name || info.company) : 'Unknown caller';
+            const initials = known ? title.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() : '?';
+            card.innerHTML = '<div class="ws-ic-top"><span class="ws-ic-pulse"></span><small>Incoming call</small></div>'
+                + '<div class="ws-ic-who"><span class="ws-ic-avatar' + (known ? '' : ' is-unknown') + '">' + esc(initials) + '</span><div><strong>' + esc(title) + '</strong>'
+                + '<span>' + esc(pretty(call.from)) + (known && info.name && info.company ? ' · ' + esc(info.company) : '') + (known && info.title ? ' · ' + esc(info.title) : '') + '</span></div></div>'
+                + (! info ? '<p class="ws-ic-muted">Looking up the caller…</p>' : known
+                    ? '<dl class="ws-ic-facts">' + (info.owner ? '<dt>Owner</dt><dd>' + esc(info.owner) + '</dd>' : '')
+                        + (info.deals.length ? '<dt>Open deals</dt><dd>' + info.deals.map((d) => esc(d.title) + ' <small>' + esc(d.stage) + (d.value ? ' · ' + esc(d.value) : '') + '</small>').join('<br>') + '</dd>' : '')
+                        + (info.last_call ? '<dt>Last call</dt><dd>' + esc(info.last_call.when) + (info.last_call.outcome ? ' · ' + esc(info.last_call.outcome) : '') + (info.last_call.summary ? '<br><small>' + esc(info.last_call.summary) + '</small>' : '') + '</dd>' : '')
+                        + (info.next_task ? '<dt>Next task</dt><dd>' + esc(info.next_task.title) + ' <small>' + esc(new Date(info.next_task.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</small></dd>' : '') + '</dl>'
+                    : '<p class="ws-ic-muted">No contact has this number' + (info.previous_calls ? ', but it has called ' + info.previous_calls + ' time' + (info.previous_calls === 1 ? '' : 's') + ' before' : '') + '. The call is logged so you can name them after.</p>')
+                + '<footer>' + (info && info.lead_url ? '<a class="ws-btn is-sm" href="' + esc(info.lead_url) + '" target="_blank" rel="noopener">Open file</a>' : '<span></span>')
+                + '<span><button type="button" class="ws-btn is-danger is-sm" data-ic-decline>Decline</button> <button type="button" class="ws-btn is-primary is-sm" data-ic-answer>Answer</button></span></footer>';
+        };
+        render(null);
+        document.body.appendChild(card);
+        card.addEventListener('click', (e) => {
+            if (e.target.closest('[data-ic-answer]')) $('[data-ws-phone-answer]').click();
+            if (e.target.closest('[data-ic-decline]')) $('[data-ws-phone-decline]').click();
+        });
+        try {
+            const params = new URLSearchParams({ number: call.from, lead: call.lead || '' });
+            const info = await (await fetch(urls.caller + '?' + params, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })).json();
+            if (callerCard === card) { render(info); call.info = info; }
+        } catch (e) { if (callerCard === card) render({ known: false, previous_calls: 0 }); }
+    }
+
     function hideIncoming() {
+        callerCard?.remove();
+        callerCard = null;
         incoming = null;
         incomingView.hidden = true;
         clearInterval(titleTimer);
@@ -529,12 +571,13 @@
         } catch (error) {
             endCall('Could not answer: ' + error.message);
         }
-        if (call.lead) {
+        if (call.info && call.info.known) $('[data-ws-phone-call-number]').textContent = (call.info.name || call.info.company) + ' · ' + pretty(call.from);
+        if (call.lead || (call.info && call.info.lead_url)) {
             const lead = document.createElement('a');
             lead.className = 'ws-link';
-            lead.href = urls.lead.replace('__ID__', call.lead);
+            lead.href = call.info && call.info.lead_url ? call.info.lead_url : urls.lead.replace('__ID__', call.lead);
             lead.target = '_blank';
-            lead.textContent = 'Open lead';
+            lead.textContent = 'Open file';
             $('[data-ws-phone-call-status]').after(lead);
             lead.dataset.wsPhoneLeadLink = '1';
         }

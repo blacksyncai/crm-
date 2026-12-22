@@ -6,5 +6,11 @@ export interface LiveDashboardData {
   links: {leads: string; opportunities: string; inbox: string; workflows: string; reports: string};
   activity?: {date: string; count: number}[];
   attention?: { timezone: string; date: string; items: { label: string; count: number; detail: string; url: string }[]; agenda: {id: number; title: string; type: string; time: string; url: string}[] };
+  schedule?: {
+    upcoming: {at: string; id: number; title: string; type: string; day: string; time: string; starts_in: string; minutes: number | null; owner: string | null; lead: string | null; lead_url: string | null; join_url: string | null}[];
+    calls: {total: number; inbound: number; conversations: number; booked: number; top: {label: string; tone: string; count: number}[]; missed: {number: string; when: string; lead_url: string | null}[]; url: string};
+    untouched: {count: number; items: {name: string; owner: string | null; age: string; url: string}[]};
+  };
+  calendarUrl?: string;
   updated: string;
 }

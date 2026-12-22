@@ -76,6 +76,20 @@ class Presenter
     /**
      * Plain text excerpt from stored HTML.
      */
+    /**
+     * A phone number as people read it: +1 512-555-0142 for North American numbers, else as stored.
+     */
+    public static function phone(?string $number): string
+    {
+        $digits = preg_replace('/\D/', '', (string) $number);
+
+        if (strlen($digits) === 11 && $digits[0] === '1') {
+            return '+1 '.substr($digits, 1, 3).'-'.substr($digits, 4, 3).'-'.substr($digits, 7);
+        }
+
+        return strlen($digits) === 10 ? substr($digits, 0, 3).'-'.substr($digits, 3, 3).'-'.substr($digits, 6) : (string) ($number ?: 'Unknown number');
+    }
+
     public static function excerpt(?string $html, int $limit = 140): string
     {
         $text = html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5);

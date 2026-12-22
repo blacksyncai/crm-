@@ -1,5 +1,5 @@
 @if(bouncer()->hasPermission('workspace.edit'))
-@php($wsPhoneUrls = ['state' => route('admin.workspace.phone.state'), 'recentCall' => route('admin.workspace.calls.recent'), 'preferences' => route('admin.workspace.phone.preferences'), 'token' => route('admin.workspace.phone.token'), 'dial' => route('admin.workspace.phone.dial'), 'lead' => route('admin.workspace.leads.view', '__ID__')])
+@php($wsPhoneUrls = ['state' => route('admin.workspace.phone.state'), 'recentCall' => route('admin.workspace.calls.recent'), 'caller' => route('admin.workspace.phone.caller'), 'preferences' => route('admin.workspace.phone.preferences'), 'token' => route('admin.workspace.phone.token'), 'dial' => route('admin.workspace.phone.dial'), 'lead' => route('admin.workspace.leads.view', '__ID__')])
 <div class="ws-phone" data-ws-phone data-urls="{{ json_encode($wsPhoneUrls) }}">
     <button type="button" class="cw-icon-button ws-phone-toggle" data-ws-phone-toggle aria-label="Phone" aria-haspopup="dialog" aria-expanded="false">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 17])<span class="ws-phone-live" data-ws-phone-live hidden></span></button>
     <section class="ws-phone-panel" data-ws-phone-panel role="dialog" aria-label="Phone" hidden>

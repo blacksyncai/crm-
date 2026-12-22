@@ -32,6 +32,11 @@ import {
 } from "motion/react";
 import {
   ArrowRight,
+  CalendarClock,
+  PhoneIncoming,
+  PhoneMissed,
+  UserPlus,
+  Video,
   ArrowUp,
   Bell,
   ChartColumn,
@@ -3010,6 +3015,27 @@ function BlackSyncLiveDashboard({data}: {data: import('./blacksync-live-dashboar
             <KpiTile i={2} tone="lemon" label="Companies" tip="Companies visible to your CRM account." value={data.leads} format={num} note={`${num(data.contacts)} contact records`} more="See leads" onMore={()=>go(data.links.leads)}><MiniBars values={data.pipelines.map(p=>p.count)} delay={.45}/></KpiTile>
             <KpiTile i={3} tone="coral" label="Win rate" tip="Won opportunities divided by all closed opportunities." value={data.winRate||0} format={value=>data.winRate===null?'—':value.toFixed(1)+'%'} note="Across closed opportunities" more="See opportunities" onMore={()=>go(data.links.opportunities)}><Equaliser values={data.pipelines.map(p=>p.count/Math.max(1,...data.pipelines.map(x=>x.count)))} delay={.45}/></KpiTile>
           </section>
+          <Land i={1} className="cb-pane col-span-12 p-5 @[900px]:col-span-7" label="Upcoming sales calls and meetings">
+            <header className="mb-4 flex items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-[15px] font-semibold"><CalendarClock size={16}/>Upcoming sales calls &amp; meetings</h2><p className="cb-faint mt-1 text-xs">Next 14 days · from the CRM, Google Calendar and Cal.com bookings</p></div><a className="cb-btn cb-btn-sm" href={data.calendarUrl||base+'/calendar'}>Calendar<ArrowRight size={14}/></a></header>
+            {data.schedule?.upcoming.length?<ol className="grid list-none gap-2 p-0">{data.schedule.upcoming.map((m,idx)=>{const dayOf=(iso:string)=>{const d=new Date(iso),t=new Date(),tm=new Date();tm.setDate(t.getDate()+1);return d.toDateString()===t.toDateString()?'Today':d.toDateString()===tm.toDateString()?'Tomorrow':d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});};const day=dayOf(m.at);const newDay=idx===0||dayOf(data.schedule!.upcoming[idx-1].at)!==day;return <li key={m.id}>
+              {newDay&&<p className="cb-faint mb-1.5 mt-2 text-[11px] font-semibold uppercase tracking-wider first:mt-0">{day}</p>}
+              <div className="flex items-center gap-3 rounded-2xl border border-[var(--cb-line)] p-3">
+                <div className="w-[68px] flex-none"><b className="block text-sm tabular-nums">{new Date(m.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</b><small className="cb-faint text-[11px]">{m.minutes?m.minutes+' min':m.type==='call'?'Call':'Meeting'}</small></div>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{m.title}</p><p className="cb-faint truncate text-xs">{m.lead?<a className="underline-offset-2 hover:underline" href={m.lead_url||'#'}>{m.lead}</a>:'No lead linked'} · {m.owner?'Assigned to '+m.owner:'Unassigned'}</p></div>
+                <span className="cb-faint hidden text-xs @[600px]:inline">{m.starts_in}</span>
+                {m.join_url?<a className="cb-btn cb-btn-sm" href={m.join_url} target="_blank" rel="noopener noreferrer"><Video size={14}/>Join</a>:m.lead_url?<a className="cb-btn cb-btn-sm" href={m.lead_url}>Open<ArrowRight size={14}/></a>:null}
+              </div></li>;})}</ol>
+            :<div className="cb-faint rounded-2xl border border-dashed border-[var(--cb-line)] p-6 text-center text-sm">No sales calls or meetings booked in the next 14 days.<br/><a className="underline" href={data.calendarUrl||base+'/calendar'}>Connect a calendar or schedule one</a></div>}
+          </Land>
+          <Land i={1} className="cb-pane col-span-12 flex flex-col gap-4 p-5 @[900px]:col-span-5" label="Calls this week">
+            <header className="flex items-center justify-between"><div><h2 className="text-[15px] font-semibold">Calls this week</h2><p className="cb-faint mt-1 text-xs">Last 7 days · outcomes set by AI or your team</p></div><a className="cb-btn cb-btn-sm" href={data.schedule?.calls.url||data.links.reports}>Report<ArrowRight size={14}/></a></header>
+            <div className="grid grid-cols-4 gap-2 text-center">{[['Calls',data.schedule?.calls.total],['Inbound',data.schedule?.calls.inbound],['Talked',data.schedule?.calls.conversations],['Booked',data.schedule?.calls.booked]].map(([label,value])=><div key={label as string} className="rounded-2xl bg-[var(--cb-well)] px-2 py-3"><b className="block text-xl tabular-nums">{num(Number(value||0))}</b><small className="cb-faint text-[11px]">{label}</small></div>)}</div>
+            {!!data.schedule?.calls.top.length&&<div className="flex flex-wrap gap-1.5">{data.schedule.calls.top.map(t=><span key={t.label} className={'cb-outcome is-'+t.tone}>{t.label} <b>{t.count}</b></span>)}</div>}
+            {!!data.schedule?.calls.missed.length&&<div><h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><PhoneMissed size={14}/>Missed calls to return</h3><div className="grid gap-1.5">{data.schedule.calls.missed.map((c,i)=><a key={i} href={c.lead_url||'#'} className="flex items-center justify-between rounded-xl px-2 py-1.5 text-sm hover:bg-[var(--cb-well)]"><span className="flex items-center gap-2"><PhoneIncoming size={13}/>{c.number}</span><span className="cb-faint text-xs">{c.when}</span></a>)}</div></div>}
+            <div className="mt-auto border-t border-[var(--cb-line)] pt-3"><h3 className="mb-2 flex items-center justify-between text-sm font-semibold"><span className="flex items-center gap-1.5"><UserPlus size={14}/>New leads nobody has touched</span><b>{num(data.schedule?.untouched.count||0)}</b></h3>
+              {data.schedule?.untouched.items.length?<div className="grid gap-1">{data.schedule.untouched.items.map(l=><a key={l.url} href={l.url} className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-[var(--cb-well)]"><span className="truncate">{l.name}</span><span className="cb-faint flex-none text-xs">{l.owner?l.owner+' · ':''}{l.age}</span></a>)}</div>:<p className="cb-faint text-xs">Every lead from the last 14 days has a call, task or note.</p>}
+            </div>
+          </Land>
           <Land i={1} className="cb-ocean col-span-12 flex flex-col p-5 @[700px]:col-span-4" label="Attention center">
             <header className="mb-4 flex items-center justify-between"><h2 className="text-[15px] font-semibold">Attention center</h2><span className="cb-faint text-xs">Actionable CRM records</span></header>
             <div className="grid gap-2">{data.attention?.items.map(item=><a href={item.url} key={item.label} title={item.detail} className="flex items-center justify-between rounded-2xl border border-white/15 p-3 hover:bg-white/5"><span className="text-sm">{item.label}</span><span className="flex items-center gap-3"><b className="text-lg">{num(item.count)}</b><ArrowRight size={14}/></span></a>)}</div>

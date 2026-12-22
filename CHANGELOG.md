@@ -4,6 +4,14 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Incoming calls pop up a caller card over whatever page is open: for a known number it shows the person, company, owner, open deals, the last call's outcome and summary and the next task, with Open file, Decline and Answer; an unknown number shows the number with "No contact".
+
+* [feature] The dashboard shows upcoming sales calls and meetings for the next 14 days (when, who, which lead, assigned to, and a Join link for video meetings, including Google Calendar and Cal.com bookings), calls this week with outcomes and missed calls to return, and new leads nobody has touched.
+
+* [feature] Conversations is in the sidebar and lists every call, voicemail, text and email in one feed, with Calls, Missed, Voicemail, Texts and Email tabs, search by name, number or transcript, and each call opening to its recording, AI summary, outcome and transcript with Call back.
+
+* [fix] Error pages were sent with HTTP status 200; they now carry their real status code.
+
 * [feature] Pipelines & stages is now an editor instead of collapsed sections: pipelines are listed with their stage and deal counts, and the selected one shows every stage as a row to rename, drag to reorder, set its win % or remove (stages that still hold deals can't be removed). Saving stays on the page.
 
 * [fix] A new stage added between existing stages was saved after Won and Lost; it now keeps its place.

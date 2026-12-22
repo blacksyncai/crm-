@@ -701,7 +701,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-outcome-src{font-size:11px;color:var(--cb-muted,#6b7280);font-weight:600}
 .ws-outcome-why{flex-basis:100%;margin:0;font-size:12px;color:var(--cb-muted,#6b7280)}
 .ws-outcome.is-saving{opacity:.6}
-.ws-after-call{position:fixed;right:20px;bottom:20px;z-index:1300;width:min(380px,calc(100vw - 24px));background:var(--ws-surface,#fff);backdrop-filter:blur(24px);color:var(--cb-text,#111);border:1px solid var(--cb-rim,#e5e7eb);border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.22);padding:16px}
+.ws-after-call{position:fixed;right:20px;bottom:20px;z-index:1300;width:min(380px,calc(100vw - 24px));background:#fff;backdrop-filter:blur(24px);color:var(--cb-text,#111);border:1px solid var(--cb-rim,#e5e7eb);border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.22);padding:16px}
+body[data-theme=dark] .ws-after-call,html.dark .ws-after-call{background:#1b1f27;color:#f3f4f6}
 .ws-after-call h3{margin:0 0 2px;font-size:15px}
 .ws-after-call p{margin:0 0 10px;font-size:12px;color:var(--cb-muted,#6b7280)}
 .ws-after-call .ws-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
@@ -710,4 +711,42 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-after-call .ws-chips button.is-ai{border-color:var(--cb-primary,#2563eb)}
 .ws-after-call select,.ws-after-call input{width:100%;margin-bottom:8px}
 .ws-after-call footer{display:flex;justify-content:flex-end;gap:8px}
+
+.ws-incoming-card{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:1400;width:min(420px,calc(100vw - 24px));padding:16px;border-radius:22px;background:#fff;color:var(--cb-text,#111);border:1px solid var(--cb-rim,#e5e7eb);box-shadow:0 24px 60px rgba(0,0,0,.28);animation:ws-ic-in .25s ease-out}
+@keyframes ws-ic-in{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
+body[data-theme=dark] .ws-incoming-card,html.dark .ws-incoming-card{background:#1b1f27;color:#f3f4f6}
+.ws-ic-top{display:flex;align-items:center;gap:8px;margin-bottom:10px}.ws-ic-top small{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#16a34a}
+.ws-ic-pulse{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:ws-ic-pulse 1.2s infinite}
+@keyframes ws-ic-pulse{to{box-shadow:0 0 0 10px rgba(34,197,94,0)}}
+.ws-ic-who{display:flex;align-items:center;gap:12px}.ws-ic-who strong{display:block;font-size:18px}.ws-ic-who span{font-size:12.5px;color:var(--cb-muted,#6b7280)}
+.ws-ic-avatar{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:16px;background:var(--cb-pill,#111);color:var(--cb-on-pill,#fff)!important}.ws-ic-avatar.is-unknown{background:var(--cb-well,#f3f4f6);color:var(--cb-muted,#6b7280)!important}
+.ws-ic-facts{display:grid;grid-template-columns:86px 1fr;gap:6px 10px;margin:14px 0 0;font-size:12.5px}.ws-ic-facts dt{color:var(--cb-muted,#6b7280);font-weight:600}.ws-ic-facts dd{margin:0}.ws-ic-facts small{color:var(--cb-muted,#6b7280)}
+.ws-ic-muted{margin:12px 0 0;font-size:12.5px;color:var(--cb-muted,#6b7280)}
+.ws-incoming-card footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px}
+</style>
+
+<style>
+.ws-tab-count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700}
+.ws-tabs.is-sub{border-bottom:0;padding-top:0}.ws-tabs.is-sub .ws-tab{font-size:12.5px}
+.ws-convo-feed{padding:4px 0 24px}
+.ws-convo-day{margin:18px 0 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ws-muted,#6b7280)}
+.ws-convo-item{border:1px solid var(--ws-border,#e5e7eb);border-radius:14px;margin-bottom:8px;background:var(--ws-surface,#fff);overflow:hidden}
+.ws-convo-item[open]{box-shadow:0 10px 30px -18px rgba(15,23,42,.35)}
+a.ws-convo-row{border:1px solid var(--ws-border,#e5e7eb);border-radius:14px;margin-bottom:8px;background:var(--ws-surface,#fff);color:inherit;text-decoration:none}
+.ws-convo-row{display:grid;grid-template-columns:34px minmax(150px,230px) minmax(0,1fr) auto 72px;gap:12px;align-items:center;padding:11px 14px;cursor:pointer;list-style:none}
+.ws-convo-row::-webkit-details-marker{display:none}
+.ws-convo-row:hover{background:var(--ws-hover,rgba(15,23,42,.03))}
+.ws-convo-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:#eef2ff;color:#4338ca}
+.ws-convo-icon.is-call{background:#e0f2fe;color:#0369a1}.ws-convo-icon.is-missed{background:#fee2e2;color:#b91c1c}.ws-convo-icon.is-voicemail{background:#fef3c7;color:#92400e}.ws-convo-icon.is-text{background:#dcfce7;color:#15803d}.ws-convo-icon.is-email{background:#f3e8ff;color:#7e22ce}
+.ws-convo-who{display:grid;min-width:0}.ws-convo-who b,.ws-convo-who small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ws-convo-who small{color:var(--ws-muted,#6b7280);font-size:12px}
+.ws-convo-what{min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-convo-snippet{display:block;color:var(--ws-muted,#6b7280);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-convo-meta{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.ws-convo-time{text-align:right;font-size:12px;color:var(--ws-muted,#6b7280);font-variant-numeric:tabular-nums}
+.ws-outcome-chip{display:inline-flex;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:600;background:#f1f5f9;color:#334155;white-space:nowrap}
+.ws-outcome-chip.is-good{background:#dcfce7;color:#15803d}.ws-outcome-chip.is-bad{background:#fee2e2;color:#b91c1c}.ws-outcome-chip.is-warn{background:#fef3c7;color:#92400e}.ws-outcome-chip.is-info{background:#dbeafe;color:#1d4ed8}
+.ws-convo-detail{border-top:1px solid var(--ws-border,#e5e7eb);padding:12px 16px 16px 60px}
+.ws-convo-actions{display:flex;gap:8px;margin-bottom:10px}
+.ws-convo-detail .ws-call-card{display:block;border:0;padding:0;background:none}.ws-convo-detail .ws-event-head{display:none}.ws-convo-detail .ws-call-card>.ws-type-icon{display:none}
+@media (max-width:760px){.ws-convo-row{grid-template-columns:34px minmax(0,1fr) auto}.ws-convo-what,.ws-convo-meta{display:none}.ws-convo-detail{padding-left:16px}}
 </style>

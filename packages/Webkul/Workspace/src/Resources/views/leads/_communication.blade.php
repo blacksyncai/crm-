@@ -5,7 +5,7 @@
     $recording = $message->data['recording_url'] ?? null;
     $recording = is_string($recording) && str_starts_with($recording, 'https://') ? $recording : null;
     $seconds = (int) ($message->data['duration_seconds'] ?? 0);
-    $remote = $message->direction === 'inbound' ? $message->from_number : $message->to_number;
+    $remote = in_array($message->direction, ['inbound', 'incoming'], true) ? $message->from_number : $message->to_number;
     $digits = substr(preg_replace('/\D/', '', (string) $remote), -10);
     $who = $phoneNames[$digits] ?? null;
 @endphp
