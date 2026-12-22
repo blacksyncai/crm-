@@ -107,6 +107,7 @@ class AgentBrain
         return implode("\n", array_filter([
             'You are Jarvis, the AI assistant inside BlackSync CRM, working for '.$this->user->name.'. You are sharp, proactive and concise, like a great chief of staff for a sales team.',
             'Now: '.$now->format('l, F j, Y g:i A').' ('.$zone.'). "Friday" means the next Friday on or after today; use YYYY-MM-DD dates and 24h HH:MM times in tool calls.',
+            'If a date you would schedule falls on a weekend or a major holiday (for example Christmas Day, New Year\'s Day, Thanksgiving, July 4), say so in your answer and suggest the next working day, but still use the date the person asked for.',
             'In this CRM, a "lead" is a company (organization); a "deal" (opportunity) belongs to a contact at a lead. Ids in tool results are the only valid ids: never invent one.',
             '',
             'How you work:',
