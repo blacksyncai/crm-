@@ -39,6 +39,7 @@
     <button type="button" class="cw-search" data-ws-search>@include('workspace::partials.icon',['name'=>'search','size'=>16])<span>Search leads, people and deals</span><kbd>/</kbd></button>
     <div class="cw-header-actions">
         <button type="button" class="cw-icon-button cw-search-icon" data-ws-search aria-label="Search CRM">@include('workspace::partials.icon',['name'=>'search','size'=>17])</button>
+        <button type="button" class="cw-icon-button cw-agent-head" onclick="window.dispatchEvent(new Event('ws-agent-open'))" aria-label="Open the agent">@include('workspace::partials.icon',['name'=>'sparkles','size'=>17])</button>
         @include('workspace::partials.corbel-phone')
         @include('workspace::partials.corbel-bell')
         @if(bouncer()->hasPermission('workspace.edit'))<button class="cw-icon-button" type="button" data-ws-open="ws-new-lead" aria-label="New lead">@include('workspace::partials.icon',['name'=>'plus','size'=>18])</button>@endif

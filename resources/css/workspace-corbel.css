@@ -392,3 +392,16 @@ body.ws.cb-workspace.ws-embedded .ws-record-side{padding:12px;border-radius:18px
 .ws-agent-input button:disabled{opacity:.35;cursor:default}
 @media (max-width:640px){.ws-agent-fab{right:14px;bottom:86px;width:48px;height:48px}.ws-agent-panel{right:8px;left:8px;bottom:8px;width:auto;max-width:none;height:calc(100dvh - 16px);border-radius:24px}}
 body.ws-embedded .ws-agent-fab{display:none}
+
+/* Phones: lead list first, tools behind a Filters button; the agent opens from the header */
+.ws-mobile-filters,.cw-agent-head{display:none!important}
+@media (max-width:640px){
+  .ws-desk-only{display:none!important}
+  .ws-mobile-filters{display:inline-flex!important;margin:0 0 10px}
+  .ws-lead-toolbar:not(.is-open)>:not(.ws-search-inline){display:none!important}
+  .ws-lead-toolbar:not(.is-open) .ws-search-inline{flex:1;width:100%;max-width:none}
+  .ws-lead-toolbar:not(.is-open) .ws-search-inline .ws-input{width:100%}
+  .ws-lead-more:not(.is-open){display:none}
+  .cw-agent-head{display:inline-flex!important}
+  .ws-agent-fab{display:none}
+}

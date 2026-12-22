@@ -18,9 +18,9 @@
     <div class="ws-page-head">
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">{{ $smartView?->name ?? trans('workspace::app.leads.title') }}</h1>
-            <div class="ws-page-actions"><details class="ws-menu"><summary class="ws-btn is-sm">Columns</summary><div class="ws-menu-list" style="display:block;min-width:220px" data-lead-column-controls></div></details>@if(bouncer()->hasPermission('workspace.export'))<a class="ws-btn is-sm" href="{{ route('admin.workspace.leads.export',request()->query()) }}">Export filtered CSV</a>@endif
+            <div class="ws-page-actions"><details class="ws-menu ws-desk-only"><summary class="ws-btn is-sm">Columns</summary><div class="ws-menu-list" style="display:block;min-width:220px" data-lead-column-controls></div></details>@if(bouncer()->hasPermission('workspace.export'))<a class="ws-btn is-sm ws-desk-only" href="{{ route('admin.workspace.leads.export',request()->query()) }}">Export filtered CSV</a>@endif
                 @if (bouncer()->hasPermission('workspace.smart_views'))
-                    <button type="button" class="ws-btn is-sm" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
+                    <button type="button" class="ws-btn is-sm ws-desk-only" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
                 @endif
                 @if ($canEdit)
                     <button type="button" class="ws-btn is-primary is-sm" data-ws-open="ws-new-lead">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.nav.new-lead')</button>
@@ -30,7 +30,11 @@
         @unless($smartView)@include('workspace::leads._views')@endunless
     </div>
 
-    <form method="GET" class="ws-toolbar" data-ws-autosubmit>
+    @php
+        $wsActiveFilters = collect(request()->except(['page', 'sort', 'direction', 'view', 'q']))->filter(fn ($v) => $v !== null && $v !== '' && $v !== [])->count();
+    @endphp
+    <button type="button" class="ws-btn is-sm ws-mobile-filters" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',open);document.querySelectorAll('[data-ws-lead-filters]').forEach(el=>el.classList.toggle('is-open',open))">@include('workspace::partials.icon', ['name' => 'filter', 'size' => 14]) Filters{{ $wsActiveFilters ? ' ('.$wsActiveFilters.')' : '' }}</button>
+    <form method="GET" class="ws-toolbar ws-lead-toolbar" data-ws-autosubmit data-ws-lead-filters>
         <select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
         @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif
         @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="direction" value="{{ $direction }}">@endif
@@ -71,7 +75,7 @@
         @endif
     </form>
 
-    <details class="ws-section" style="margin:0 0 12px"><summary style="padding:10px">More filters</summary><form class="ws-toolbar" method="GET">@foreach(request()->except(['page','acquired_from','acquired_to','contacted_before','followup_before','score_min','product_interest','lifecycle']) as $key=>$value)@foreach(is_array($value)?$value:[$value] as $part)<input type="hidden" name="{{ $key }}{{ is_array($value)?'[]':'' }}" value="{{ $part }}">@endforeach @endforeach
+    <details class="ws-section ws-lead-more" data-ws-lead-filters style="margin:0 0 12px"><summary style="padding:10px">More filters</summary><form class="ws-toolbar" method="GET">@foreach(request()->except(['page','acquired_from','acquired_to','contacted_before','followup_before','score_min','product_interest','lifecycle']) as $key=>$value)@foreach(is_array($value)?$value:[$value] as $part)<input type="hidden" name="{{ $key }}{{ is_array($value)?'[]':'' }}" value="{{ $part }}">@endforeach @endforeach
     @foreach(['acquired_from'=>'Acquired from','acquired_to'=>'Acquired through','contacted_before'=>'Last contacted before','followup_before'=>'Follow-up due before'] as $key=>$label)<label class="ws-field">{{ $label }}<input class="ws-input" type="date" name="{{ $key }}" value="{{ request($key) }}"></label>@endforeach
     <label class="ws-field">Minimum score<input class="ws-input" type="number" min="0" max="100" name="score_min" value="{{ request('score_min') }}"></label><label class="ws-field">Product interest<input class="ws-input" name="product_interest" value="{{ request('product_interest') }}"></label><label class="ws-field">Lifecycle<select class="ws-select" name="lifecycle"><option value="">All lifecycle states</option>@foreach(['prospect','qualified','customer','nurture','lost','trial','onboarding'] as $state)<option @selected(request('lifecycle')===$state)>{{ $state }}</option>@endforeach</select></label><button class="ws-btn" type="submit">Apply filters</button></form></details>
     <div class="ws-page-body">
