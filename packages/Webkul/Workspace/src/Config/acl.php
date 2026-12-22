@@ -68,7 +68,7 @@ return [
             'admin.workspace.tasks.update',
             'admin.workspace.tasks.move',
             'admin.workspace.tasks.delete',
-            'admin.workspace.phone.state',
+            'admin.workspace.phone.state', 'admin.workspace.calls.outcome', 'admin.workspace.calls.recent',
             'admin.workspace.phone.preferences',
             'admin.workspace.phone.token',
             'admin.workspace.phone.dial',

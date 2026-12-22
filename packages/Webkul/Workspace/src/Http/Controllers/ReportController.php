@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Lead\Repositories\PipelineRepository;
+use Webkul\Workspace\Models\Communication;
+use Webkul\Workspace\Platform\CallOutcomes;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 
 class ReportController extends Controller
@@ -128,6 +130,12 @@ class ReportController extends Controller
             ->limit(6)
             ->get();
 
+        $callRows = Communication::query()->where('kind', 'call')->where('created_at', '>=', $since)
+            ->when($userIds !== null, fn ($q) => $q->whereIn('user_id', $userIds))->get(['id', 'status', 'data']);
+        $callOutcomes = $callRows->map(fn ($call) => CallOutcomes::of($call)['code'] ?? 'none')->countBy()->sortDesc();
+        $callStats = ['total' => $callRows->count(), 'reached' => $callOutcomes->only(CallOutcomes::CONTACTED)->sum(),
+            'positive' => $callOutcomes->only(['interested', 'meeting_booked', 'qualified', 'closed_won'])->sum(), 'booked' => $callOutcomes->get('meeting_booked', 0), 'unset' => $callOutcomes->get('none', 0)];
+
         return view('workspace::reports.index', [
             'days' => $days,
             'pipeline' => $pipeline,
@@ -141,6 +149,8 @@ class ReportController extends Controller
             'statusMix' => $statusMix,
             'statuses' => $this->leadStatusRepository->ordered(),
             'lostReasons' => $lostReasons,
+            'callOutcomes' => $callOutcomes->except('none'),
+            'callStats' => $callStats,
         ]);
     }
 }

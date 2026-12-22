@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Call outcomes: every call gets an outcome from one list of 25 (no answer, left voicemail, busy, wrong number, connected, call back later, interested, meeting booked, not interested, already has a provider, do not call and more). The phone network sets unanswered ones, the AI picks one from each transcript with its reason, confidence and any callback time, and a person can change it on the call or in a "How did the call go?" card after each browser call, with a note and an optional follow-up task. A person's pick is never overwritten; Do not call suppresses the number (from the AI only when it is sure). Reports show the outcome mix, and the app API and MCP accept and return outcome codes.
+
 * [feature] Real Estate: free address lookup with the US Census geocoder (no key) places any US address on the map with its county, without using RentCast; when RentCast is connected you choose per lookup, and an address RentCast doesn't know falls back to it. Each property can show HUD Fair Market Rents by bedroom count for its county or ZIP once a free HUD token (`HUD_API_TOKEN` or Data sources) is added.
 
 * [fix] The Real Estate map shows streets without any key, using free OpenFreeMap (OpenStreetMap) tiles. A MapTiler key now only adds aerial imagery, terrain and its own street styles.

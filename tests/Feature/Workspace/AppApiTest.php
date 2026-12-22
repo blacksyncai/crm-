@@ -93,6 +93,7 @@ it('records a call from the app, creates the contact and deal, and updates it on
     $retry = appApi($key, 'POST', 'calls', ['external_id' => $data['call']['external_id'], 'outcome' => 'booked', 'follow_up' => ['title' => 'Duplicate task']])->assertOk()->json();
     expect($retry['action'])->toBe('updated')->and($retry['id'])->toBe($data['id'])
         ->and($retry['call']['outcome'])->toBe('booked')
+        ->and($retry['call']['outcome_code'])->toBe('meeting_booked')
         ->and($retry['call']['summary'])->toBe('Dana wants a quote for 12 seats.')
         ->and($retry['follow_up_task_id'])->toBe($data['follow_up_task_id']);
     expect(Communication::where('request_key', 'app:'.$data['call']['external_id'])->count())->toBe(1)

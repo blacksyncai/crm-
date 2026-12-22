@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\User\Repositories\UserRepository;
 use Webkul\Workspace\Jobs\AnalyzeCall;
+use Webkul\Workspace\Platform\CallOutcomes;
 use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
@@ -196,6 +197,9 @@ class ParallelDialer
             if ($event === 'end' && ! in_array($batch->status, ['canceled', 'blocked', 'failed'])) {
                 $batch->update(['status' => empty($data['winner']) ? 'no-answer' : 'completed']);
                 $this->messages->getModel()->where('data->batch_id', $id)->whereIn('status', ['ringing', 'in-progress'])->update(['status' => empty($data['winner']) ? 'no-answer' : 'completed']);
+                foreach ($this->messages->getModel()->where('data->batch_id', $id)->whereIn('status', ['no-answer', 'canceled', 'busy', 'failed'])->get() as $unanswered) {
+                    CallOutcomes::fromStatus($unanswered);
+                }
             }
             if ($event === 'end' && ! empty($data['winner']) && request()->has('DialBLegDuration')) {
                 $message = $this->messages->getModel()->where('request_key', 'parallel:'.$id.':'.$data['winner']['lead_id'])->first();

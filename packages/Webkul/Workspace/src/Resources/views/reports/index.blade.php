@@ -137,6 +137,25 @@
             </section>
         </div>
 
+        <section class="ws-chart-card" style="margin-top: 16px;">
+            <h3>Call outcomes</h3>
+            @if ($callStats['total'])
+                <p class="ws-muted" style="margin: 0 0 12px;">{{ number_format($callStats['total']) }} calls · {{ number_format($callStats['reached']) }} conversations ({{ round($callStats['reached'] * 100 / $callStats['total']) }}%) · {{ number_format($callStats['positive']) }} good {{ $callStats['positive'] === 1 ? 'outcome' : 'outcomes' }} · {{ number_format($callStats['booked']) }} {{ $callStats['booked'] === 1 ? 'meeting' : 'meetings' }} booked @if ($callStats['unset']) · {{ number_format($callStats['unset']) }} without an outcome @endif</p>
+                @foreach ($callOutcomes as $code => $total)
+                    @php
+                        $barColor = ['good' => 'var(--ws-success, #16a34a)', 'bad' => 'var(--ws-danger, #dc2626)', 'warn' => '#d97706', 'info' => '#2563eb'][\Webkul\Workspace\Platform\CallOutcomes::tone($code)] ?? '#94a3b8';
+                    @endphp
+                    <div class="ws-hbar">
+                        <span class="ws-hbar-label">{{ \Webkul\Workspace\Platform\CallOutcomes::label($code) }}</span>
+                        <div class="ws-hbar-track"><div class="ws-hbar-fill" style="width: {{ $total / max(1, $callOutcomes->max()) * 100 }}%; background: {{ $barColor }};"></div></div>
+                        <span class="ws-hbar-value">{{ number_format($total) }}</span>
+                    </div>
+                @endforeach
+            @else
+                <p class="ws-muted">No calls in this period.</p>
+            @endif
+        </section>
+
         <section class="ws-chart-card" style="margin-top: 16px; padding: 0;">
             <h3 style="padding: 16px 16px 0;">@lang('workspace::app.reports.leaderboard')</h3>
             <table class="ws-table">

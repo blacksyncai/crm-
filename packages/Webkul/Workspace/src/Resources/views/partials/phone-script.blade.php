@@ -329,6 +329,55 @@
         $('[data-ws-phone-live]').hidden = true;
         if (wasActive && message) ws.toast(message, /failed|Allow/.test(message));
         if (! panel.hidden && state && state.preferences.mode === 'browser') startMeter();
+        if (wasActive) setTimeout(askOutcome, 2500);
+    }
+
+    /* After a call: ask how it went. Skipping is fine: the AI fills it in from the transcript. */
+    const QUICK = ['no_answer', 'voicemail_left', 'connected', 'interested', 'meeting_booked', 'callback_requested', 'not_interested', 'wrong_number', 'do_not_call'];
+    window.wsAskOutcome = () => askOutcome();
+    async function askOutcome() {
+        if (! urls.recentCall || document.querySelector('.ws-after-call')) return;
+        let data;
+        try { data = await (await fetch(urls.recentCall, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })).json(); } catch (e) { return; }
+        if (! data || ! data.call) return;
+        const call = data.call;
+        const labels = {};
+        Object.values(data.options).forEach((group) => Object.assign(labels, group));
+        const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const card = document.createElement('section');
+        card.className = 'ws-after-call';
+        card.setAttribute('role', 'dialog');
+        card.setAttribute('aria-label', 'Call outcome');
+        let chosen = call.outcome ? call.outcome.code : '';
+        card.innerHTML = '<h3>How did the call go?</h3><p>' + esc(call.name || pretty(call.number)) + (call.outcome ? ' · ' + (call.outcome.source === 'network' ? 'Detected: ' : 'Suggested: ') + esc(call.outcome.label) : '') + '</p>'
+            + '<div class="ws-chips">' + QUICK.map((c) => '<button type="button" data-code="' + c + '" class="' + (c === chosen ? 'is-on' : '') + '">' + esc(labels[c]) + '</button>').join('') + '</div>'
+            + '<select class="ws-select" data-more><option value="">More outcomes…</option>' + Object.entries(data.options).map(([g, o]) => '<optgroup label="' + esc(g) + '">' + Object.entries(o).map(([c, l]) => '<option value="' + c + '"' + (c === chosen && ! QUICK.includes(c) ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</optgroup>').join('') + '</select>'
+            + '<label data-when hidden style="font-size:12px;font-weight:600">When to follow up<input class="ws-input" type="datetime-local" data-follow></label>'
+            + '<input class="ws-input" data-note maxlength="500" placeholder="Note (optional)">'
+            + '<footer><button type="button" class="ws-btn is-ghost is-sm" data-skip>Skip</button><button type="button" class="ws-btn is-primary is-sm" data-save>Save</button></footer>';
+        document.body.appendChild(card);
+        const pick = (code) => {
+            chosen = code;
+            card.querySelectorAll('[data-code]').forEach((b) => b.classList.toggle('is-on', b.dataset.code === code));
+            card.querySelector('[data-more]').value = QUICK.includes(code) ? '' : code;
+            card.querySelector('[data-when]').hidden = ! ['callback_requested', 'follow_up', 'interested', 'sent_info'].includes(code);
+        };
+        if (chosen) pick(chosen);
+        card.addEventListener('click', async (e) => {
+            const chip = e.target.closest('[data-code]');
+            if (chip) return pick(chip.dataset.code);
+            if (e.target.closest('[data-skip]')) return card.remove();
+            if (! e.target.closest('[data-save]')) return;
+            if (! chosen) return ws.toast('Pick an outcome, or Skip.', true);
+            const follow = card.querySelector('[data-follow]').value;
+            try {
+                const res = await window.wsSaveOutcome(call.url, { outcome: chosen, note: card.querySelector('[data-note]').value || null, follow_up_at: follow ? new Date(follow).toISOString() : null });
+                ws.toast(res.message);
+                card.remove();
+            } catch (err) { ws.toast(err.message, true); }
+        });
+        card.querySelector('[data-more]').addEventListener('change', (e) => { if (e.target.value) pick(e.target.value); });
+        setTimeout(() => { if (document.body.contains(card) && ! card.matches(':focus-within')) card.remove(); }, 120000);
     }
 
     let placingCall = false;

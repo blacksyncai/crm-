@@ -7,6 +7,7 @@ use Webkul\Workspace\Http\Controllers\AssetController;
 use Webkul\Workspace\Http\Controllers\BlacksyncTokenController;
 use Webkul\Workspace\Http\Controllers\BulkLeadController;
 use Webkul\Workspace\Http\Controllers\CalendarController;
+use Webkul\Workspace\Http\Controllers\CallOutcomeController;
 use Webkul\Workspace\Http\Controllers\ClerkController;
 use Webkul\Workspace\Http\Controllers\CommunicationCenterController;
 use Webkul\Workspace\Http\Controllers\ContactController;
@@ -197,6 +198,8 @@ Route::controller(PhoneController::class)->prefix('phone')->group(function () {
 });
 Route::post('leads/{id}/communicate', [TelephonyController::class, 'send'])->whereNumber('id')->name('admin.workspace.communications.send');
 Route::post('calls/{id}/transcript', [TelephonyController::class, 'transcript'])->whereNumber('id')->name('admin.workspace.communications.transcript');
+Route::post('calls/{id}/outcome', [CallOutcomeController::class, 'update'])->whereNumber('id')->name('admin.workspace.calls.outcome');
+Route::get('calls/recent-outcome', [CallOutcomeController::class, 'recent'])->name('admin.workspace.calls.recent');
 Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->name('admin.workspace.phone_numbers.index');
 Route::post('settings/phone-numbers/select', [PhoneNumberController::class, 'select'])->name('admin.workspace.phone_numbers.select');
 Route::post('settings/phone-numbers/buy', [PhoneNumberController::class, 'buy'])->middleware('throttle:10,1')->name('admin.workspace.phone_numbers.buy');

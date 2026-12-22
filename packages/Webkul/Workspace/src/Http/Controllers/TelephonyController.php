@@ -10,6 +10,7 @@ use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Jobs\AnalyzeCall;
+use Webkul\Workspace\Platform\CallOutcomes;
 use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\CommunicationRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
@@ -197,6 +198,7 @@ class TelephonyController extends Controller
             $status = ['completed' => 'completed', 'busy' => 'busy', 'failed' => 'failed', 'timeout' => 'no-answer', 'no-answer' => 'no-answer', 'cancel' => 'canceled'][request('DialStatus')] ?? null;
             if ($status) {
                 $message->update(['status' => $event === 'missed' && $status !== 'completed' ? 'missed' : $status, 'data' => array_merge($message->data ?? [], ['duration_seconds' => (int) request('DialBLegDuration', request('DialALegDuration', 0))])]);
+                CallOutcomes::fromStatus($message->refresh());
             }
 
             // Nobody picked up an inbound call: take a voicemail.
@@ -226,6 +228,7 @@ class TelephonyController extends Controller
             $status = request('CallStatus', request('Status', request('MessageStatus')));
             if (in_array($status, ['queued', 'ringing', 'in-progress', 'completed', 'failed', 'busy', 'no-answer', 'delivered', 'undelivered', 'sent'])) {
                 $message->update(['status' => $status]);
+                CallOutcomes::fromStatus($message->refresh());
                 if ($status === 'completed' && $message->body) {
                     AnalyzeCall::dispatch($message->id)->afterCommit();
                 }

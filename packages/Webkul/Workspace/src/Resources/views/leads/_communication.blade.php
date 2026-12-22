@@ -19,6 +19,8 @@
             <span class="ws-event-time">{{ $message->created_at?->format('M j, Y g:ia') }}</span>
         </div>
         <p class="ws-muted ws-call-numbers">{{ $message->from_number }} → {{ $message->to_number }}@if ($message->user) · {{ $message->user->name }}@endif @if (is_string($message->data['agent_name'] ?? null)) · AI agent {{ $message->data['agent_name'] }}@endif</p>
+        @if ($isCall)@include('workspace::partials.call-outcome', ['call' => $message])@endif
+
 
         @if ($recording)
             <div class="ws-call-player">
@@ -31,7 +33,6 @@
             <div class="ws-call-analysis">
                 <strong>@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 13]) Call summary</strong>
                 @if (is_string($analysis['summary'] ?? null))<p>{{ $analysis['summary'] }}</p>@endif
-                @if (is_string($analysis['outcome'] ?? null) && $analysis['outcome'] !== '')<p class="ws-muted">Outcome: {{ $analysis['outcome'] }}</p>@endif
                 @if (is_array($analysis['next_steps'] ?? null) && $analysis['next_steps'])
                     <ul>@foreach ($analysis['next_steps'] as $step)@if (is_string($step))<li>{{ $step }}</li>@endif @endforeach</ul>
                 @endif

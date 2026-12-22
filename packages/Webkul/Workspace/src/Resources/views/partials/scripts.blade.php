@@ -1171,3 +1171,14 @@
 <script>document.addEventListener('change',event=>{if(!event.target.matches('[data-ws-invite-role]'))return;const help=event.target.closest('form').querySelector('[data-ws-role-description]');if(help)help.textContent=event.target.selectedOptions[0]?.dataset.description||'';});</script>
 
 @include('workspace::partials.avatar-sync-script')
+
+<script>(()=>{
+const token=()=>document.querySelector('meta[name="csrf-token"]')?.content;
+const tones={good:['interested','meeting_booked','qualified','closed_won'],bad:['not_interested','already_has_solution','price_objection','not_a_fit','hung_up','do_not_call'],warn:['wrong_number','disconnected','call_failed','missed'],info:['connected','callback_requested','follow_up','sent_info','not_decision_maker']};
+const toneOf=c=>Object.keys(tones).find(t=>tones[t].includes(c))||(c?'muted':'none');
+async function saveOutcome(url,body){const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json','X-CSRF-TOKEN':token(),'X-Requested-With':'XMLHttpRequest'},body:JSON.stringify(body),credentials:'same-origin'});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.message||'Could not save the outcome.');return data;}
+window.wsSaveOutcome=saveOutcome;
+document.addEventListener('change',async e=>{const sel=e.target.closest('[data-ws-outcome-select]');if(!sel||!sel.value)return;const box=sel.closest('[data-ws-outcome]');box.classList.add('is-saving');
+ try{const d=await saveOutcome(box.dataset.wsOutcome,{outcome:sel.value});box.className='ws-outcome is-'+toneOf(sel.value);let src=box.querySelector('[data-ws-outcome-src]');if(!src){src=document.createElement('span');src.className='ws-outcome-src';src.dataset.wsOutcomeSrc='';sel.after(src);}src.textContent=d.outcome?.set_by?'Set by '+d.outcome.set_by:'Saved';box.querySelectorAll('.ws-outcome-why').forEach(n=>n.remove());window.ws?.toast?.(d.message);}
+ catch(err){window.ws?.toast?.(err.message,true);}finally{box.classList.remove('is-saving');}});
+})();</script>

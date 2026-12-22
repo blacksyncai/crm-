@@ -9,6 +9,7 @@ use Webkul\Workspace\Mcp\S;
 use Webkul\Workspace\Mcp\Tool;
 use Webkul\Workspace\Mcp\Toolkit;
 use Webkul\Workspace\Models\Communication;
+use Webkul\Workspace\Platform\CallOutcomes;
 
 /**
  * Calls placed or answered by an outside calling app (the BlackSync AI
@@ -35,7 +36,7 @@ class Calls extends Toolkit
                     'recording_url' => S::string('https URL of the recording.', 2000),
                     'transcript' => S::text('Full transcript.', 200000),
                     'summary' => S::text('Short summary.', 5000),
-                    'outcome' => S::string('Outcome, e.g. interested, booked, not interested, callback.', 255),
+                    'outcome' => S::string('Outcome: one of '.implode(', ', array_keys(CallOutcomes::OUTCOMES)).' (plain words like "not interested" also work).', 255),
                     'next_steps' => S::strings('Next steps.', 20, 500),
                     'agent_name' => S::string('Name of the AI agent or campaign that made the call.', 120),
                     'contact' => S::object('Who was on the call. Matched by id, then phone, then email; created when not found.', [
@@ -127,6 +128,7 @@ class Calls extends Toolkit
             'duration_seconds' => $a['duration_seconds'] ?? ($data['duration_seconds'] ?? null),
             'analysis' => $analysis ?: null,
             'follow_up_task_id' => $data['follow_up_task_id'] ?? null,
+            'outcome' => $data['outcome'] ?? null,
         ], fn ($v) => $v !== null);
 
         $values = [
@@ -151,6 +153,11 @@ class Calls extends Toolkit
             $call = new Communication($values + ['request_key' => $key]);
             $call->created_at = $at;
             $call->save();
+        }
+        if ($code = CallOutcomes::fromText($a['outcome'] ?? null)) {
+            CallOutcomes::set($call, $code, 'ai', ['reason' => 'Reported by '.($c->clientName ?: 'the calling app').': '.mb_substr((string) $a['outcome'], 0, 200)]);
+        } else {
+            CallOutcomes::fromStatus($call);
         }
 
         if (! empty($a['follow_up']) && empty($data['follow_up_task_id'])) {
@@ -295,7 +302,9 @@ class Calls extends Toolkit
             'agent_name' => $data['agent_name'] ?? null,
             'recording_url' => $data['recording_url'] ?? null,
             'summary' => $data['analysis']['summary'] ?? null,
-            'outcome' => $data['analysis']['outcome'] ?? null,
+            'outcome' => $data['analysis']['outcome'] ?? (CallOutcomes::of($call)['label'] ?? null),
+            'outcome_code' => CallOutcomes::of($call)['code'] ?? null,
+            'outcome_label' => CallOutcomes::of($call)['label'] ?? null,
             'next_steps' => $data['analysis']['next_steps'] ?? [],
             'has_transcript' => filled($call->body),
             'follow_up_task_id' => $data['follow_up_task_id'] ?? null,
