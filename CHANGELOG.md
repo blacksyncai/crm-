@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Jarvis can make changes behind a confirm step: create or update leads, contacts and deals, add notes, log calls and schedule tasks, calls or meetings. Each request becomes an editable card, and nothing is saved until you press Confirm. The server rechecks permission (Workspace edit), the lead's visibility and every value. Jarvis also answers questions about the data from fixed read-only queries (quiet deals, closing soon, overdue, new leads, pipeline by stage, top deals, won, calls) and summarizes a lead's whole history.
+
 * [fix] Jarvis on iPhone: a denied microphone no longer leaves Jarvis stuck on "Listening"; the mic resets and shows the Safari steps to allow it, and works again without a reload. On iPhone and iPad, voice is recorded and transcribed on the server (Mistral, then Cartesia) instead of Safari's unreliable speech recognition, and stops by itself after a pause. The voice panel fits the phone screen and its field no longer zooms the page.
 
 * [feature] Time zones, ready to switch on: `php artisan workspace:timezone go` backs up the database, loads MySQL's named zones and moves every stored time from the old app zone (Asia/Kolkata) to UTC; `rollback` swaps the backup back. With `WORKSPACE_USER_TIMEZONES=1`, each person then sees their own zone, reported by their browser (fallback `WORKSPACE_DEFAULT_TIMEZONE`, America/New_York). Off until run; see docs/timezone-runbook.md.

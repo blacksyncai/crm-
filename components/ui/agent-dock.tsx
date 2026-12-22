@@ -7,18 +7,21 @@ import { ParticleAgent, type ParticleAgentState } from '@/components/ui/particle
  * The CRM agent, docked in a corner of every page. It briefs, drafts and proposes;
  * the person sends, deletes and spends from the CRM's own screens.
  */
-export interface AgentDockConfig { briefUrl: string; askUrl: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
+export interface AgentDockConfig { briefUrl: string; askUrl: string; actUrl?: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
 
 interface Item { title: string; detail: string; url: string | null; lead_id?: number }
 interface Section { key: string; title: string; items: Item[] }
 interface Draft { to: string | null; to_name: string | null; subject: string; body: string; lead: string; lead_url: string }
+interface Field { name: string; label: string; type: string; value: string; required?: boolean; options?: { value: string | number; label: string }[] }
+interface Proposal { action: string; title: string; lead: string | null; lead_url: string | null; organization_id: number | null; fields: Field[] }
 interface TaskProposal { title: string; due: string | null; organization_id: number | null; lead: string | null }
 type Message =
   | { id: string; from: 'me'; text: string }
   | { id: string; from: 'agent'; type: 'answer' | 'error'; text: string }
   | { id: string; from: 'agent'; type: 'brief'; text: string; sections: Section[] }
   | { id: string; from: 'agent'; type: 'draft'; text: string; draft: Draft }
-  | { id: string; from: 'agent'; type: 'task'; text: string; task: TaskProposal; done?: 'added' | 'skipped' };
+  | { id: string; from: 'agent'; type: 'task'; text: string; task: TaskProposal; done?: 'added' | 'skipped' }
+  | { id: string; from: 'agent'; type: 'action'; text: string; proposal: Proposal; done?: { ok: boolean; message: string; url?: string | null } };
 
 const STORE = 'ws-agent-thread';
 const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
@@ -147,6 +150,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       const message: Message = data.type === 'brief' ? { ...base, type: 'brief', sections: data.sections || [] }
         : data.type === 'draft' ? { ...base, type: 'draft', draft: data.draft }
         : data.type === 'task' ? { ...base, type: 'task', task: data.task }
+        : data.type === 'action' && data.proposal ? { ...base, type: 'action', proposal: data.proposal }
         : { ...base, type: data.type === 'error' ? 'error' : 'answer' };
       setThread((t) => [...t, message]);
       if ((voiceOn || spokenBy.current) && data.type !== 'error' && message.text) { void speak(message.text); }
@@ -286,6 +290,32 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     setFace(value.trim() ? 'listening' : 'idle');
   };
 
+  /** Confirm pressed: only now is anything saved. Returns an error to show on the card, or null. */
+  const confirmAction = async (message: Extract<Message, { type: 'action' }>, fields: Record<string, string>): Promise<string | null> => {
+    if (!config.actUrl) return 'Changes aren\'t available here.';
+    setFace('thinking');
+    try {
+      const response = await fetch(config.actUrl, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ action: message.proposal.action, organization_id: message.proposal.organization_id, fields }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        after('error', 2400);
+        const first = data.errors ? Object.values(data.errors as Record<string, string[]>)[0]?.[0] : null;
+        return first || data.message || 'That didn\'t save. Check the details and try again.';
+      }
+      setThread((t) => t.map((x) => (x.id === message.id ? { ...x, done: { ok: true, message: data.message, url: data.url } } as Message : x)));
+      after('speaking', 1800);
+      if (voiceOn) void speak(data.message);
+      return null;
+    } catch {
+      after('error', 2400);
+      return 'I couldn\'t reach the CRM. Check the connection and try again.';
+    }
+  };
+
   const addTask = async (message: Extract<Message, { type: 'task' }>) => {
     try {
       const response = await fetch(config.tasksUrl, {
@@ -310,6 +340,8 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const chips = [
     { label: 'What needs my attention?', act: () => run('', 'brief') },
     { label: 'Draft a follow-up email…', act: () => { setInput('Draft a follow-up email to '); field.current?.focus(); } },
+    { label: 'Which deals went quiet?', act: () => run('Which deals went quiet this week?') },
+    { label: 'Log a call…', act: () => { setInput('Log a call with '); field.current?.focus(); } },
     { label: 'Remind me to…', act: () => { setInput('Remind me tomorrow to '); field.current?.focus(); } },
   ];
 
@@ -360,15 +392,15 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
           <div className="ws-agent-thread" ref={scroller}>
             {!thread.length && (
               <div className="ws-agent-hello">
-                <p><b>Hi {config.userName.split(' ')[0]}, I'm Jarvis.</b> I can tell you what needs attention across your leads, tasks, calls and deals, draft emails for you to review, and set up tasks.</p>
-                {!config.aiReady && <p className="ws-agent-note">The briefing works now. Email drafts and free questions need the AI model turned on in Settings → BlackSync AI.</p>}
+                <p><b>Hi {config.userName.split(' ')[0]}, I'm Jarvis.</b> I can tell you what needs attention, answer questions like "which deals went quiet this week?", summarize a lead's history, draft emails for you to review, and set up changes (new leads, contacts, deals, notes, logged calls, follow-ups) that you confirm.</p>
+                {!config.aiReady && <p className="ws-agent-note">Briefings, data questions and changes work now. Email drafts and smarter understanding need the AI model turned on in Settings → BlackSync AI.</p>}
                 {micAvailable && <p className="ws-agent-note">Tap the mic to talk to me; turn on the speaker to hear replies.</p>}
-                <p className="ws-agent-note">I never send, delete or spend anything. You do that, in the CRM.</p>
+                <p className="ws-agent-note">Nothing is saved until you press Confirm. I never send, delete or spend anything.</p>
               </div>
             )}
             {thread.map((m) => (
               <div key={m.id} className={'ws-agent-msg is-' + m.from + ('type' in m ? ' is-' + m.type : '')}>
-                {m.from === 'me' ? <p>{m.text}</p> : <AgentReply message={m} onDraft={(lead) => run(`Draft a follow-up email to ${lead}`)} onOpenDraft={openDraft} onAddTask={addTask} onSkipTask={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: 'skipped' } as Message : x)))} />}
+                {m.from === 'me' ? <p>{m.text}</p> : <AgentReply message={m} onDraft={(lead) => run(`Draft a follow-up email to ${lead}`)} onOpenDraft={openDraft} onAddTask={addTask} onSkipTask={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: 'skipped' } as Message : x)))} onConfirm={confirmAction} onCancel={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: { ok: false, message: 'Cancelled. Nothing was changed.' } } as Message : x)))} />}
               </div>
             ))}
             {busy && <div className="ws-agent-msg is-agent is-typing" aria-label="Working"><span /><span /><span /></div>}
@@ -399,8 +431,10 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   );
 }
 
-function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask }: {
+function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask, onConfirm, onCancel }: {
   message: Exclude<Message, { from: 'me' }>;
+  onConfirm: (message: Extract<Message, { type: 'action' }>, fields: Record<string, string>) => Promise<string | null>;
+  onCancel: (id: string) => void;
   onDraft: (lead: string) => void;
   onOpenDraft: (draft: Draft) => void;
   onAddTask: (message: Extract<Message, { type: 'task' }>) => void;
@@ -409,6 +443,50 @@ function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask }: {
   const [subject, setSubject] = React.useState(message.type === 'draft' ? message.draft.subject : '');
   const [body, setBody] = React.useState(message.type === 'draft' ? message.draft.body : '');
   const [copied, setCopied] = React.useState(false);
+  const [values, setValues] = React.useState<Record<string, string>>(() => (message.type === 'action' ? Object.fromEntries(message.proposal.fields.map((f) => [f.name, String(f.value ?? '')])) : {}));
+  const [saving, setSaving] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+
+  if (message.type === 'action') {
+    const p = message.proposal;
+    const missing = p.fields.filter((f) => f.required && !String(values[f.name] ?? '').trim()).map((f) => f.label);
+    if (message.done) {
+      return (
+        <div className="ws-agent-task">
+          <p>{message.text}</p>
+          <div className={'ws-agent-taskcard' + (message.done.ok ? ' is-done' : ' is-cancelled')}>{message.done.ok ? <Check size={15} /> : <X size={15} />}<div><b>{p.title}{p.lead ? ' · ' + p.lead : ''}</b><small>{message.done.message}</small></div></div>
+          {message.done.ok && message.done.url && <div className="ws-agent-actions"><a className="is-link" href={message.done.url}>Open<ArrowRight size={14} /></a></div>}
+        </div>
+      );
+    }
+    return (
+      <form className="ws-agent-act" onSubmit={async (e) => { e.preventDefault(); if (saving || missing.length) return; setSaving(true); setProblem(null); setProblem(await onConfirm(message, values)); setSaving(false); }}>
+        <p>{message.text}</p>
+        <div className="ws-agent-mail">
+          <div><span>Change</span><b>{p.title}</b>{p.lead && (p.lead_url ? <a href={p.lead_url}>{p.lead}</a> : <em>{p.lead}</em>)}</div>
+          {p.fields.map((f) => (
+            <label key={f.name} className={f.type === 'textarea' ? 'is-wide' : ''}>
+              <span>{f.label}{f.required ? ' *' : ''}</span>
+              {f.type === 'select' ? (
+                <select value={values[f.name] ?? ''} onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}>
+                  {(f.options ?? []).map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
+                </select>
+              ) : f.type === 'textarea' ? (
+                <textarea rows={3} value={values[f.name] ?? ''} maxLength={5000} onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))} />
+              ) : (
+                <input type={f.type} inputMode={f.type === 'number' ? 'decimal' : undefined} min={f.type === 'number' ? 0 : undefined} step={f.type === 'number' ? 'any' : undefined} value={values[f.name] ?? ''} maxLength={255} onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))} />
+              )}
+            </label>
+          ))}
+        </div>
+        {problem && <p className="ws-agent-problem" role="alert">{problem}</p>}
+        <div className="ws-agent-actions">
+          <button type="submit" className="is-primary" disabled={saving || !!missing.length} title={missing.length ? 'Fill in: ' + missing.join(', ') : undefined}>{saving ? 'Saving…' : 'Confirm'}</button>
+          <button type="button" onClick={() => onCancel(message.id)} disabled={saving}>Cancel</button>
+        </div>
+      </form>
+    );
+  }
 
   if (message.type === 'brief') {
     return (
@@ -419,10 +497,10 @@ function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask }: {
             <h4>{section.title} <small>{section.items.length}</small></h4>
             <ul>
               {section.items.map((item, i) => (
-                <li key={i}>
-                  <a href={item.url ?? '#'}><b>{item.title}</b><small>{item.detail}</small></a>
+                <li key={i} className={item.url ? '' : 'is-plain'}>
+                  {item.url ? <a href={item.url}><b>{item.title}</b><small>{item.detail}</small></a> : <div><b>{item.title}</b><small>{item.detail}</small></div>}
                   {item.lead_id && <button type="button" onClick={() => onDraft(item.title)} title="Draft a follow-up email"><Mail size={13} /></button>}
-                  <ArrowRight size={13} aria-hidden="true" />
+                  {item.url && <ArrowRight size={13} aria-hidden="true" />}
                 </li>
               ))}
             </ul>

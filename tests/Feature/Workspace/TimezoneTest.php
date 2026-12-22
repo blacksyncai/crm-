@@ -9,6 +9,7 @@ afterEach(function () {
 
 it('saves the zone the browser reports, once, and keeps a choice made on purpose', function () {
     $admin = getDefaultAdmin();
+    test()->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class);
     test()->actingAs($admin, 'user')->postJson(route('admin.workspace.preferences.timezone'), ['timezone' => 'America/Chicago'])->assertOk()->assertJsonPath('saved', true);
     test()->actingAs($admin, 'user')->postJson(route('admin.workspace.preferences.timezone'), ['timezone' => 'Europe/Paris'])->assertOk()->assertJsonPath('saved', false);
     test()->actingAs($admin, 'user')->postJson(route('admin.workspace.preferences.timezone'), ['timezone' => 'America/Denver', 'manual' => true])->assertOk()->assertJsonPath('saved', true);

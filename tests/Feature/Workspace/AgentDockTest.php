@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -59,10 +60,13 @@ it('proposes a task with a due date and the named lead, and creates nothing', fu
 
     $data = test()->actingAs($admin, 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'Remind me tomorrow to call '.$client->name.' about pricing'])->assertOk()->json();
 
-    expect($data['type'])->toBe('task')
-        ->and($data['task']['title'])->toBe('Call '.$client->name.' about pricing')
-        ->and($data['task']['due'])->toBe(now()->addDay()->toDateString())
-        ->and($data['task']['organization_id'])->toBe($client->id)
+    $fields = collect($data['proposal']['fields'])->pluck('value', 'name');
+    expect($data['type'])->toBe('action')
+        ->and($data['proposal']['action'])->toBe('schedule_follow_up')
+        ->and($fields['kind'])->toBe('task')
+        ->and($fields['title'])->toBe('Call '.$client->name.' about pricing')
+        ->and($fields['date'])->toBe(now()->addDay()->toDateString())
+        ->and($data['proposal']['organization_id'])->toBe($client->id)
         ->and(Activity::query()->count())->toBe($before);
 });
 
@@ -124,7 +128,7 @@ it('links a task to the contact named in full over a shorter company name', func
     Person::create(['name' => 'AG Person AG Client Jo Merrill', 'emails' => [], 'organization_id' => $team->id, 'user_id' => $admin->id]);
 
     test()->actingAs($admin, 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'remind me friday to call AG Person AG Client Jo Merrill'])
-        ->assertOk()->assertJsonPath('task.organization_id', $team->id)->assertJsonPath('task.title', 'Call AG Person AG Client Jo Merrill');
+        ->assertOk()->assertJsonPath('proposal.organization_id', $team->id)->assertJsonPath('proposal.fields.1.value', 'Call AG Person AG Client Jo Merrill');
 });
 
 it('lets the browser speak when no Cartesia key is set', function () {
@@ -160,7 +164,7 @@ it('transcribes a voice recording with Mistral, falling back to Cartesia', funct
     ]);
     $audio = UploadedFile::fake()->createWithContent('jarvis.m4a', str_repeat("\0", 2000))->mimeType('audio/mp4');
 
-    test()->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
+    test()->withoutMiddleware(ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
         ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio, 'language' => 'en'], ['Accept' => 'application/json'])
         ->assertOk()->assertJsonPath('text', 'what needs my attention');
 
@@ -172,7 +176,7 @@ it('says plainly when no transcription service can be reached', function () {
     config(['workspace.ai.key' => null, 'workspace.voice.cartesia_key' => null]);
     $audio = UploadedFile::fake()->createWithContent('jarvis.webm', str_repeat("\0", 2000))->mimeType('audio/webm');
 
-    test()->withoutMiddleware(Illuminate\Routing\Middleware\ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
+    test()->withoutMiddleware(ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
         ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio], ['Accept' => 'application/json'])
         ->assertStatus(503);
 });

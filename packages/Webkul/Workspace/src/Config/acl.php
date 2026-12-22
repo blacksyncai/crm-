@@ -78,6 +78,7 @@ return [
             'admin.workspace.leads.mass_status', 'admin.workspace.leads.bulk',
             'admin.workspace.opportunities.stage', 'admin.workspace.opportunities.financials',
             'admin.workspace.activities.store',
+            'admin.workspace.agent.act',
             'admin.workspace.activities.complete',
             'admin.workspace.activities.snooze',
             'admin.workspace.conversations.read',

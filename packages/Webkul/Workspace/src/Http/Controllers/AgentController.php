@@ -8,13 +8,15 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Workspace\Ai\Agent;
+use Webkul\Workspace\Ai\AgentActions;
+use Webkul\Workspace\Ai\AgentInsights;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
 
-/** The CRM agent dock: briefings, email drafts and task proposals. It never sends, deletes or spends. */
+/** The CRM agent dock: briefings, answers, email drafts and confirmed changes. It never sends, deletes or spends. */
 class AgentController extends Controller
 {
-    public function __construct(protected Agent $agent) {}
+    public function __construct(protected Agent $agent, protected AgentActions $actions, protected AgentInsights $insights) {}
 
     public function brief(): JsonResponse
     {
@@ -105,25 +107,39 @@ class AgentController extends Controller
             if ($intent['intent'] === 'brief') {
                 return $this->brief();
             }
-            if (in_array($intent['intent'], ['draft_email', 'create_task'], true)) {
-                $lead = $this->agent->leadIn($text, $owners) ?? $this->agent->findLead($intent['lead'], $owners);
-                if (! $lead && $intent['intent'] === 'draft_email') {
+            if ($intent['intent'] === 'data') {
+                return response()->json(['type' => 'brief'] + $this->insights->ask($intent['query'], $intent['days'], $user, $owners));
+            }
+            $lead = in_array($intent['intent'], ['draft_email', 'action', 'history'], true)
+                ? ($this->agent->leadIn($text, $owners) ?? $this->agent->findLead($intent['lead'], $owners)) : null;
+            if ($intent['intent'] === 'history') {
+                if (! $lead) {
+                    return response()->json(['type' => 'answer', 'reply' => $intent['lead'] ? 'I couldn\'t find a lead called "'.$intent['lead'].'" that you can see.' : 'Whose history? Say the company or contact name, for example: "Summarize Jeff Merrill."']);
+                }
+
+                return response()->json(['type' => 'brief'] + $this->insights->history($lead));
+            }
+            if ($intent['intent'] === 'draft_email') {
+                if (! $lead) {
                     return response()->json(['type' => 'answer', 'reply' => $intent['lead'] ? 'I couldn\'t find a lead called "'.$intent['lead'].'" that you can see. Try the company or contact name as it appears in the CRM.' : 'Who is the email for? Say the lead or contact name, for example: "Draft a follow-up to Jeff Merrill about the walkthrough."']);
                 }
-                if ($intent['intent'] === 'draft_email') {
-                    if (! $this->agent->available()) {
-                        return response()->json(['type' => 'answer', 'reply' => 'Email drafts need the AI model, which isn\'t set up for this workspace yet (Settings → BlackSync AI).']);
-                    }
-
-                    return response()->json(['type' => 'draft', 'reply' => 'Here\'s a draft for '.$lead->name.'. Nothing is sent: review it, then send it from the lead file.', 'draft' => $this->agent->draft($lead, $intent['instruction'], $user)]);
+                if (! $this->agent->available()) {
+                    return response()->json(['type' => 'answer', 'reply' => 'Email drafts need the AI model, which isn\'t set up for this workspace yet (Settings → BlackSync AI).']);
                 }
 
-                return response()->json(['type' => 'task', 'reply' => 'Want me to add this task?'.($lead ? '' : ' (No lead matched, so it won\'t be linked to one.)'), 'task' => [
-                    'title' => $intent['task_title'] ?: $text,
-                    'due' => $intent['due'],
-                    'organization_id' => $lead?->id,
-                    'lead' => $lead?->name,
-                ]]);
+                return response()->json(['type' => 'draft', 'reply' => 'Here\'s a draft for '.$lead->name.'. Nothing is sent: review it, then send it from the lead file.', 'draft' => $this->agent->draft($lead, $intent['instruction'], $user)]);
+            }
+            if ($intent['intent'] === 'action') {
+                if (! $this->actions->allowed($user)) {
+                    return response()->json(['type' => 'answer', 'reply' => 'Your role can view records but not change them, so I can\'t set that up. Ask an admin for edit access.']);
+                }
+                $values = $intent['values'] + array_filter(['title' => $intent['task_title'], 'date' => $intent['due']]);
+                $proposal = $this->actions->propose($intent['action'], $values, $lead, $text);
+                if (isset($proposal['error'])) {
+                    return response()->json(['type' => 'answer', 'reply' => $proposal['error']]);
+                }
+
+                return response()->json(['type' => 'action', 'reply' => 'Here\'s what I\'ll do'.($lead ? ' on '.$lead->name : '').'. Check it, change anything, then press Confirm. Nothing is saved until you do.', 'proposal' => $proposal]);
             }
 
             $briefing = $this->agent->briefing($user, $owners);
@@ -136,5 +152,15 @@ class AgentController extends Controller
 
             return response()->json(['type' => 'error', 'reply' => 'Something went wrong on my side. Try again in a moment.'], 500);
         }
+    }
+
+    /** The person pressed Confirm on a proposal: make that change, checked from scratch. */
+    public function act(): JsonResponse
+    {
+        $request = request()->validate(['action' => 'required|string|in:'.implode(',', AgentActions::ACTIONS), 'organization_id' => 'nullable|integer', 'fields' => 'required|array', 'fields.*' => 'nullable|string|max:65000']);
+        $input = $request['fields'] + ['organization_id' => $request['organization_id'] ?? null];
+        $done = $this->actions->perform($request['action'], $input, $this->currentUser(), $this->authorizedUserIds());
+
+        return response()->json(['ok' => true] + $done);
     }
 }

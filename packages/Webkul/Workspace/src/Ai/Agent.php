@@ -146,36 +146,66 @@ class Agent
     /**
      * Works out what a request is asking for.
      *
-     * @return array{intent: string, lead: ?string, instruction: string, task_title: ?string, due: ?string}
+     * intent: brief | draft_email | action | data | history | answer. For "action", action is one of
+     * AgentActions::ACTIONS and values holds what was said; for "data", query is one of AgentInsights::QUERIES.
+     *
+     * @return array{intent: string, lead: ?string, instruction: string, task_title: ?string, due: ?string, action: ?string, values: array, query: ?string, days: int}
      */
     public function understand(string $text): array
     {
         $lower = Str::lower($text);
+        $question = (bool) preg_match('/^\s*(which|what|how many|how much|who|show|list|any|are there|did|do i have|give me)\b/', $lower);
+        $data = AgentInsights::guess($text);
+        $action = AgentActions::guess($text);
         $guess = match (true) {
-            Str::contains($lower, ['email', 'e-mail', 'write to', 'reach out', 'follow-up to', 'follow up with', 'draft']) => 'draft_email',
-            Str::contains($lower, ['remind', 'task', 'to-do', 'todo']) => 'create_task',
-            Str::contains($lower, ['attention', 'brief', 'what should', 'what do i', 'today', 'priorit', 'focus', 'overdue', 'catch me up']) => 'brief',
+            Str::contains($lower, ['email', 'e-mail', 'write to', 'reach out', 'draft']) && ! Str::contains($lower, ['update', 'change', 'new email', 'email to ', 'email is']) => 'draft_email',
+            (bool) preg_match('/\b(summari[sz]e|history|timeline|recap|what\'?s happened|what happened with|story so far)\b/', $lower) => 'history',
+            $question && $data !== null => 'data',
+            $action !== null => 'action',
+            Str::contains($lower, ['remind', 'task', 'to-do', 'todo']) => 'action',
+            $data !== null => 'data',
+            Str::contains($lower, ['attention', 'brief', 'what should', 'what do i', 'today', 'priorit', 'focus', 'catch me up']) => 'brief',
             default => 'answer',
         };
+        if ($guess === 'action' && $action === null) {
+            $action = 'schedule_follow_up';
+        }
+        $base = ['intent' => $guess, 'lead' => null, 'instruction' => $text, 'task_title' => self::taskTitle($text), 'due' => self::dueIn($text), 'action' => $action, 'values' => [], 'query' => $data, 'days' => AgentInsights::days($text, $data === 'won' ? 30 : 7)];
         if (! $this->available()) {
-            return ['intent' => $guess, 'lead' => null, 'instruction' => $text, 'task_title' => self::taskTitle($text), 'due' => self::dueIn($text)];
+            return $base;
         }
         try {
-            $data = $this->mistral->json([
-                ['role' => 'system', 'content' => 'You route requests inside a CRM. Today is '.now()->toDateString().'. Answer with JSON only: {"intent": "brief" | "draft_email" | "create_task" | "answer", "lead": the company or person named, or null, "instruction": what the email or answer should do, "task_title": short task title or null, "due": ISO date for a task or null}. "brief" = what needs attention or what to work on. "draft_email" = write or draft an email. "create_task" = a reminder or task.'],
+            $ai = $this->mistral->json([
+                ['role' => 'system', 'content' => 'You route requests inside a CRM. Today is '.now()->toDateString().' ('.now()->format('l').'). Answer with JSON only:
+{"intent": "brief" | "draft_email" | "action" | "data" | "history" | "answer",
+ "lead": the existing company or person the request is about, or null,
+ "instruction": what an email should say, or the question,
+ "action": for intent "action", one of "create_lead", "update_lead", "create_contact", "update_contact", "add_note", "log_call", "create_deal", "update_deal", "schedule_follow_up", else null,
+ "values": for intent "action", only what the person actually said, with these keys when present: name, company, contact_name, email, phone, job_title, note, summary, direction ("inbound"|"outbound"), deal_title, value (number), close_date (ISO), stage, status, kind ("task"|"call"|"meeting"), title, date (ISO), time (HH:MM 24h),
+ "query": for intent "data", one of "quiet_deals", "closing_soon", "overdue", "new_leads", "pipeline", "top_deals", "won", "calls", else null,
+ "days": the period in days for "data" (this week = 7), or null}
+"brief" = what needs attention / what to work on. "draft_email" = write an email. "action" = create or change a record, log a call, add a note, schedule a task, call or meeting, or a reminder. "data" = a question about the numbers or lists in the CRM. "history" = summarize a lead or its history. "answer" = anything else.'],
                 ['role' => 'user', 'content' => mb_substr($text, 0, 1000)],
-            ], ['max_tokens' => 200, 'temperature' => 0]);
+            ], ['max_tokens' => 400, 'temperature' => 0]);
         } catch (Throwable) {
-            $data = [];
+            return $base;
         }
-        $intent = in_array($data['intent'] ?? null, ['brief', 'draft_email', 'create_task', 'answer'], true) ? $data['intent'] : $guess;
+        $intent = in_array($ai['intent'] ?? null, ['brief', 'draft_email', 'action', 'data', 'history', 'answer'], true) ? $ai['intent'] : $guess;
+        $action = in_array($ai['action'] ?? null, AgentActions::ACTIONS, true) ? $ai['action'] : ($base['action'] ?? 'schedule_follow_up');
+        $query = in_array($ai['query'] ?? null, AgentInsights::QUERIES, true) ? $ai['query'] : $data;
+        if ($intent === 'data' && $query === null) {
+            $intent = 'answer';
+        }
+        $values = collect(is_array($ai['values'] ?? null) ? $ai['values'] : [])->filter(fn ($v) => is_scalar($v) && trim((string) $v) !== '')->map(fn ($v) => Str::limit(trim((string) $v), 2000, ''))->all();
         $due = self::dueIn($text);
         try {
-            $due ??= ! empty($data['due']) ? Carbon::parse($data['due'])->toDateString() : null;
+            $due ??= ! empty($values['date']) ? Carbon::parse($values['date'])->toDateString() : null;
         } catch (Throwable) {
         }
+        $days = is_numeric($ai['days'] ?? null) ? max(1, min(365, (int) $ai['days'])) : $base['days'];
 
-        return ['intent' => $intent, 'lead' => is_string($data['lead'] ?? null) ? Str::limit(trim($data['lead']), 120, '') : null, 'instruction' => is_string($data['instruction'] ?? null) ? $data['instruction'] : $text, 'task_title' => is_string($data['task_title'] ?? null) && trim($data['task_title']) !== '' ? Str::limit(trim($data['task_title']), 200, '') : self::taskTitle($text), 'due' => $due];
+        return ['intent' => $intent, 'lead' => is_string($ai['lead'] ?? null) ? Str::limit(trim($ai['lead']), 120, '') : null, 'instruction' => is_string($ai['instruction'] ?? null) ? $ai['instruction'] : $text,
+            'task_title' => $values['title'] ?? self::taskTitle($text), 'due' => $due, 'action' => $action, 'values' => $values, 'query' => $query, 'days' => $days];
     }
 
     /** A due date said in plain words: today, tomorrow, a weekday, next week, in N days, or 2026-05-14. */
@@ -281,12 +311,12 @@ class Agent
     public function answer(string $text, $user, array $briefing): string
     {
         if (! $this->available()) {
-            return 'I can brief you on what needs attention, draft emails for your approval and set up tasks. Ask me for one of those.';
+            return 'I can brief you on what needs attention, answer questions like "which deals went quiet this week?", summarize a lead\'s history, and set up changes for you to confirm: new leads, contacts, deals, notes, logged calls and follow-ups.';
         }
         $facts = collect($briefing['sections'])->map(fn ($s) => $s['title'].': '.collect($s['items'])->pluck('title')->implode('; '))->implode("\n");
 
         return $this->mistral->chat([
-            ['role' => 'system', 'content' => 'You are the agent inside '.$user->name.'\'s CRM (BlackSync CRM). You can brief them on what needs attention, draft emails for their approval (never send) and propose tasks. You cannot browse the web, send messages, delete records or spend money; say so plainly if asked, and point to where in the CRM they can do it. Be brief: at most 4 sentences, no markdown headings. What needs attention now:'."\n".$facts],
+            ['role' => 'system', 'content' => 'You are the agent inside '.$user->name.'\'s CRM (BlackSync CRM). You can brief them on what needs attention, draft emails for their approval (never send), answer questions about deals, tasks, leads and calls, summarize a lead\'s history, and propose changes (create or update leads, contacts, deals and notes, log calls, schedule follow-ups) that they confirm before anything is saved. You cannot browse the web, send messages, delete records or spend money; say so plainly if asked, and point to where in the CRM they can do it. Be brief: at most 4 sentences, no markdown headings. What needs attention now:'."\n".$facts],
             ['role' => 'user', 'content' => mb_substr($text, 0, 2000)],
         ], ['max_tokens' => 350]);
     }
