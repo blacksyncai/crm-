@@ -31,7 +31,7 @@ class AgentController extends Controller
                 return $this->brief();
             }
             if (in_array($intent['intent'], ['draft_email', 'create_task'], true)) {
-                $lead = $this->agent->findLead($intent['lead'], $owners) ?? $this->agent->leadIn($text, $owners);
+                $lead = $this->agent->leadIn($text, $owners) ?? $this->agent->findLead($intent['lead'], $owners);
                 if (! $lead && $intent['intent'] === 'draft_email') {
                     return response()->json(['type' => 'answer', 'reply' => $intent['lead'] ? 'I couldn\'t find a lead called "'.$intent['lead'].'" that you can see. Try the company or contact name as it appears in the CRM.' : 'Who is the email for? Say the lead or contact name, for example: "Draft a follow-up to Jeff Merrill about the walkthrough."']);
                 }

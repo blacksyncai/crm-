@@ -40,7 +40,7 @@ class Agent
             $this->section('hot', 'Hot AI calls with no next step', $this->hotCalls($ownerIds)),
             $this->section('today', 'On today', collect($schedule['upcoming'] ?? [])->filter(fn ($m) => ($m['day'] ?? '') === 'Today')->take(5)->map(fn ($m) => ['title' => $m['title'], 'detail' => trim($m['time'].($m['lead'] ? ' · '.$m['lead'] : '')), 'url' => $m['join_url'] ?? $m['lead_url']])->values()->all()),
             $this->section('missed', 'Missed calls to return', collect($schedule['calls']['missed'] ?? [])->map(fn ($c) => ['title' => $c['number'], 'detail' => 'Called '.$c['when'], 'url' => $c['lead_url']])->all()),
-            $this->section('untouched', 'New leads nobody has touched', collect($schedule['untouched']['items'] ?? [])->map(fn ($l) => ['title' => $l['name'], 'detail' => 'Added '.$l['age'].' ago'.($l['owner'] ? ' · '.$l['owner'] : ''), 'url' => $l['url']])->all()),
+            $this->section('untouched', 'New leads nobody has touched', collect($schedule['untouched']['items'] ?? [])->map(fn ($l) => ['title' => $l['name'], 'detail' => 'Added '.$l['age'].($l['owner'] ? ' · '.$l['owner'] : ''), 'url' => $l['url']])->all()),
             $this->section('stale', 'Deals gone quiet (14+ days)', $this->staleDeals($ownerIds)),
             $this->section('connections', 'Connections that need you', $this->brokenConnections($user)),
         ]));
@@ -113,8 +113,21 @@ class Agent
         if (! $sections) {
             return 'Nothing needs you right now: no overdue follow-ups, hot calls, missed calls or quiet deals.';
         }
-        $plain = collect($sections)->map(fn ($s) => count($s['items']).' '.Str::lower($s['title']))->implode(', ');
-        $fallback = 'Here is what needs you: '.$plain.'.';
+        $words = [
+            'overdue' => ['overdue follow-up', 'overdue follow-ups'],
+            'hot' => ['hot AI call with no next step', 'hot AI calls with no next step'],
+            'today' => ['thing on today', 'things on today'],
+            'missed' => ['missed call to return', 'missed calls to return'],
+            'untouched' => ['new lead nobody has touched', 'new leads nobody has touched'],
+            'stale' => ['deal gone quiet', 'deals gone quiet'],
+            'connections' => ['connection that needs you', 'connections that need you'],
+        ];
+        $plain = collect($sections)->map(function ($s) use ($words) {
+            $n = count($s['items']);
+
+            return $n.' '.($words[$s['key']][$n === 1 ? 0 : 1] ?? Str::lower($s['title']));
+        })->all();
+        $fallback = 'Here is what needs you: '.(count($plain) > 1 ? implode(', ', array_slice($plain, 0, -1)).' and '.end($plain) : $plain[0]).'.';
         if (! $this->available()) {
             return $fallback;
         }
@@ -162,7 +175,7 @@ class Agent
         } catch (Throwable) {
         }
 
-        return ['intent' => $intent, 'lead' => is_string($data['lead'] ?? null) ? Str::limit(trim($data['lead']), 120, '') : null, 'instruction' => is_string($data['instruction'] ?? null) ? $data['instruction'] : $text, 'task_title' => is_string($data['task_title'] ?? null) ? Str::limit(trim($data['task_title']), 200, '') : null, 'due' => $due];
+        return ['intent' => $intent, 'lead' => is_string($data['lead'] ?? null) ? Str::limit(trim($data['lead']), 120, '') : null, 'instruction' => is_string($data['instruction'] ?? null) ? $data['instruction'] : $text, 'task_title' => is_string($data['task_title'] ?? null) && trim($data['task_title']) !== '' ? Str::limit(trim($data['task_title']), 200, '') : self::taskTitle($text), 'due' => $due];
     }
 
     /** A due date said in plain words: today, tomorrow, a weekday, next week, in N days, or 2026-05-14. */
@@ -220,17 +233,19 @@ class Agent
             ->whereRaw('CHAR_LENGTH(name) >= 3')
             ->whereRaw('LOCATE(LOWER(name), ?) > 0', [$lower])
             ->orderByRaw('CHAR_LENGTH(name) DESC')->first();
-        if ($named) {
-            return $named;
-        }
         $person = DB::table('persons')->whereNotNull('organization_id')
             ->whereRaw('CHAR_LENGTH(name) >= 4')
             ->whereRaw('LOCATE(LOWER(name), ?) > 0', [$lower])
             ->orderByRaw('CHAR_LENGTH(name) DESC')
             ->when($ownerIds !== null, fn ($q) => $q->whereIn('organization_id', Organization::query()->whereIn('user_id', $ownerIds)->select('id')))
-            ->value('organization_id');
+            ->first(['organization_id', 'name']);
 
-        return $person ? Organization::find($person) : null;
+        // The longest name in the message is the most specific: "Jeff Merrill" over a company called "Jeff".
+        if ($person && (! $named || mb_strlen($person->name) > mb_strlen($named->name))) {
+            return Organization::find($person->organization_id) ?? $named;
+        }
+
+        return $named;
     }
 
     /** The visible lead a name points at: a company, or a person's company. */

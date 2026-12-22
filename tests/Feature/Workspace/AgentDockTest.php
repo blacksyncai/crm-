@@ -100,3 +100,28 @@ it('reads due dates and task titles in plain words', function () {
         ->and(Agent::taskTitle('Remind me on friday to send the proposal'))->toBe('Send the proposal')
         ->and(Agent::taskTitle('task: book the walkthrough next week'))->toBe('Book the walkthrough');
 });
+
+it('reads the answer of a reasoning model and repairs raw line breaks in JSON', function () {
+    config(['workspace.ai.key' => 'test-key']);
+    Http::fake(['*' => Http::sequence()
+        ->push(['choices' => [['finish_reason' => 'length', 'message' => ['content' => [['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'Let me think']]]]]]]])
+        ->push(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => [['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'Done thinking']]], ['type' => 'text', 'text' => "{\"subject\": \"Hi\", \"body\": \"Line one\nLine two\"}"]]]]]]),
+    ]);
+
+    $data = app(Mistral::class)->json([['role' => 'user', 'content' => 'x']], ['max_tokens' => 100]);
+
+    expect($data)->toBe(['subject' => 'Hi', 'body' => "Line one\nLine two"]);
+    Http::assertSentCount(2);
+    Http::assertSent(fn ($request) => $request['max_tokens'] === 2400 && ! isset($request['_retried']));
+});
+
+it('links a task to the contact named in full over a shorter company name', function () {
+    agentWithoutAi();
+    $admin = getDefaultAdmin();
+    Organization::create(['name' => 'AG Client Jo', 'user_id' => $admin->id]);
+    $team = Organization::create(['name' => 'AG Client Team '.uniqid(), 'user_id' => $admin->id]);
+    Person::create(['name' => 'AG Person AG Client Jo Merrill', 'emails' => [], 'organization_id' => $team->id, 'user_id' => $admin->id]);
+
+    test()->actingAs($admin, 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'remind me friday to call AG Person AG Client Jo Merrill'])
+        ->assertOk()->assertJsonPath('task.organization_id', $team->id)->assertJsonPath('task.title', 'Call AG Person AG Client Jo Merrill');
+});

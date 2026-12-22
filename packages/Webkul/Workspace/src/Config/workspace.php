@@ -44,7 +44,7 @@ return [
     */
     'ai' => [
         'key' => env('MISTRAL_API_KEY'),
-        'model' => env('MISTRAL_MODEL', 'mistral-large-latest'),
+        'model' => env('MISTRAL_MODEL', 'mistral-medium-latest'),
         'url' => env('MISTRAL_API_URL', 'https://api.mistral.ai/v1'),
         'timeout' => (int) env('MISTRAL_TIMEOUT', 60),
     ],

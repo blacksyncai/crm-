@@ -44,7 +44,7 @@ class Mistral
                     'messages' => $messages,
                     'temperature' => 0.3,
                     'max_tokens' => 1200,
-                ], $options));
+                ], array_diff_key($options, ['_retried' => true])));
         } catch (ConnectionException) {
             throw new AiException(trans('workspace::app.ai.errors.unreachable'));
         }
@@ -57,10 +57,11 @@ class Mistral
             });
         }
 
-        $content = $response->json('choices.0.message.content');
+        $content = $this->text($response->json('choices.0.message.content'));
 
-        if (is_array($content)) {
-            $content = collect($content)->pluck('text')->implode('');
+        // A reasoning model can spend the whole budget thinking and never answer: give it room once.
+        if (trim($content) === '' && $response->json('choices.0.finish_reason') === 'length' && empty($options['_retried'])) {
+            return $this->chat($messages, array_merge($options, ['max_tokens' => (int) ($options['max_tokens'] ?? 1200) * 4 + 2000, '_retried' => true]));
         }
 
         if (! is_string($content) || trim($content) === '') {
@@ -68,6 +69,16 @@ class Mistral
         }
 
         return trim($content);
+    }
+
+    /** The answer text of a reply, leaving out any reasoning ("thinking") parts. */
+    protected function text(mixed $content): string
+    {
+        if (! is_array($content)) {
+            return is_string($content) ? $content : '';
+        }
+
+        return collect($content)->filter(fn ($part) => is_array($part) && ($part['type'] ?? 'text') === 'text')->pluck('text')->filter(fn ($text) => is_string($text))->implode('');
     }
 
     /**
@@ -83,6 +94,11 @@ class Mistral
 
         if (! is_array($data) && preg_match('/\{.*\}/s', $reply, $match)) {
             $data = json_decode($match[0], true);
+
+            // Models sometimes put raw line breaks inside JSON strings.
+            if (! is_array($data)) {
+                $data = json_decode(preg_replace_callback('/"(?:[^"\\\\]|\\\\.)*"/s', fn ($m) => str_replace(["\r\n", "\r", "\n", "\t"], ['\\n', '\\n', '\\n', '\\t'], $m[0]), $match[0]), true);
+            }
         }
 
         if (! is_array($data)) {

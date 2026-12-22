@@ -8,6 +8,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 * [feature] The dashboard has a Reminders card with your open tasks from the Tasks board: check them off, add one with +, double-click to rename, drag to reorder, and delete with a few seconds to undo. Every change saves to the CRM task.
 
+* [bug] AI features (email drafts, rewrites, summaries and the agent) failed with "unusable answer" because the default Mistral model now reasons before answering and ran out of room. The default is now `mistral-medium-latest`, reasoning parts of a reply are skipped, a reply cut off while reasoning is retried once with more room, and JSON with raw line breaks is repaired. Set `MISTRAL_MODEL` to choose another model.
+
 * [bug] Google Calendar sync now says why it failed (the Calendar API turned off in Google Cloud, calendar permission not granted, or sign-in expired) instead of a generic error, and gets a fresh token once when Google reports the old one expired.
 
 * [feature] Calls on a lead file are now one call card each, wherever they came from (BlackSync AI, the CRM phone, or logged by hand): the recording player comes first (play, seek, 1×/1.5×/2× speed, download), then the summary, the meeting booked and the agreed next step in the contact's own words, then Notes, a searchable transcript shown as a conversation, and the details the AI collected. The latest call sits at the top of the file, and the Calls & texts tab and call count now include BlackSync AI calls.
