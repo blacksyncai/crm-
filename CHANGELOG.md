@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Jarvis (the agent) talks: tap the mic to ask out loud (browser speech recognition), and turn on the speaker to hear replies. Replies use the Cartesia voice when `CARTESIA_API_KEY` is set on the server (optional `CARTESIA_VOICE_ID`, `CARTESIA_MODEL`), and the browser's own voice otherwise.
+
 * [enhancement] On phones the leads list starts right under the page title: filters, columns, export and saved views move behind a Filters button or stay on desktop, and the agent opens from a header icon instead of a floating button that covered card actions.
 
 * [feature] An agent sits in the corner of every workspace page (click it, or press Ctrl/⌘+J). It tells you what needs attention (overdue tasks and calls, hot BlackSync calls with no follow-up, today's schedule, missed calls, untouched leads, deals gone quiet and connections that need you), drafts follow-up emails that open in the lead's composer for you to review and send, and proposes tasks with a due date that you add with one click. It never sends, deletes or spends anything.

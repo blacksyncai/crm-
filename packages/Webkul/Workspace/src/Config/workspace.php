@@ -42,6 +42,12 @@ return [
     | Leave MISTRAL_API_KEY empty to hide the AI features.
     |
     */
+    'voice' => [
+        'cartesia_key' => env('CARTESIA_API_KEY'),
+        'cartesia_voice' => env('CARTESIA_VOICE_ID', '97f03c16-fab2-4747-b655-9caefbd68fcf'),
+        'cartesia_model' => env('CARTESIA_MODEL', 'sonic-3.5'),
+    ],
+
     'ai' => [
         'key' => env('MISTRAL_API_KEY'),
         'model' => env('MISTRAL_MODEL', 'mistral-medium-latest'),

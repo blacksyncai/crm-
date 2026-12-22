@@ -125,3 +125,28 @@ it('links a task to the contact named in full over a shorter company name', func
     test()->actingAs($admin, 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'remind me friday to call AG Person AG Client Jo Merrill'])
         ->assertOk()->assertJsonPath('task.organization_id', $team->id)->assertJsonPath('task.title', 'Call AG Person AG Client Jo Merrill');
 });
+
+it('lets the browser speak when no Cartesia key is set', function () {
+    config(['workspace.voice.cartesia_key' => null]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.speak'), ['text' => 'Hello'])->assertNoContent();
+    Http::assertNothingSent();
+});
+
+it('speaks with Cartesia when its key is set', function () {
+    config(['workspace.voice.cartesia_key' => 'test-cartesia', 'workspace.voice.cartesia_voice' => 'voice-1']);
+    Http::fake(['api.cartesia.ai/*' => Http::response('MP3DATA', 200, ['Content-Type' => 'audio/mpeg'])]);
+
+    $response = test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.speak'), ['text' => 'Start with <b>MatrixPin</b>.']);
+
+    $response->assertOk()->assertHeader('Content-Type', 'audio/mpeg');
+    expect($response->getContent())->toBe('MP3DATA');
+    Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-cartesia') && $request['transcript'] === 'Start with MatrixPin.' && $request['voice']['id'] === 'voice-1');
+});
+
+it('falls back to the browser voice when Cartesia fails', function () {
+    config(['workspace.voice.cartesia_key' => 'test-cartesia']);
+    Http::fake(['api.cartesia.ai/*' => Http::response(['error' => 'nope'], 401)]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.speak'), ['text' => 'Hello'])->assertNoContent();
+});

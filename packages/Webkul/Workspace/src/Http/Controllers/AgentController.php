@@ -3,6 +3,9 @@
 namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\Ai\AiException;
@@ -17,6 +20,37 @@ class AgentController extends Controller
         $briefing = $this->agent->briefing($this->currentUser(), $this->authorizedUserIds());
 
         return response()->json(['type' => 'brief', 'reply' => $briefing['summary']] + $briefing);
+    }
+
+    /** Jarvis's voice: Cartesia when its key is set; otherwise 204 and the browser speaks. */
+    public function speak(): Response
+    {
+        $text = trim(strip_tags((string) request()->validate(['text' => 'required|string|max:4000'])['text']));
+        $key = config('workspace.voice.cartesia_key');
+        if (! $key || $text === '') {
+            return response()->noContent();
+        }
+        try {
+            $audio = Http::withToken($key)->withHeaders(['Cartesia-Version' => '2025-04-16'])->timeout(30)
+                ->post('https://api.cartesia.ai/tts/bytes', [
+                    'model_id' => config('workspace.voice.cartesia_model'),
+                    'transcript' => Str::limit($text, 900, '…'),
+                    'voice' => ['mode' => 'id', 'id' => config('workspace.voice.cartesia_voice')],
+                    'output_format' => ['container' => 'mp3', 'sample_rate' => 44100, 'bit_rate' => 128000],
+                    'language' => 'en',
+                ]);
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->noContent();
+        }
+        if (! $audio->successful()) {
+            logger()->warning('Jarvis voice failed', ['status' => $audio->status()]);
+
+            return response()->noContent();
+        }
+
+        return response($audio->body(), 200, ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'no-store']);
     }
 
     public function ask(): JsonResponse
