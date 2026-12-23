@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\Ai\AgentActions;
@@ -97,13 +98,69 @@ class AgentController extends Controller
         return response()->json(['text' => Str::limit($text, 2000, '')]);
     }
 
-    public function ask(): JsonResponse
+    protected function askInput(): array
     {
-        $input = request()->validate([
+        return request()->validate([
             'message' => 'required|string|max:2000',
             'history' => 'nullable|array|max:20', 'history.*.role' => 'required_with:history|in:user,assistant', 'history.*.content' => 'nullable|string|max:4000',
             'page' => 'nullable|array', 'page.path' => 'nullable|string|max:300', 'page.title' => 'nullable|string|max:200',
         ]);
+    }
+
+    /**
+     * The same as ask(), streamed as server-sent events, so the dock can show and speak the reply
+     * while it is written: start, step, records, text (pieces of the answer), reset (drop the text
+     * so far), then done with the whole result (the same shape ask() returns).
+     */
+    public function stream(): StreamedResponse
+    {
+        $input = $this->askInput();
+        $text = trim((string) $input['message']);
+        $user = $this->currentUser();
+        $owners = $this->authorizedUserIds();
+
+        return response()->stream(function () use ($input, $text, $user, $owners) {
+            // Let each event out at once (tests capture the output in a buffer of their own).
+            while (! app()->runningUnitTests() && ob_get_level() > 0) {
+                ob_end_flush();
+            }
+            $send = function (string $event, array $data = []) {
+                echo 'data: '.json_encode(['t' => $event] + $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR)."\n\n";
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            };
+            // Padding past proxy buffers, so the first words reach the browser at once.
+            echo ':'.str_repeat(' ', 2048)."\n\n";
+            $send('start');
+            if ($this->brain->available()) {
+                $began = false;
+                try {
+                    $run = $this->brain->run($text, $input['history'] ?? [], $input['page'] ?? [], $user, $owners, function (string $event, array $data) use ($send, &$began) {
+                        $began = $began || $event === 'text';
+                        $send($event, $data);
+                    });
+                    $send('done', ['type' => 'agent', 'reply' => $run['reply'], 'cards' => $run['cards'], 'steps' => $run['steps'], 'records' => $run['records']]);
+
+                    return;
+                } catch (AiException $e) {
+                    logger()->warning('Jarvis agent fell back to simple mode', ['error' => $e->getMessage()]);
+                } catch (Throwable $e) {
+                    report($e);
+                }
+                if ($began) {
+                    $send('reset');
+                }
+            }
+            $fallback = $this->simple($text, $user, $owners);
+            $send('done', (array) $fallback->getData(true));
+        }, 200, ['Content-Type' => 'text/event-stream', 'Cache-Control' => 'no-cache, no-transform', 'X-Accel-Buffering' => 'no']);
+    }
+
+    public function ask(): JsonResponse
+    {
+        $input = $this->askInput();
         $text = trim((string) $input['message']);
         $user = $this->currentUser();
         $owners = $this->authorizedUserIds();
@@ -120,6 +177,13 @@ class AgentController extends Controller
                 report($e);
             }
         }
+
+        return $this->simple($text, $user, $owners);
+    }
+
+    /** Keyword routing: what Jarvis does when the model isn't set up or fails. */
+    protected function simple(string $text, $user, ?array $owners): JsonResponse
+    {
         $intent = $this->agent->understand($text);
 
         try {

@@ -83,10 +83,11 @@ Route::post('leads/{id}/emails', [EmailController::class, 'send'])->name('admin.
 
 Route::post('agent/brief', [AgentController::class, 'brief'])->middleware('throttle:30,1')->name('admin.workspace.agent.brief');
 Route::post('agent/ask', [AgentController::class, 'ask'])->middleware('throttle:30,1')->name('admin.workspace.agent.ask');
+Route::post('agent/stream', [AgentController::class, 'stream'])->middleware('throttle:30,1')->name('admin.workspace.agent.stream');
 Route::post('preferences/timezone', [PreferencesController::class, 'timezone'])->middleware('throttle:20,1')->name('admin.workspace.preferences.timezone');
 Route::post('agent/transcribe', [AgentController::class, 'transcribe'])->middleware('throttle:20,1')->name('admin.workspace.agent.transcribe');
 Route::post('agent/act', [AgentController::class, 'act'])->middleware('throttle:30,1')->name('admin.workspace.agent.act');
-Route::post('agent/speak', [AgentController::class, 'speak'])->middleware('throttle:40,1')->name('admin.workspace.agent.speak');
+Route::post('agent/speak', [AgentController::class, 'speak'])->middleware('throttle:150,1')->name('admin.workspace.agent.speak');
 
 Route::controller(AiController::class)->prefix('ai')->group(function () {
     Route::post('leads/{id}/brief', 'brief')->name('admin.workspace.ai.brief');

@@ -210,3 +210,33 @@ it('opens the daily brief with today\'s tasks and new replies', function () {
         ->and($sections['replies']['items'][0]['prompt_label'])->toBe('Draft reply')
         ->and(collect($sections['tasks_today']['items'] ?? [])->pluck('title'))->toContain('Call Rhea back');
 });
+
+it('streams the answer as it is written, then the whole result', function () {
+    $sse = fn (array $chunks) => implode('', array_map(fn ($c) => 'data: '.json_encode($c)."\n\n", $chunks))."data: [DONE]\n\n";
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push($sse([['choices' => [['delta' => ['tool_calls' => [['id' => 'call00001', 'index' => 0, 'function' => ['name' => 'find_deals', 'arguments' => '{"sort":"quiet"}']]]], 'finish_reason' => 'tool_calls']]]]), 200, ['Content-Type' => 'text/event-stream'])
+        ->push($sse([
+            ['choices' => [['delta' => ['content' => 'Hey! Two deals ']]]],
+            ['choices' => [['delta' => ['content' => 'went quiet.']]]],
+            ['choices' => [['delta' => [], 'finish_reason' => 'stop']], 'usage' => ['total_tokens' => 300]],
+        ]), 200, ['Content-Type' => 'text/event-stream']),
+    ]);
+
+    $response = test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.stream'), ['message' => 'which deals went quiet?'], ['Accept' => 'text/event-stream']);
+    $response->assertOk();
+    $body = $response->streamedContent();
+    $events = collect(explode("\n\n", $body))->filter(fn ($b) => str_starts_with($b, 'data:'))->map(fn ($b) => json_decode(substr($b, 5), true))->values();
+
+    expect($events->pluck('t')->unique()->values()->all())->toContain('start', 'step', 'text', 'done')
+        ->and($events->where('t', 'text')->pluck('text')->implode(''))->toBe('Hey! Two deals went quiet.')
+        ->and($events->last()['reply'])->toBe('Hey! Two deals went quiet.')
+        ->and($events->last()['type'])->toBe('agent');
+});
+
+it('streams the simple answer when the model fails', function () {
+    Http::fake(['api.mistral.ai/*' => Http::response(['message' => 'down'], 500)]);
+    $response = test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.stream'), ['message' => 'what needs my attention?'], ['Accept' => 'text/event-stream']);
+    $events = collect(explode("\n\n", $response->streamedContent()))->filter(fn ($b) => str_starts_with($b, 'data:'))->map(fn ($b) => json_decode(substr($b, 5), true));
+
+    expect($events->last()['t'])->toBe('done')->and($events->last()['type'])->not->toBe('agent');
+});

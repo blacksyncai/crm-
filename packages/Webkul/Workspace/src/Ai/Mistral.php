@@ -135,6 +135,93 @@ class Mistral
     }
 
     /**
+     * Like turn(), streamed: each piece of answer text goes to $onText as it arrives, so the
+     * dock can show and speak it before the whole reply is written. Tool calls are gathered whole.
+     */
+    public function streamTurn(array $messages, array $tools, array $options, callable $onText): array
+    {
+        if (! $this->configured()) {
+            throw new AiException(trans('workspace::app.ai.errors.not-configured'));
+        }
+        try {
+            $response = Http::baseUrl(rtrim((string) config('workspace.ai.url'), '/').'/')
+                ->withToken((string) $this->key())->withHeaders(['Accept' => 'text/event-stream'])
+                ->withOptions(['stream' => true])->timeout((int) config('workspace.ai.agent_timeout', 45))
+                ->post('chat/completions', array_filter(array_merge([
+                    'model' => config('workspace.ai.agent_model') ?: config('workspace.ai.model'),
+                    'messages' => $messages,
+                    'tools' => $tools ?: null,
+                    'tool_choice' => $tools ? 'auto' : null,
+                    'parallel_tool_calls' => $tools ? true : null,
+                    'temperature' => 0.2,
+                    'max_tokens' => 1500,
+                    'stream' => true,
+                ], $options), fn ($v) => $v !== null));
+        } catch (ConnectionException) {
+            throw new AiException(trans('workspace::app.ai.errors.unreachable'));
+        }
+        if (! $response->successful()) {
+            logger()->warning('Jarvis model stream failed', ['status' => $response->status(), 'error' => mb_substr((string) $response->body(), 0, 300)]);
+
+            throw new AiException(match ($response->status()) {
+                401, 403 => trans('workspace::app.ai.errors.auth'),
+                429 => trans('workspace::app.ai.errors.rate-limited'),
+                default => trans('workspace::app.ai.errors.failed', ['status' => $response->status()]),
+            });
+        }
+        $content = '';
+        $calls = [];
+        $usage = [];
+        $finish = null;
+        $line = function (string $line) use (&$content, &$calls, &$usage, &$finish, $onText) {
+            $line = trim($line);
+            if (! str_starts_with($line, 'data:')) {
+                return;
+            }
+            $data = trim(substr($line, 5));
+            if ($data === '' || $data === '[DONE]') {
+                return;
+            }
+            $json = json_decode($data, true);
+            if (! is_array($json)) {
+                return;
+            }
+            $usage = (array) ($json['usage'] ?? $usage);
+            $choice = (array) ($json['choices'][0] ?? []);
+            $finish = $choice['finish_reason'] ?? $finish;
+            $delta = (array) ($choice['delta'] ?? []);
+            foreach ((array) ($delta['tool_calls'] ?? []) as $i => $call) {
+                $index = (int) ($call['index'] ?? $i);
+                $calls[$index]['id'] = $calls[$index]['id'] ?? ($call['id'] ?? 'call'.$index);
+                $calls[$index]['type'] = 'function';
+                $calls[$index]['function']['name'] = ($calls[$index]['function']['name'] ?? '').($call['function']['name'] ?? '');
+                $arguments = $call['function']['arguments'] ?? '';
+                $calls[$index]['function']['arguments'] = ($calls[$index]['function']['arguments'] ?? '').(is_string($arguments) ? $arguments : json_encode($arguments));
+            }
+            $piece = $this->text($delta['content'] ?? '');
+            if ($piece !== '') {
+                $content .= $piece;
+                if (! $calls) {
+                    $onText($piece);
+                }
+            }
+        };
+        $body = $response->toPsrResponse()->getBody();
+        $buffer = '';
+        while (! $body->eof()) {
+            $buffer .= $body->read(2048);
+            while (($at = strpos($buffer, "\n")) !== false) {
+                $line(substr($buffer, 0, $at));
+                $buffer = substr($buffer, $at + 1);
+            }
+        }
+        $line($buffer);
+        ksort($calls);
+
+        return ['message' => ['role' => 'assistant', 'content' => $content, 'tool_calls' => array_values($calls) ?: null], 'usage' => $usage, 'finish' => $finish];
+    }
+
+    /**
      * A web search answered by Mistral's web_search tool (Conversations API, not stored).
      *
      * @return array{answer: string, sources: array<int, array{title: string, url: string}>, searches: int}

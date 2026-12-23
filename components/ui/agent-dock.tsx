@@ -1,13 +1,18 @@
 import * as React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowRight, ArrowUp, Check, CheckSquare, Copy, Mail, Mic, MicOff, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react';
-import { ParticleAgent, type ParticleAgentState } from '@/components/ui/particle-agent';
+import { JarvisOrb, type OrbState } from '@/components/ui/jarvis-orb';
+import { JarvisVoice, plain, type Caption } from '@/components/ui/jarvis-voice';
+
+type ParticleAgentState = 'idle' | 'listening' | 'voice' | 'thinking' | 'analyse' | 'review' | 'speaking' | 'error';
+const ORB: Record<ParticleAgentState, OrbState> = { idle: 'idle', listening: 'listening', voice: 'listening', thinking: 'thinking', analyse: 'thinking', review: 'thinking', speaking: 'speaking', error: 'error' };
+interface Mention { kind: string; name: string; label: string; detail: string | null; url: string }
 
 /**
  * The CRM agent, docked in a corner of every page. It briefs, drafts and proposes;
  * the person sends, deletes and spends from the CRM's own screens.
  */
-export interface AgentDockConfig { briefUrl: string; askUrl: string; actUrl?: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
+export interface AgentDockConfig { briefUrl: string; askUrl: string; streamUrl?: string; actUrl?: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
 
 interface Item { title: string; detail: string; url: string | null; lead_id?: number; prompt?: string; prompt_label?: string; external?: boolean }
 interface Section { key: string; title: string; items: Item[]; actions?: { label: string; prompt: string }[] }
@@ -24,9 +29,7 @@ type Message =
   | { id: string; from: 'agent'; type: 'action'; text: string; proposal: Proposal; group?: string; done?: { ok: boolean; message: string; url?: string | null } };
 
 const STORE = 'ws-agent-thread';
-const today = () => new Date().toLocaleDateString('en-CA');
-const BRIEF_KEY = 'ws-jarvis-brief-day';
-const briefSeen = () => { try { return localStorage.getItem(BRIEF_KEY) === today(); } catch { return true; } };
+const SEEN_KEY = 'ws-agent-last';
 const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 const uid = () => Math.random().toString(36).slice(2, 10);
 type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
@@ -80,17 +83,49 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   });
   const threadRef = React.useRef<Message[]>([]);
   threadRef.current = thread;
-  // The first time Jarvis opens each day, it starts with the daily brief.
-  const [briefDue, setBriefDue] = React.useState(() => !briefSeen());
-  // The phone opens Jarvis from the top bar: mark its button too.
-  React.useEffect(() => { document.documentElement.toggleAttribute('data-jarvis-brief', briefDue); }, [briefDue]);
+  // His voice, the orb's loudness, the caption being spoken, and the records he has named.
+  const level = React.useRef(0);
+  const [caption, setCaption] = React.useState<Caption | null>(null);
+  const [speaking, setSpeaking] = React.useState(false);
+  const [live, setLive] = React.useState<{ id: string; text: string } | null>(null);
+  const liveRef = React.useRef<string | null>(null);
+  const [mentions, setMentions] = React.useState<Mention[]>([]);
+  const records = React.useRef<Mention[]>([]);
+  const named = React.useRef(new Set<string>());
+  const runId = React.useRef(0);
+  const muted = React.useRef(0);
+  const abort = React.useRef<AbortController | null>(null);
+  const captionTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notice = React.useCallback((text: string) => {
+    const lower = text.toLowerCase();
+    const found = records.current.filter((r) => !named.current.has(r.kind + r.name) && r.name.length > 3 && lower.includes(r.name.toLowerCase()));
+    if (!found.length) return;
+    found.forEach((r) => named.current.add(r.kind + r.name));
+    setMentions((m) => [...m, ...found].slice(-4));
+  }, []);
+  const voice = React.useRef<JarvisVoice | null>(null);
+  if (!voice.current && typeof window !== 'undefined') {
+    voice.current = new JarvisVoice({
+      speakUrl: config.speakUrl, server: !!(config.speakUrl && config.voice), csrf, level,
+      onCaption: (c) => { if (c) setCaption(c); },
+      onProgress: (spoken) => { if (liveRef.current) setLive({ id: liveRef.current, text: spoken }); notice(spoken); },
+      onSpeaking: (on) => {
+        setSpeaking(on);
+        if (on) { setFace('speaking'); return; }
+        liveRef.current = null; setLive(null);
+        setFace((f) => (f === 'speaking' ? 'idle' : f));
+        if (captionTimer.current) clearTimeout(captionTimer.current);
+        captionTimer.current = setTimeout(() => setCaption(null), 2500);
+      },
+    });
+  }
   // Each open action card registers how to submit itself, so "Confirm all" can save them one after another.
   const submitters = React.useRef(new Map<string, () => Promise<void>>());
   const scroller = React.useRef<HTMLDivElement>(null);
   const field = React.useRef<HTMLTextAreaElement>(null);
   const settle = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
-  const [voiceOn, setVoiceOn] = React.useState(() => { try { return localStorage.getItem(VOICE_KEY) === '1'; } catch { return false; } });
+  const [voiceOn, setVoiceOn] = React.useState(() => { try { return localStorage.getItem(VOICE_KEY) !== '0'; } catch { return true; } });
   const [mic, setMic] = React.useState<MicState>('off');
   const hearing = mic === 'listening' || mic === 'asking';
   const recognition = React.useRef<Recognition | null>(null);
@@ -101,51 +136,29 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const audio = React.useRef<HTMLAudioElement | null>(null);
   const spokenBy = React.useRef(false);
 
+  /** Cut him off mid-sentence; the rest of the reply stays readable in the thread. */
   const hush = React.useCallback(() => {
-    audio.current?.pause(); audio.current = null;
-    try { window.speechSynthesis?.cancel(); } catch { /* none */ }
+    if (voice.current?.busy) muted.current = runId.current;
+    voice.current?.stop();
   }, []);
 
-  const speak = React.useCallback(async (text: string) => {
-    const clean = text.replace(/\s+/g, ' ').trim().slice(0, 900);
-    if (!clean) return;
-    hush();
-    const done = () => setFace((f) => (f === 'speaking' ? 'idle' : f));
-    setFace('speaking');
-    try {
-      if (config.speakUrl && config.voice) {
-        const response = await fetch(config.speakUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ text: clean }) });
-        if (response.status === 200) {
-          const url = URL.createObjectURL(await response.blob());
-          const player = new Audio(url);
-          audio.current = player;
-          player.onended = () => { URL.revokeObjectURL(url); done(); };
-          player.onerror = done;
-          await player.play();
-          return;
-        }
-      }
-      if (!window.speechSynthesis) { done(); return; }
-      const line = new SpeechSynthesisUtterance(clean);
-      line.rate = 1.04;
-      const preferred = window.speechSynthesis.getVoices().find((v) => /en[-_]US/i.test(v.lang) && /Samantha|Google US|Aria|Jenny|Natural/i.test(v.name));
-      if (preferred) line.voice = preferred;
-      line.onend = done; line.onerror = done;
-      window.speechSynthesis.speak(line);
-    } catch { done(); }
-  }, [config.speakUrl, config.voice, hush]);
+  const speak = React.useCallback((text: string) => {
+    if (!text.trim()) return;
+    voice.current?.say(text);
+  }, []);
 
-  const toggleVoice = () => setVoiceOn((on) => { const next = !on; try { localStorage.setItem(VOICE_KEY, next ? '1' : '0'); } catch { /* ignore */ } if (!next) { hush(); setFace('idle'); } return next; });
+  const toggleVoice = () => { voice.current?.unlock(); setVoiceOn((on) => { const next = !on; try { localStorage.setItem(VOICE_KEY, next ? '1' : '0'); } catch { /* ignore */ } if (!next) { hush(); setFace('idle'); } return next; }); };
+  const openDock = () => { voice.current?.unlock(); setOpen(true); };
 
   React.useEffect(() => { try { sessionStorage.setItem(STORE, JSON.stringify(thread.slice(-30))); } catch { /* full */ } }, [thread]);
   React.useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: reduced ? 'auto' : 'smooth' }); }, [thread, busy, reduced]);
   React.useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'j') { event.preventDefault(); setOpen((v) => !v); }
-      else if (event.key === 'Escape' && open) setOpen(false);
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'j') { event.preventDefault(); voice.current?.unlock(); setOpen((v) => !v); }
+      else if (event.key === 'Escape' && open) { if (voice.current?.busy) hush(); else setOpen(false); }
     };
     window.addEventListener('keydown', key);
-    const openFromPage = () => setOpen(true);
+    const openFromPage = () => { voice.current?.unlock(); setOpen(true); };
     window.addEventListener('ws-agent-open', openFromPage);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('ws-agent-open', openFromPage); };
   }, [open]);
@@ -157,50 +170,171 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     settle.current = setTimeout(() => setFace('idle'), ms);
   };
 
+  /** Older reply types (simple mode, the brief): one message, spoken whole. */
+  const deliver = (data: Record<string, unknown>, talk: boolean) => {
+    const base = { id: uid(), from: 'agent' as const, text: String(data.reply || '') };
+    const message: Message = data.type === 'brief' ? { ...base, type: 'brief', sections: (data.sections as Section[]) || [] }
+      : data.type === 'draft' ? { ...base, type: 'draft', draft: data.draft as Draft }
+        : data.type === 'task' ? { ...base, type: 'task', task: data.task as TaskProposal }
+          : data.type === 'action' && data.proposal ? { ...base, type: 'action', proposal: data.proposal as Proposal }
+            : { ...base, type: data.type === 'error' ? 'error' : 'answer' };
+    setThread((t) => [...t, message]);
+    if (talk && data.type !== 'error' && message.text) speak(message.text);
+    else after(data.type === 'error' ? 'error' : 'speaking', data.type === 'error' ? 2600 : 2000);
+  };
+
+  const cardsOf = (list: unknown, group: string): Message[] => (Array.isArray(list) ? list : []).map((c: { type: string; proposal?: Proposal; draft?: Draft; sections?: Section[] }) => (
+    c.type === 'action' && c.proposal ? { id: uid(), from: 'agent', type: 'action', text: '', proposal: c.proposal, group }
+      : c.type === 'draft' && c.draft ? { id: uid(), from: 'agent', type: 'draft', text: '', draft: c.draft }
+        : { id: uid(), from: 'agent', type: 'brief', text: '', sections: c.sections || [] }) as Message);
+
+  /** Words as they arrive, when he isn't speaking them. */
+  const showText = (id: string, text: string) => {
+    const clean = plain(text).replace(/\s+/g, ' ').trim();
+    liveRef.current = id;
+    setLive({ id, text: clean });
+    const words = clean.split(' ').slice(-14);
+    if (clean) setCaption({ words, shown: words.length });
+    notice(clean);
+  };
+
   const run = async (text: string, kind: 'ask' | 'brief' = 'ask') => {
-    if (busy) return;
     const clean = text.trim();
     if (kind === 'ask' && !clean) return;
-    setThread((t) => [...t, { id: uid(), from: 'me', text: kind === 'brief' ? (briefDue ? 'Today\'s brief' : 'What needs my attention?') : clean }]);
+    // A new question interrupts whatever he is saying or still writing.
+    abort.current?.abort(); abort.current = null;
+    const id = ++runId.current;
+    voice.current?.stop();
+    voice.current?.unlock();
+    const talk = voiceOn || spokenBy.current;
+    spokenBy.current = false;
+    const talking = () => talk && muted.current !== id;
+    records.current = []; named.current = new Set(); setMentions([]); setCaption(null);
+    try { sessionStorage.setItem(SEEN_KEY, String(Date.now())); } catch { /* ignore */ }
+    setThread((t) => [...t, { id: uid(), from: 'me', text: kind === 'brief' ? 'Give me a few ideas' : clean }]);
     setInput('');
     setBusy(true);
     if (settle.current) clearTimeout(settle.current);
-    setFace(kind === 'brief' || /attention|brief|focus|today|priorit/i.test(clean) ? 'analyse' : /email|draft|write/i.test(clean) ? 'review' : 'thinking');
+    setFace(kind === 'brief' || /attention|brief|focus|today|priorit|ideas/i.test(clean) ? 'analyse' : /email|draft|write/i.test(clean) ? 'review' : 'thinking');
     try {
-      const data = kind === 'brief' ? await post(config.briefUrl, {}) : await post(config.askUrl, { message: clean, history: historyOf(threadRef.current), page: { path: location.pathname, title: document.title } });
-      const base = { id: uid(), from: 'agent' as const, text: String(data.reply || '') };
-      if (data.type === 'agent') {
-        const cards: Message[] = (Array.isArray(data.cards) ? data.cards : []).map((c: { type: string; proposal?: Proposal; draft?: Draft; sections?: Section[] }) => (
-          c.type === 'action' && c.proposal ? { id: uid(), from: 'agent', type: 'action', text: '', proposal: c.proposal, group: base.id }
-            : c.type === 'draft' && c.draft ? { id: uid(), from: 'agent', type: 'draft', text: '', draft: c.draft }
-              : { id: uid(), from: 'agent', type: 'brief', text: '', sections: c.sections || [] }) as Message);
-        setThread((t) => [...t, { ...base, type: 'answer', steps: Array.isArray(data.steps) ? data.steps : [] }, ...cards]);
-        if ((voiceOn || spokenBy.current) && base.text) { void speak(base.text); } else after('speaking', 2400);
-        spokenBy.current = false;
+      const streams = kind === 'ask' && !!config.streamUrl && typeof ReadableStream !== 'undefined' && typeof TextDecoder !== 'undefined';
+      if (!streams) {
+        const data = kind === 'brief' ? await post(config.briefUrl, {}) : await post(config.askUrl, { message: clean, history: historyOf(threadRef.current), page: { path: location.pathname, title: document.title } });
+        if (id !== runId.current) return;
+        if (data.type === 'agent') {
+          records.current = Array.isArray(data.records) ? data.records : [];
+          const answerId = uid();
+          setThread((t) => [...t, { id: answerId, from: 'agent', type: 'answer', text: String(data.reply || ''), steps: data.steps || [] }, ...cardsOf(data.cards, answerId)]);
+          if (talk && data.reply) { liveRef.current = answerId; speak(String(data.reply)); } else { notice(String(data.reply || '')); after('speaking', 2000); }
+        } else deliver(data, talk);
         return;
       }
-      const message: Message = data.type === 'brief' ? { ...base, type: 'brief', sections: data.sections || [] }
-        : data.type === 'draft' ? { ...base, type: 'draft', draft: data.draft }
-        : data.type === 'task' ? { ...base, type: 'task', task: data.task }
-        : data.type === 'action' && data.proposal ? { ...base, type: 'action', proposal: data.proposal }
-        : { ...base, type: data.type === 'error' ? 'error' : 'answer' };
-      setThread((t) => [...t, message]);
-      if ((voiceOn || spokenBy.current) && data.type !== 'error' && message.text) { void speak(message.text); }
-      else after(data.type === 'error' ? 'error' : 'speaking', data.type === 'error' ? 2600 : 2400);
-      spokenBy.current = false;
+      const controller = new AbortController();
+      abort.current = controller;
+      const response = await fetch(config.streamUrl as string, {
+        method: 'POST', credentials: 'same-origin', signal: controller.signal,
+        headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ message: clean, history: historyOf(threadRef.current), page: { path: location.pathname, title: document.title } }),
+      });
+      if (response.status === 429) throw new Error('Give me a few seconds: too many requests in a row.');
+      if (!response.ok || !response.body) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.message || 'Something went wrong. Try again.');
+      }
+      const answerId = uid();
+      let streamed = '';
+      let started = false;
+      let filled = false;
+      let steps: string[] = [];
+      let final: Record<string, unknown> | null = null;
+      if (talk) voice.current?.begin();
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      const handle = (event: Record<string, unknown>) => {
+        if (event.t === 'step') {
+          steps = [...steps, String(event.text)];
+          setFace('analyse');
+          // While he works, a short spoken "on it", so a long job doesn't start with silence.
+          if (talking() && !started && !filled) {
+            filled = true;
+            const step = String(event.text);
+            voice.current?.push((/deal/i.test(step) ? 'Let me pull up your deals.' : /task/i.test(step) ? 'Checking your tasks.' : /web/i.test(step) ? 'Let me look that up online.' : /report/i.test(step) ? 'Let me run the numbers.' : 'Let me look that up.') + ' ');
+          }
+          return;
+        }
+        if (event.t === 'records') { records.current = (event.records as Mention[]) || []; return; }
+        if (event.t === 'reset') { streamed = ''; if (talking()) voice.current?.begin(); if (started) setLive({ id: answerId, text: '' }); return; }
+        if (event.t === 'done') { final = event; return; }
+        if (event.t !== 'text') return;
+        if (!started) {
+          started = true;
+          liveRef.current = answerId;
+          setLive({ id: answerId, text: '' });
+          setThread((t) => [...t, { id: answerId, from: 'agent', type: 'answer', text: '', steps }]);
+          setFace('speaking');
+        }
+        streamed += String(event.text);
+        if (talking()) voice.current?.push(String(event.text)); else showText(answerId, streamed);
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (id !== runId.current) { void reader.cancel().catch(() => undefined); return; }
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let at: number;
+        while ((at = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, at);
+          buffer = buffer.slice(at + 2);
+          const line = block.split('\n').find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          try { handle(JSON.parse(line.slice(5))); } catch { /* skip a broken event */ }
+        }
+      }
+      const result = final as Record<string, unknown> | null;
+      if (!result) throw new Error('The answer was cut off. Try again.');
+      if (result.type !== 'agent') {
+        if (started) setThread((t) => t.filter((m) => m.id !== answerId));
+        liveRef.current = null; setLive(null);
+        deliver(result, talking());
+        return;
+      }
+      records.current = (result.records as Mention[]) || records.current;
+      const reply = String(result.reply || '');
+      setThread((t) => [...t.filter((m) => m.id !== answerId), { id: answerId, from: 'agent', type: 'answer', text: reply, steps: (result.steps as string[]) || steps }, ...cardsOf(result.cards, answerId)]);
+      if (talking()) {
+        if (!started) { liveRef.current = answerId; voice.current?.say(reply); } else voice.current?.finish();
+      } else {
+        notice(reply);
+        liveRef.current = null; setLive(null);
+        if (captionTimer.current) clearTimeout(captionTimer.current);
+        captionTimer.current = setTimeout(() => setCaption(null), 4000);
+        after('speaking', 1500);
+      }
     } catch (error) {
+      if (id !== runId.current || (error as Error)?.name === 'AbortError') return;
+      liveRef.current = null; setLive(null);
       setThread((t) => [...t, { id: uid(), from: 'agent', type: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' }]);
       after('error', 2600);
     } finally {
-      setBusy(false);
+      if (id === runId.current) { setBusy(false); abort.current = null; }
     }
   };
 
+  /** On open: a warm hello, not a briefing. Ideas come when asked. */
   React.useEffect(() => {
-    if (!open || !briefDue) return;
-    try { localStorage.setItem(BRIEF_KEY, today()); } catch { /* ignore */ }
-    setBriefDue(false);
-    void run('', 'brief');
+    if (!open) return;
+    let last = 0;
+    try { last = Number(sessionStorage.getItem(SEEN_KEY) || 0); } catch { /* ignore */ }
+    if (threadRef.current.length && Date.now() - last < 2 * 3600 * 1000) return;
+    try { sessionStorage.setItem(SEEN_KEY, String(Date.now())); } catch { /* ignore */ }
+    const first = config.userName.split(' ')[0] || 'there';
+    const hour = new Date().getHours();
+    const hello = hour < 5 ? `Hey ${first}, burning the midnight oil?` : hour < 12 ? `Good morning, ${first}! How's it going?` : hour < 18 ? `Hey ${first}, how's it going?` : `Good evening, ${first}! How's your day been?`;
+    const text = `${hello} What can I help you with today, or want a few ideas?`;
+    const greetingId = uid();
+    setThread((t) => [...t, { id: greetingId, from: 'agent', type: 'answer', text }]);
+    if (voiceOn) { liveRef.current = greetingId; speak(text); } else after('speaking', 1600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -277,8 +411,9 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
         if (recorder.current !== entry) return;
         analyser.getByteTimeDomainData(buf);
         let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+        level.current = Math.min(1, peak / 50);
         const now = performance.now();
-        if (peak > 18) { spoke = true; quietSince = now; } else if (spoke && now - quietSince > 1600) { stopMic(); return; }
+        if (peak > 18) { spoke = true; quietSince = now; } else if (spoke && now - quietSince > 1600) { level.current = 0; stopMic(); return; }
         timers.push(window.setTimeout(tick, 120));
       };
       quietSince = performance.now(); tick();
@@ -290,6 +425,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const listen = () => {
     if (mic === 'transcribing' || mic === 'asking') return;
     if (hearing) { stopMic(); return; }
+    voice.current?.unlock();
     hush();
     if (useRecorder) { void record(); return; }
     if (!Recognizer) return;
@@ -378,7 +514,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   };
 
   const chips = [
-    { label: 'What needs my attention?', act: () => run('', 'brief') },
+    { label: 'Give me ideas', act: () => run('', 'brief') },
     { label: 'Draft a follow-up email…', act: () => { setInput('Draft a follow-up email to '); field.current?.focus(); } },
     { label: 'Which deals went quiet?', act: () => run('Which deals went quiet this week?') },
     ...(config.aiReady ? [{ label: 'Revive my hottest quiet deals', act: () => run('Find my 3 hottest deals that went quiet, draft a follow-up for each, and set a follow-up task for Friday.') }] : []),
@@ -394,7 +530,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
             key="agent-fab"
             type="button"
             className="ws-agent-fab"
-            onClick={() => setOpen(true)}
+            onClick={openDock}
             aria-label={`Open Jarvis (${isMac ? '⌘' : 'Ctrl'}+J)`}
             title={`Jarvis · ${isMac ? '⌘' : 'Ctrl'}+J`}
             initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}
@@ -402,7 +538,6 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
           >
             <span className="ws-agent-orb" aria-hidden="true" />
             <Sparkles size={18} strokeWidth={1.8} aria-hidden="true" />
-            {briefDue && <span className="ws-agent-new" aria-label="Today's brief is ready" />}
           </motion.button>
         )}
       </AnimatePresence>
@@ -418,13 +553,32 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
           style={{ visibility: open ? 'visible' : 'hidden' }}
         >
           <div className="ws-agent-stage">
-            {open && <ParticleAgent state={face} density={16000} className="absolute inset-0" />}
+            {open && (
+              <>
+                <div className="ws-agent-mentions is-left" aria-hidden={!mentions.length}>
+                  {mentions.filter((_, i) => i % 2 === 0).map((m) => <MentionCard key={m.kind + m.name} mention={m} />)}
+                </div>
+                <JarvisOrb
+                  state={mic === 'blocked' ? 'error' : ORB[face]}
+                  level={level}
+                  label={speaking ? 'Stop talking' : hearing ? 'Stop listening' : micAvailable ? 'Talk to Jarvis' : 'Jarvis'}
+                  onPress={() => { if (voice.current?.busy) { hush(); return; } if (micAvailable && !busy) listen(); }}
+                />
+                <div className="ws-agent-mentions is-right" aria-hidden={!mentions.length}>
+                  {mentions.filter((_, i) => i % 2 === 1).map((m) => <MentionCard key={m.kind + m.name} mention={m} />)}
+                </div>
+                <p className="ws-agent-caption" aria-hidden="true">
+                  {caption ? caption.words.slice(Math.max(0, caption.shown - 14), caption.shown).map((w, i, list) => <span key={caption.shown - list.length + i}>{w} </span>) : null}
+                </p>
+              </>
+            )}
             <header className="ws-agent-head">
               <div>
                 <b>Jarvis</b>
                 <span aria-live="polite"><i className={'ws-agent-dot is-' + (mic === 'blocked' ? 'error' : face)} />{MIC_LABEL[mic] || (STATE_LABEL[face] ?? 'Working')}</span>
               </div>
               <div className="ws-agent-headbtns">
+                {speaking && <button type="button" className="ws-agent-stop" onClick={hush} aria-label="Stop talking" title="Stop (Esc)"><Square size={11} fill="currentColor" />Stop</button>}
                 <button type="button" onClick={toggleVoice} aria-pressed={voiceOn} aria-label={voiceOn ? 'Stop reading replies aloud' : 'Read replies aloud'} title={voiceOn ? 'Voice on' : 'Voice off'}>{voiceOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
                 <button type="button" onClick={() => setOpen(false)} aria-label="Close Jarvis"><X size={16} /></button>
               </div>
@@ -442,15 +596,15 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
             )}
             {thread.map((m) => (
               <div key={m.id} className={'ws-agent-msg is-' + m.from + ('type' in m ? ' is-' + m.type : '')}>
-                {m.from === 'me' ? <p>{m.text}</p> : <AgentReply message={m} onDraft={(lead) => run(`Draft a follow-up email to ${lead}`)} onOpenDraft={openDraft} onAddTask={addTask} onSkipTask={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: 'skipped' } as Message : x)))} onConfirm={confirmAction} onPrompt={(prompt) => run(prompt)} pending={thread.filter((x) => x.from === 'agent' && x.type === 'action' && x.group === m.id && !x.done).length} onConfirmAll={async () => { for (const x of threadRef.current) { if (x.from === 'agent' && x.type === 'action' && x.group === m.id && !x.done) await submitters.current.get(x.id)?.(); } }} register={(id, fn) => { if (fn) submitters.current.set(id, fn); else submitters.current.delete(id); }} onCancel={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: { ok: false, message: 'Cancelled. Nothing was changed.' } } as Message : x)))} />}
+                {m.from === 'me' ? <p>{m.text}</p> : <AgentReply message={live && live.id === m.id ? { ...m, text: live.text } as typeof m : m} liveText={live?.id === m.id} onDraft={(lead) => run(`Draft a follow-up email to ${lead}`)} onOpenDraft={openDraft} onAddTask={addTask} onSkipTask={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: 'skipped' } as Message : x)))} onConfirm={confirmAction} onPrompt={(prompt) => run(prompt)} pending={thread.filter((x) => x.from === 'agent' && x.type === 'action' && x.group === m.id && !x.done).length} onConfirmAll={async () => { for (const x of threadRef.current) { if (x.from === 'agent' && x.type === 'action' && x.group === m.id && !x.done) await submitters.current.get(x.id)?.(); } }} register={(id, fn) => { if (fn) submitters.current.set(id, fn); else submitters.current.delete(id); }} onCancel={(id) => setThread((t) => t.map((x) => (x.id === id ? { ...x, done: { ok: false, message: 'Cancelled. Nothing was changed.' } } as Message : x)))} />}
               </div>
             ))}
             {busy && <div className="ws-agent-msg is-agent is-typing" aria-label="Working"><span /><span /><span /></div>}
           </div>
 
           <div className="ws-agent-chips">
-            {chips.map((chip) => <button key={chip.label} type="button" onClick={chip.act} disabled={busy}>{chip.label}</button>)}
-            {!!thread.length && <button type="button" onClick={() => { setThread([]); setFace('idle'); }} disabled={busy}>Clear</button>}
+            {chips.map((chip) => <button key={chip.label} type="button" onClick={chip.act}>{chip.label}</button>)}
+            {!!thread.length && <button type="button" onClick={() => { abort.current?.abort(); runId.current++; hush(); setBusy(false); setThread([]); setMentions([]); setFace('idle'); }}>Clear</button>}
           </div>
           <form className="ws-agent-input" onSubmit={(e) => { e.preventDefault(); void run(input); }}>
             <textarea
@@ -464,8 +618,8 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
               onBlur={() => { if (!busy && face === 'listening') setFace('idle'); }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void run(input); } }}
             />
-            {micAvailable && <button type="button" className={'ws-agent-mic' + (hearing ? ' is-on' : '') + (mic === 'transcribing' ? ' is-busy' : '') + (mic === 'blocked' ? ' is-blocked' : '')} onClick={listen} disabled={busy || mic === 'transcribing'} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : mic === 'blocked' ? 'Microphone blocked: tap to try again' : 'Talk to Jarvis'}>{hearing ? <Square size={14} /> : mic === 'blocked' ? <MicOff size={16} /> : <Mic size={16} />}</button>}
-            <button type="submit" disabled={busy || !input.trim()} aria-label="Send to Jarvis"><ArrowUp size={16} /></button>
+            {micAvailable && <button type="button" className={'ws-agent-mic' + (hearing ? ' is-on' : '') + (mic === 'transcribing' ? ' is-busy' : '') + (mic === 'blocked' ? ' is-blocked' : '')} onClick={listen} disabled={mic === 'transcribing'} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : mic === 'blocked' ? 'Microphone blocked: tap to try again' : 'Talk to Jarvis'}>{hearing ? <Square size={14} /> : mic === 'blocked' ? <MicOff size={16} /> : <Mic size={16} />}</button>}
+            <button type="submit" disabled={!input.trim()} aria-label="Send to Jarvis"><ArrowUp size={16} /></button>
           </form>
         </motion.section>
       )}
@@ -473,8 +627,20 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   );
 }
 
-function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask, onConfirm, onCancel, onPrompt, pending = 0, onConfirmAll, register }: {
+function MentionCard({ mention }: { mention: Mention }) {
+  const kind = mention.kind === 'deal' ? 'Deal' : mention.kind === 'task' ? 'Task' : mention.kind === 'contact' ? 'Contact' : 'Lead';
+  return (
+    <a className="ws-agent-mention" href={mention.url}>
+      <i>{kind}</i>
+      <b>{mention.name}</b>
+      {(mention.detail || (mention.label !== mention.name ? mention.label.split(' · ').slice(1).join(' · ') : '')) && <small>{mention.detail || mention.label.split(' · ').slice(1).join(' · ')}</small>}
+    </a>
+  );
+}
+
+function AgentReply({ message, liveText = false, onDraft, onOpenDraft, onAddTask, onSkipTask, onConfirm, onCancel, onPrompt, pending = 0, onConfirmAll, register }: {
   message: Exclude<Message, { from: 'me' }>;
+  liveText?: boolean;
   onPrompt: (prompt: string) => void;
   pending?: number;
   onConfirmAll?: () => void;
@@ -611,7 +777,7 @@ function AgentReply({ message, onDraft, onOpenDraft, onAddTask, onSkipTask, onCo
       {message.type === 'answer' && message.steps && message.steps.length > 0 && (
         <details className="ws-agent-steps"><summary>{message.steps.length === 1 ? message.steps[0] : `Did ${message.steps.length} things`}</summary><ul>{message.steps.map((step, i) => <li key={i}>{step}</li>)}</ul></details>
       )}
-      <p>{message.text}</p>
+      {liveText && !message.text ? <p className="ws-agent-dots" aria-label="Jarvis is talking"><span /><span /><span /></p> : <p className={liveText ? 'is-live' : undefined}>{message.text}</p>}
       {pending > 1 && onConfirmAll && (
         <div className="ws-agent-actions"><button type="button" className="is-primary" onClick={onConfirmAll}><Check size={14} />Confirm all {pending}</button><small className="ws-agent-note">Or check and confirm each card below.</small></div>
       )}
