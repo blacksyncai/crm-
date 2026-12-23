@@ -15,7 +15,8 @@ class HomeHarvest implements PropertyProvider
 {
     protected const PASS_ENV = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'REQUESTS_CA_BUNDLE', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE'];
 
-    public const TYPES = ['for_sale' => 'For sale', 'pending' => 'Pending', 'sold' => 'Sold', 'expired' => 'Expired & withdrawn', 'for_rent' => 'For rent'];
+    public const TYPES = ['for_sale' => 'For sale', 'foreclosure' => 'Foreclosures', 'stale' => 'Stale (90+ days on market)', 'pending' => 'Pending', 'sold' => 'Sold',
+        'expired' => 'Expired & withdrawn', 'for_rent' => 'For rent'];
 
     public function key(): string
     {
@@ -58,8 +59,16 @@ class HomeHarvest implements PropertyProvider
     public function area(string $location, string $type, int $days, int $limit): array
     {
         throw_unless(isset(self::TYPES[$type]), ProviderException::class, 'Unknown listing type.', 422);
-        $rows = $this->run(['mode' => 'area', 'location' => $location, 'listing_type' => $type === 'expired' ? 'off_market' : $type,
-            'past_days' => $days, 'limit' => $type === 'expired' ? min(300, $limit * 3) : $limit], 'area');
+        $listingType = match ($type) {
+            'expired' => 'off_market', 'foreclosure', 'stale' => 'for_sale', default => $type
+        };
+        $rows = $this->run(['mode' => 'area', 'location' => $location, 'listing_type' => $listingType, 'foreclosure' => $type === 'foreclosure',
+            // Stale: everything still for sale that was listed in the last year, then only those 90+ days on market.
+            'past_days' => $type === 'stale' ? 365 : $days, 'limit' => in_array($type, ['expired', 'stale'], true) ? min(300, $limit * 3) : $limit], 'area');
+
+        if ($type === 'stale') {
+            $rows = array_filter($rows, fn ($r) => (int) ($r['days_on_mls'] ?? 0) >= 90);
+        }
 
         if ($type === 'expired') {
             $rows = array_filter($rows, fn ($r) => in_array(strtolower((string) ($r['mls_status'] ?? '')), ['expired', 'withdrawn', 'cancelled', 'canceled'], true)

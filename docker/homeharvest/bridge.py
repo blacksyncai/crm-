@@ -55,12 +55,20 @@ def main():
         listing_type = request.get("listing_type", "for_sale")
         if len(location) < 2 or listing_type not in TYPES:
             raise ValueError("Give a city, ZIP or address and a listing type.")
-        frame = scrape_property(
+        options = dict(
             location=location,
             listing_type=listing_type,
             past_days=max(1, min(int(request.get("past_days") or 30), 365)),
             limit=max(1, min(int(request.get("limit") or 100), 300)),
         )
+        if request.get("foreclosure") is True:
+            options["foreclosure"] = True
+        try:
+            frame = scrape_property(**options)
+        except TypeError as error:
+            if "foreclosure" in str(error):
+                raise ValueError("Foreclosure search needs a newer HomeHarvest on this server.") from None
+            raise
     else:
         raise ValueError("Unknown mode.")
 

@@ -8,6 +8,7 @@ use Webkul\User\Models\Role;
 use Webkul\User\Models\User;
 use Webkul\Workspace\RealEstate\Providers\HomeHarvest;
 use Webkul\Workspace\RealEstate\Providers\Registry;
+use Webkul\Workspace\RealEstate\Wholesaling;
 
 uses(DatabaseTransactions::class);
 
@@ -96,3 +97,26 @@ function reUserHarvest(string $type = 'all', array $permissions = []): User
 
     return User::create(['name' => 'HH '.uniqid(), 'email' => uniqid('hh-').'@example.test', 'password' => Hash::make('a-strong-password'), 'status' => 1, 'view_permission' => 'global', 'role_id' => $role->id]);
 }
+
+it('pulls foreclosure listings and marks them for wholesaling, and stale listings 90+ days on market', function () {
+    config(['workspace.real_estate.enabled' => true]);
+    Wholesaling::forget();
+    Wholesaling::setEnabled(true, null);
+    $script = tempnam(sys_get_temp_dir(), 'hh');
+    $seen = $script.'.req';
+    file_put_contents($script, "#!/bin/sh\ncat > ".escapeshellarg($seen)."\ncat <<'JSON'\n".json_encode(['rows' => [harvestRow(['full_street_line' => '5 Bank Owned Rd', 'list_price' => 64900])]])."\nJSON\n");
+    chmod($script, 0755);
+    config(['workspace.real_estate.homeharvest.python' => $script]);
+    Cache::flush();
+
+    test()->actingAs(reUserHarvest(), 'user')->postJson(route('admin.workspace.real_estate.listings'), ['location' => 'Detroit, MI', 'type' => 'foreclosure'])
+        ->assertOk()->assertJson(['count' => 1, 'message' => '1 foreclosure listing added from Realtor.com.']);
+    expect(json_decode(file_get_contents($seen), true))->toMatchArray(['listing_type' => 'for_sale', 'foreclosure' => true]);
+    $p = DB::table('re_properties')->where('address_line', '5 Bank Owned Rd')->first();
+    expect(json_decode($p->distress, true))->toHaveKey('foreclosure')->and((int) $p->motivation)->toBe(20);
+
+    fakeHarvest(['rows' => [harvestRow(['full_street_line' => '6 Sitting Rd', 'days_on_mls' => 140]), harvestRow(['full_street_line' => '7 Fresh Rd', 'days_on_mls' => 12])]]);
+    test()->actingAs(reUserHarvest(), 'user')->postJson(route('admin.workspace.real_estate.listings'), ['location' => 'Detroit, MI', 'type' => 'stale'])->assertOk()->assertJson(['count' => 1]);
+    expect(DB::table('re_properties')->where('address_line', '6 Sitting Rd')->exists())->toBeTrue()->and(DB::table('re_properties')->where('address_line', '7 Fresh Rd')->exists())->toBeFalse();
+    Wholesaling::forget();
+});

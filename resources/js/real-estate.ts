@@ -262,9 +262,9 @@ function boot() {
   // Free listing pulls from Realtor.com (HomeHarvest): for sale, pending, sold, expired / withdrawn.
   $('[data-re-listings]')?.addEventListener('click', async () => {
     const typed = ($('[data-re-search] input') as HTMLInputElement).value.trim();
-    const f = await formDialog('Pull listings from Realtor.com', `<p class="re-muted-line">Free. Adds listings with their list price, value estimate, days on market and history to the map. No owner names.</p>
+    const f = await formDialog('Pull listings from Realtor.com', `<p class="re-muted-line">Free. Adds listings with their list price, value estimate, days on market and history to the map. No owner names. Foreclosures are bank-owned and auction homes listed for sale; pre-foreclosure notices aren't on Realtor.com.</p>
       <label>City, ZIP or neighborhood<input name="location" required minlength="2" maxlength="120" value="${esc(typed)}" placeholder="Austin, TX or 78731"></label>
-      <label>Listings<select name="type"><option value="expired">Expired &amp; withdrawn</option><option value="for_sale" selected>For sale</option><option value="pending">Pending</option><option value="sold">Sold</option><option value="for_rent">For rent</option></select></label>
+      <label>Listings<select name="type"><option value="expired">Expired &amp; withdrawn</option><option value="for_sale" selected>For sale</option><option value="foreclosure">Foreclosures</option><option value="stale">Stale: 90+ days on market</option><option value="pending">Pending</option><option value="sold">Sold</option><option value="for_rent">For rent</option></select></label>
       <label>From the last<select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="180">6 months</option></select></label>
       <label>At most<select name="limit"><option>50</option><option selected>100</option><option>200</option></select></label>`, 'Pull listings');
     if (!f) return;

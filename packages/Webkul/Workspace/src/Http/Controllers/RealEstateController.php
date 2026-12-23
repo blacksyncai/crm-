@@ -226,10 +226,16 @@ class RealEstateController extends Controller
         }
 
         $ids = array_values(array_unique($ids));
+        if ($data['type'] === 'foreclosure' && $ids && Wholesaling::enabled()) {
+            Wholesaling::mark($ids, 'foreclosure', true);
+        }
         $first = $ids ? DB::table('re_properties')->whereIn('id', $ids)->whereNotNull('lat')->first(['lat', 'lng']) : null;
+        $noun = match ($data['type']) {
+            'foreclosure' => 'foreclosure', 'stale' => 'stale (90+ days)', 'expired' => 'expired or withdrawn', default => strtolower(HomeHarvest::TYPES[$data['type']])
+        };
 
         return response()->json(['count' => count($ids), 'ids' => $ids, 'label' => HomeHarvest::TYPES[$data['type']], 'center' => $first ? [(float) $first->lng, (float) $first->lat] : null,
-            'message' => count($ids) ? count($ids).' '.strtolower(HomeHarvest::TYPES[$data['type']]).' listings added from Realtor.com.' : 'No '.strtolower(HomeHarvest::TYPES[$data['type']]).' listings found there.']);
+            'message' => count($ids) ? count($ids).' '.$noun.' listing'.(count($ids) === 1 ? '' : 's').' added from Realtor.com.' : 'No '.$noun.' listings found there.']);
     }
 
     protected function placeWithCensus(string $address, ?string $note)

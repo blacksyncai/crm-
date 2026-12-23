@@ -20,6 +20,7 @@ class Wholesaling
 
     public const MARKERS = [
         'pre_foreclosure' => ['label' => 'Pre-foreclosure', 'points' => 25],
+        'foreclosure' => ['label' => 'Foreclosure listing', 'points' => 20],
         'tax_delinquent' => ['label' => 'Tax delinquent', 'points' => 20],
         'probate' => ['label' => 'Probate', 'points' => 20],
         'vacant' => ['label' => 'Vacant', 'points' => 15],
