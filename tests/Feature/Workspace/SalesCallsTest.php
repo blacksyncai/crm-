@@ -101,3 +101,17 @@ it('keeps a grouped business profile on the lead', function () {
     $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('Tools &amp; leads', false)->assertSee('Follow Up Boss')->assertSee('~33,000 contacts')
         ->assertSee('Also looking at')->assertSee('Halo')->assertSee('Send demo agent');
 });
+
+it('lists sales calls whatever way their JSON was written and hides the email suggestion once the contact has one', function () {
+    [$org, $person] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $id = DB::table('activities')->insertGetId(['type' => 'call', 'title' => 'Discovery call with Lenny', 'comment' => 'Spaced JSON', 'is_done' => 1, 'user_id' => getDefaultAdmin()->id,
+        'schedule_from' => now()->subHour(), 'schedule_to' => now(), 'additional' => json_encode(['sales_call' => true, 'result' => 'follow_up'], JSON_PRETTY_PRINT), 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('person_activities')->insert(['person_id' => $person->id, 'activity_id' => $id]);
+    DB::table('emails')->insert(['subject' => 'Discovery Call between BlackSync and Lenny Fixture', 'source' => 'email', 'name' => 'Cal.com', 'reply' => '<p>Booked</p>', 'from' => json_encode(['c@x.example']),
+        'folders' => json_encode(['inbox']), 'is_read' => 0, 'unique_id' => uniqid(), 'message_id' => uniqid().'@t', 'created_at' => now()->subHours(20), 'updated_at' => now()]);
+
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales', 'result' => 'follow_up']))->assertOk()->assertSee('Discovery call with Lenny')->assertDontSee('Lenny Fixture</strong>', false);
+    expect(app(SalesCalls::class)->suggestions(DB::table('emails'))->pluck('who')->all())->not->toContain('Lenny Fixture');
+    $this->putJson(route('admin.workspace.sales_calls.update', $id), ['result' => 'closed'])->assertOk();
+});

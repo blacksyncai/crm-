@@ -28,19 +28,28 @@ class SalesCalls
 
     public static function isSalesCall($activity): bool
     {
-        $extra = is_array($activity->additional ?? null) ? $activity->additional : (json_decode((string) ($activity->additional ?? ''), true) ?: []);
+        return ! empty(self::extra($activity)['sales_call']);
+    }
 
-        return ! empty($extra['sales_call']);
+    public static function extra($activity): array
+    {
+        return is_array($activity->additional ?? null) ? $activity->additional : (json_decode((string) ($activity->additional ?? ''), true) ?: []);
+    }
+
+    /** Call activities that may be sales calls; however the JSON was written (spacing, true or 1). Confirm with isSalesCall. */
+    public static function query()
+    {
+        return Activity::query()->where('type', 'call')->where('additional', 'like', '%"sales_call"%');
     }
 
     /** Logged sales calls the viewer may see, newest first, with their lead and contact. */
     public function list(?array $userIds, string $result = '', string $search = ''): Collection
     {
-        $rows = Activity::query()->where('type', 'call')->where('additional', 'like', '%"sales_call":true%')
+        $rows = self::query()
             ->when($userIds !== null, fn ($q) => $q->whereIn('user_id', $userIds ?: [0]))
-            ->when($result !== '', fn ($q) => $q->where('additional', 'like', '%"result":"'.$result.'"%'))
             ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('title', 'like', "%{$search}%")->orWhere('comment', 'like', "%{$search}%")))
-            ->with('user')->orderByDesc('schedule_from')->orderByDesc('id')->limit(100)->get();
+            ->with('user')->orderByDesc('schedule_from')->orderByDesc('id')->limit(200)->get()
+            ->filter(fn ($row) => self::isSalesCall($row) && ($result === '' || (self::extra($row)['result'] ?? '') === $result))->take(100)->values();
 
         return $this->decorate($rows);
     }
@@ -169,6 +178,8 @@ class SalesCalls
                     'notes' => Str::limit($text, 8000, '…'), 'recording' => $this->recordingLink((string) $e->reply),
                     'notetaker' => ! preg_match('/cal\.com|calendly|appointment booked|new event|confirmed/i', $e->name.' '.$e->subject)];
             })
+            ->reject(fn ($s) => $s->person_id && self::query()->whereBetween('schedule_from', [Carbon::parse($s->at)->subDays(2), Carbon::parse($s->at)->addDays(2)])
+                ->whereIn('id', DB::table('person_activities')->where('person_id', $s->person_id)->select('activity_id'))->get()->contains(fn ($a) => self::isSalesCall($a)))
             ->unique(fn ($s) => mb_strtolower((string) $s->who) ?: $s->email_id)->take(15)->values();
     }
 

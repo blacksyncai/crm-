@@ -184,7 +184,8 @@ class ConversationController extends Controller
 
     protected function salesCall(int $id): object
     {
-        $row = Activity::query()->where('type', 'call')->where('additional', 'like', '%"sales_call":true%')->with('user')->findOrFail($id);
+        $row = SalesCalls::query()->with('user')->findOrFail($id);
+        abort_unless(SalesCalls::isSalesCall($row), 404);
         $ids = $this->authorizedUserIds();
         abort_if($ids !== null && ! in_array($row->user_id, $ids), 404);
 

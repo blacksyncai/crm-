@@ -4,7 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
-* [feature] Lead profile: an "About this lead" card on every lead groups what's known (business, tools & leads, their needs, reaching them), with new fields for brokerage, team, track record, markets, database size, lead sources, team roles, marketing, pain points, competitors, decision timeline, pricing discussed and best times. Logging a sales call from an email attaches that email and related booking emails to the contact.
+* [feature] Lead profile: an "About this lead" card on every lead groups what's known (business, tools & leads, their needs, reaching them), with new fields for brokerage, team, track record, markets, database size, lead sources, team roles, marketing, pain points, competitors, decision timeline, pricing discussed and best times. Logging a sales call from an email attaches that email and related booking emails to the contact. The Sales calls tab now finds every call marked as a sales call, and hides an email suggestion once that contact has a sales call logged around that time.
 
 * [feature] Conversations › Sales calls: log discovery and sales calls with a result (Closed, Follow up, Not closed, No show), notes, a recording link and a follow-up email draft (AI-written when available, moved to Inbox › Jarvis drafts, never sent). Calls found in meeting-notes and booking emails (Bubbles, Fathom, Cal.com…) are suggested with the notes filled in. Each call shows on the lead.
 
