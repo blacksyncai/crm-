@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Workspace colour palette (Mono, Pastel, Ocean, Sage) is set by an admin for the whole workspace and saved on the server; everyone in it, invited people included, sees that palette and can't change it. Light or dark stays each person's own.
 * [feature] Owner console invites: each workspace has "Invite", which makes a join link (admin or team member) to copy and send yourself; emailing it is an opt-in box. Someone who already has access gets the sign-in link.
 * [fix] Home's greeting in a client workspace names the workspace ("Here's how Blackridge Property Group is doing") instead of the signed-in user's first name.
 * [feature] Jarvis for new accounts: a welcome that offers to set the account up instead of reporting an empty CRM; it offers a CSV import (it can open the import page), adding leads by voice, and building the pipeline from how they describe their deals, as a "Create a pipeline" card to Confirm (admins only, stages one per line, optional main pipeline).

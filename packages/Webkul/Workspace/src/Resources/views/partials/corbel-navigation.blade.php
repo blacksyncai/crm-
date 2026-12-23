@@ -79,7 +79,7 @@
     </nav>
     @if($wsSmartViews->isNotEmpty())<h3>Pinned views</h3><div class="cw-pinned">@foreach($wsSmartViews as $smartView)<div><a href="{{ $smartView->url() }}">{{ $smartView->name }}</a><form method="POST" action="{{ route('admin.workspace.smart_views.delete',$smartView->id) }}">@csrf @method('DELETE')<button type="submit" class="ws-btn is-ghost is-icon" aria-label="Unpin {{ $smartView->name }}">×</button></form></div>@endforeach</div>@endif
     <a class="cw-more-help" href="https://www.blacksync.ai" target="_blank" rel="noopener noreferrer">Help & resources ↗</a>
-    <h3>Appearance</h3><p class="cw-more-help">Your palette follows you across the CRM.</p><div class="cw-palettes">@foreach(['mono'=>'Mono','pastel'=>'Pastel','ocean'=>'Ocean','sage'=>'Sage'] as $palette=>$label)<button type="button" data-corbel-palette="{{ $palette }}" aria-pressed="false"><i class="is-{{ $palette }}"></i>{{ $label }}</button>@endforeach</div>
+    <h3>Appearance</h3><p class="cw-more-help">@if(\Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()))The palette you pick is the workspace's: everyone on your team sees it.@else Your admin sets the palette for the whole workspace.@endif</p><div class="cw-palettes">@foreach(['mono'=>'Mono','pastel'=>'Pastel','ocean'=>'Ocean','sage'=>'Sage'] as $palette=>$label)<button type="button" data-corbel-palette="{{ $palette }}" aria-pressed="false" @disabled(! \Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()))><i class="is-{{ $palette }}"></i>{{ $label }}</button>@endforeach</div>
 </section>
 <script>
 (() => {

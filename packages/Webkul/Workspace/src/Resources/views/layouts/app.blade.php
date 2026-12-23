@@ -20,8 +20,9 @@
     @vite(['resources/css/dashboard.css', 'resources/js/workspace-theme.ts'], 'build')
 
 </head>
-<body data-theme="light" data-palette="mono" class="ws cb cb-workspace @yield('page-class') {{ request()->boolean('panel') ? 'ws-embedded' : '' }} {{ request()->boolean('stage') ? 'ws-staged' : '' }}">
-<script>try{document.body.dataset.theme=localStorage.getItem('blacksync-corbel-theme')==='dark'?'dark':'light';const palette=localStorage.getItem('blacksync-corbel-palette');document.body.dataset.palette=['mono','pastel','ocean','sage'].includes(palette)?palette:'mono';document.documentElement.classList.toggle('dark',document.body.dataset.theme==='dark');}catch{}</script>
+@php($wsPalette = \Webkul\Workspace\Platform\Appearance::palette())
+<body data-theme="light" data-palette="{{ $wsPalette }}" data-workspace-palette="{{ $wsPalette }}" data-palette-locked="{{ \Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()) ? '0' : '1' }}" data-palette-url="{{ route('admin.workspace.appearance') }}" class="ws cb cb-workspace @yield('page-class') {{ request()->boolean('panel') ? 'ws-embedded' : '' }} {{ request()->boolean('stage') ? 'ws-staged' : '' }}">
+<script>try{document.body.dataset.theme=localStorage.getItem('blacksync-corbel-theme')==='dark'?'dark':'light';document.body.dataset.palette=document.body.dataset.workspacePalette||'mono';localStorage.setItem('blacksync-corbel-palette',document.body.dataset.palette);document.documentElement.classList.toggle('dark',document.body.dataset.theme==='dark');}catch{}</script>
 
 <div class="cw-mesh" aria-hidden="true"><i></i><i></i><i></i></div>
 @if($wsOwnerVisit = session(\Webkul\Workspace\Tenancy\OwnerController::RETURN_KEY))

@@ -45,6 +45,7 @@ use Webkul\Workspace\Http\Controllers\StageSuggestionController;
 use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Controllers\WholesaleController;
+use Webkul\Workspace\Platform\Appearance;
 use Webkul\Workspace\Tenancy\BillingController;
 use Webkul\Workspace\Tenancy\OwnerController;
 
@@ -433,3 +434,6 @@ Route::post('owner/workspaces', [OwnerController::class, 'store'])->name('admin.
 Route::post('owner/workspaces/{id}/open', [OwnerController::class, 'enter'])->whereNumber('id')->name('admin.workspace.owner.enter');
 Route::post('owner/workspaces/{id}/invite', [OwnerController::class, 'invite'])->whereNumber('id')->name('admin.workspace.owner.invite');
 Route::post('owner/leave', [OwnerController::class, 'leave'])->name('admin.workspace.owner.leave');
+
+// Workspace colour palette: set by an admin for everyone.
+Route::post('appearance', [Appearance::class, 'update'])->name('admin.workspace.appearance');
