@@ -57,6 +57,8 @@ return [
     ],
 
     'voice' => [
+        'deepgram_key' => env('DEEPGRAM_API_KEY'),
+        'deepgram_model' => env('DEEPGRAM_MODEL', 'nova-3'),
         'cartesia_key' => env('CARTESIA_API_KEY'),
         'cartesia_voice' => env('CARTESIA_VOICE_ID', '30894953-bcce-41fe-892c-15ce19c843ff'),
         'cartesia_model' => env('CARTESIA_MODEL', 'sonic-3.5'),

@@ -14,6 +14,7 @@ use Webkul\Workspace\Ai\AgentBrain;
 use Webkul\Workspace\Ai\AgentInsights;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 /** The CRM agent dock: briefings, answers, email drafts and confirmed changes. It never sends, deletes or spends. */
 class AgentController extends Controller
@@ -58,7 +59,7 @@ class AgentController extends Controller
         return response($audio->body(), 200, ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'no-store']);
     }
 
-    /** Speech to text for browsers without reliable speech recognition (iPhone Safari): Mistral first, then Cartesia. */
+    /** Speech to text for browsers without reliable speech recognition (iPhone Safari): Deepgram first, then Mistral, then Cartesia. */
     public function transcribe(Mistral $mistral): JsonResponse
     {
         $file = request()->validate(['audio' => 'required|file|max:10240'])['audio'];
@@ -73,10 +74,28 @@ class AgentController extends Controller
         $name = 'jarvis.'.$ext;
         $language = substr((string) request()->input('language', 'en'), 0, 2) ?: null;
         $text = null;
-        try {
-            $text = $mistral->transcribe($file->getRealPath(), $name, $language);
-        } catch (Throwable $e) {
-            report($e);
+        // Deepgram first (fast and accurate), then Mistral, then Cartesia.
+        // BlackSync's own key: client workspaces never use it.
+        if (! app(Tenancy::class)->current() && ($key = config('workspace.voice.deepgram_key'))) {
+            try {
+                $response = Http::withHeaders(['Authorization' => 'Token '.$key])->timeout(30)
+                    ->withBody(file_get_contents($file->getRealPath()), $type ?: 'application/octet-stream')
+                    ->post('https://api.deepgram.com/v1/listen?'.http_build_query(array_filter(['model' => config('workspace.voice.deepgram_model', 'nova-3'), 'smart_format' => 'true', 'language' => $language])));
+                $text = $response->successful() ? trim((string) $response->json('results.channels.0.alternatives.0.transcript')) : null;
+                if (! $response->successful()) {
+                    logger()->warning('Deepgram transcription failed', ['status' => $response->status()]);
+                }
+            } catch (Throwable $e) {
+                report($e);
+            }
+            $text = $text === '' ? null : $text;
+        }
+        if ($text === null) {
+            try {
+                $text = $mistral->transcribe($file->getRealPath(), $name, $language);
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
         if ($text === null && ($key = config('workspace.voice.cartesia_key'))) {
             try {

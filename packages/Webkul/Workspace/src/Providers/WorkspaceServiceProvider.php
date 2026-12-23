@@ -93,6 +93,9 @@ class WorkspaceServiceProvider extends ServiceProvider
             ->prefix(config('app.admin_path').'/workspace')
             ->group(__DIR__.'/../Routes/public.php');
 
+        // crm.blacksync.ai/owner: short link to the owner console (sign-in and owner check happen there).
+        Route::middleware('web')->get('owner', fn () => redirect()->route('admin.workspace.owner'))->name('workspace.owner.short');
+
         // The public website replaces Krayin's redirect-to-login at /, under the same route name.
         Route::get('/', LandingController::class)->middleware('web')->name('krayin.home');
 

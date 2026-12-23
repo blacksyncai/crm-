@@ -59,6 +59,7 @@ class Provisioner
                     'password' => Hash::make(Str::random(64)), 'status' => 1, 'role_id' => $adminRole, 'view_permission' => 'global', 'updated_at' => now(),
                 ]);
                 app(DatabaseManager::class)->markInstallationCompleted();
+                self::industryPipeline($data['onboarding']['industry'] ?? null, $data['onboarding']['custom_industry'] ?? null);
                 if (! empty($data['onboarding']) && ! DB::table('workspace_records')->where('kind', 'onboarding')->exists()) {
                     DB::table('workspace_records')->insert(['kind' => 'onboarding', 'user_id' => $owner->id, 'title' => $tenant->name, 'status' => 'complete',
                         'data' => json_encode($data['onboarding'] + ['completed_at' => now()->toIso8601String()]), 'created_at' => now(), 'updated_at' => now()]);
@@ -89,5 +90,37 @@ class Provisioner
                 $report && $report($tenant->slug.': '.$exception->getMessage());
             }
         }
+    }
+
+    /**
+     * A new workspace's own sales pipeline, from the industry it chose: made the default so the board, Home and
+     * imports use it. Only in a workspace with no deals yet, and never twice. Krayin's stock pipeline is left alone.
+     */
+    public static function industryPipeline(?string $industry, ?string $custom = null): ?int
+    {
+        $templates = require __DIR__.'/../Config/onboarding.php';
+        $template = $templates[$industry] ?? null;
+        if (! $template || DB::table('leads')->exists()) {
+            return null;
+        }
+        $name = $industry === 'other' && $custom ? mb_substr($custom, 0, 80).' Sales' : $template['name'].' Pipeline';
+        if ($existing = DB::table('lead_pipelines')->where('name', $name)->value('id')) {
+            return (int) $existing;
+        }
+
+        return DB::transaction(function () use ($template, $name) {
+            $id = DB::table('lead_pipelines')->insertGetId(['name' => $name, 'is_default' => 0, 'rotten_days' => 30, 'created_at' => now(), 'updated_at' => now()]);
+            $order = 1;
+            foreach ($template['stages'] as $stage) {
+                DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $id, 'name' => $stage, 'code' => Str::slug($stage), 'sort_order' => $order, 'probability' => min(90, $order * 15)]);
+                $order++;
+            }
+            DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $id, 'name' => $template['won'], 'code' => 'won', 'sort_order' => $order++, 'probability' => 100]);
+            DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $id, 'name' => $template['lost'], 'code' => 'lost', 'sort_order' => $order, 'probability' => 0]);
+            DB::table('lead_pipelines')->where('id', '!=', $id)->update(['is_default' => 0]);
+            DB::table('lead_pipelines')->where('id', $id)->update(['is_default' => 1]);
+
+            return $id;
+        });
     }
 }

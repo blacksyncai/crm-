@@ -160,7 +160,7 @@ it('falls back to the browser voice when Cartesia fails', function () {
 });
 
 it('transcribes a voice recording with Mistral, falling back to Cartesia', function () {
-    config(['workspace.ai.key' => 'test-mistral', 'workspace.voice.cartesia_key' => 'test-cartesia']);
+    config(['workspace.ai.key' => 'test-mistral', 'workspace.voice.cartesia_key' => 'test-cartesia', 'workspace.voice.deepgram_key' => null]);
     Http::fake([
         'api.mistral.ai/*' => Http::response(['error' => 'down'], 500),
         'api.cartesia.ai/stt' => Http::response(['text' => ' what needs my attention ']),
@@ -175,8 +175,21 @@ it('transcribes a voice recording with Mistral, falling back to Cartesia', funct
     Http::assertSent(fn ($r) => $r->url() === 'https://api.cartesia.ai/stt' && $r->hasHeader('Cartesia-Version'));
 });
 
+it('transcribes with Deepgram first when its key is set', function () {
+    config(['workspace.ai.key' => 'test-mistral', 'workspace.voice.deepgram_key' => 'test-deepgram']);
+    Http::fake(['api.deepgram.com/*' => Http::response(['results' => ['channels' => [['alternatives' => [['transcript' => 'show me my hot leads']]]]]])]);
+    $audio = UploadedFile::fake()->createWithContent('jarvis.webm', str_repeat("\0", 2000))->mimeType('audio/webm');
+
+    test()->withoutMiddleware(ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')
+        ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio, 'language' => 'en'], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('text', 'show me my hot leads');
+
+    Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://api.deepgram.com/v1/listen?') && str_contains($r->url(), 'model=nova-3') && $r->header('Authorization')[0] === 'Token test-deepgram');
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'mistral'));
+});
+
 it('says plainly when no transcription service can be reached', function () {
-    config(['workspace.ai.key' => null, 'workspace.voice.cartesia_key' => null]);
+    config(['workspace.ai.key' => null, 'workspace.voice.cartesia_key' => null, 'workspace.voice.deepgram_key' => null]);
     $audio = UploadedFile::fake()->createWithContent('jarvis.webm', str_repeat("\0", 2000))->mimeType('audio/webm');
 
     test()->withoutMiddleware(ThrottleRequests::class)->actingAs(getDefaultAdmin(), 'user')

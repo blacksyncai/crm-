@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\ExternalEventRepository;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 /**
  * Website leads that arrive as Web3Forms notification emails in a synced mailbox.
@@ -122,7 +123,9 @@ class WebsiteForms
         if ($existing) {
             return $existing;
         }
-        $stage = InboundBoard::firstStage(InboundBoard::install()->id);
+        // BlackSync's website leads land on its Inbound board; a client workspace's land in its own default pipeline.
+        $pipeline = app(Tenancy::class)->current() ? DB::table('lead_pipelines')->orderByDesc('is_default')->orderBy('id')->first() : InboundBoard::install();
+        $stage = $pipeline ? InboundBoard::firstStage($pipeline->id) : null;
 
         return $connections->create([
             'kind' => 'ingestion', 'provider' => 'website', 'user_id' => $ownerId, 'address' => (string) Str::uuid(), 'status' => 'connected',

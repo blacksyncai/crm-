@@ -46,6 +46,7 @@ use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Http\Controllers\WholesaleController;
 use Webkul\Workspace\Tenancy\BillingController;
+use Webkul\Workspace\Tenancy\OwnerController;
 
 Route::get('', [CommunicationCenterController::class, 'index'])->name('admin.workspace.inbox.index');
 
@@ -425,3 +426,9 @@ Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->
     Route::get('scout', 'scout')->name('admin.workspace.real_estate.scout');
     Route::post('scout', 'storeScout')->name('admin.workspace.real_estate.scout.store');
 });
+
+// BlackSync owner console (main CRM admins only): every workspace, create one, open it to set it up.
+Route::get('owner', [OwnerController::class, 'index'])->name('admin.workspace.owner');
+Route::post('owner/workspaces', [OwnerController::class, 'store'])->name('admin.workspace.owner.store');
+Route::post('owner/workspaces/{id}/open', [OwnerController::class, 'enter'])->whereNumber('id')->name('admin.workspace.owner.enter');
+Route::post('owner/leave', [OwnerController::class, 'leave'])->name('admin.workspace.owner.leave');

@@ -1,0 +1,64 @@
+<?php
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Webkul\Workspace\Tenancy\OwnerController;
+use Webkul\Workspace\Tenancy\Provisioner;
+use Webkul\Workspace\Tenancy\ProvisionTenant;
+use Webkul\Workspace\Tenancy\Tenancy;
+use Webkul\Workspace\Tenancy\TenantSession;
+
+/* Creates real workspace databases (no transaction); every one is dropped again. */
+afterEach(function () {
+    $tenancy = app(Tenancy::class);
+    $tenancy->activateMain();
+    $central = $tenancy->central();
+    foreach ($central->table('workspace_tenants')->where('owner_email', 'like', '%@owner.test')->get() as $tenant) {
+        $central->statement('DROP DATABASE IF EXISTS `'.$tenant->database.'`');
+        $central->table('workspace_tenant_members')->where('tenant_id', $tenant->id)->delete();
+        $central->table('workspace_tenants')->where('id', $tenant->id)->delete();
+    }
+});
+
+it('lets the main admin create a workspace with its own type of pipeline, sending nothing', function () {
+    Queue::fake();
+    Mail::fake();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $this->get('/owner')->assertRedirect(route('admin.workspace.owner'));
+    $this->get(route('admin.workspace.owner'))->assertOk()->assertSee('Owner console');
+    $email = uniqid('qawi-').'@owner.test';
+    $this->post(route('admin.workspace.owner.store'), ['business_name' => 'Owner Test Wholesale', 'owner_email' => $email, 'owner_name' => 'Q Test', 'industry' => 'wholesaling'])->assertRedirect();
+    Queue::assertPushed(ProvisionTenant::class);
+    Mail::assertNothingSent();
+    $tenant = app(Tenancy::class)->central()->table('workspace_tenants')->where('owner_email', $email)->first();
+    app(Provisioner::class)->provision($tenant);
+    $pipelines = app(Tenancy::class)->run(app(Tenancy::class)->find($tenant->slug), fn () => DB::table('lead_pipelines')->where('is_default', 1)->pluck('name')->all());
+    $stages = app(Tenancy::class)->run(app(Tenancy::class)->find($tenant->slug), fn () => DB::table('lead_pipeline_stages as s')->join('lead_pipelines as p', 'p.id', '=', 's.lead_pipeline_id')->where('p.is_default', 1)->orderBy('s.sort_order')->pluck('s.name')->all());
+    expect($pipelines)->toBe(['Real Estate Wholesaling Pipeline'])->and($stages[0])->toBe('New seller lead')
+        ->and(app(Tenancy::class)->run(app(Tenancy::class)->find($tenant->slug), fn () => DB::table('lead_pipelines')->whereIn('name', ['SMB Sales', 'Inbound / Front Desk AI'])->count()))->toBe(0);
+});
+
+it('opens a workspace as its owner and comes back, and hides the console from everyone else', function () {
+    $admin = getDefaultAdmin();
+    $provisioner = app(Provisioner::class);
+    $tenant = $provisioner->register('Owner Visit Co', uniqid('visit-').'@owner.test', 'V Owner', ['onboarding' => ['industry' => 'general-sales']]);
+    $provisioner->provision(app(Tenancy::class)->central()->table('workspace_tenants')->find($tenant->id));
+
+    $this->actingAs($admin, 'user')->post(route('admin.workspace.owner.enter', $tenant->id))->assertRedirect(route('admin.dashboard.index'));
+    expect(session(TenantSession::KEY))->toBe($tenant->slug)->and(session(OwnerController::RETURN_KEY)['user_id'])->toBe($admin->id);
+    // Inside the workspace the console isn't there, and the way back is.
+    $this->get(route('admin.workspace.owner'))->assertNotFound();
+    $this->get(route('admin.workspace.tasks.index'))->assertOk()->assertSee('Back to BlackSync');
+
+    $this->post(route('admin.workspace.owner.leave'))->assertRedirect(route('admin.workspace.owner'));
+    expect(session(TenantSession::KEY))->toBe(Tenancy::MAIN)->and(auth()->guard('user')->id())->toBe($admin->id)->and(session(OwnerController::RETURN_KEY))->toBeNull();
+});
+
+it('shows each workspace its own pipelines on Home, not BlackSync\'s', function () {
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $html = $this->get(route('admin.dashboard.index'))->assertOk()->getContent();
+    expect($html)->not->toContain('?pipeline=3\'}>Inbound / Front Desk AI');
+    $built = file_get_contents(glob(public_path('build/assets/dashboard-*.js'))[0] ?? '');
+    expect($built)->not->toContain('Inbound / Front Desk AI')->not->toContain('SMB Sales');
+});

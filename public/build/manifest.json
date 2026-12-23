@@ -85,7 +85,7 @@
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-DaLpMDiQ.css",
+    "file": "assets/dashboard-C_pkhMxA.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -114,7 +114,7 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-BJvqnD9J.js",
+    "file": "assets/dashboard-B4M9GEbk.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,

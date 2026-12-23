@@ -24,6 +24,12 @@
 <script>try{document.body.dataset.theme=localStorage.getItem('blacksync-corbel-theme')==='dark'?'dark':'light';const palette=localStorage.getItem('blacksync-corbel-palette');document.body.dataset.palette=['mono','pastel','ocean','sage'].includes(palette)?palette:'mono';document.documentElement.classList.toggle('dark',document.body.dataset.theme==='dark');}catch{}</script>
 
 <div class="cw-mesh" aria-hidden="true"><i></i><i></i><i></i></div>
+@if($wsOwnerVisit = session(\Webkul\Workspace\Tenancy\OwnerController::RETURN_KEY))
+<form method="POST" action="{{ route('admin.workspace.owner.leave') }}" class="ws-owner-visit">@csrf
+    <span>You're inside <strong>{{ $wsOwnerVisit['name'] }}</strong> as its owner, from the BlackSync owner console. Changes here are real.</span>
+    <button type="submit" class="ws-btn is-sm">Back to BlackSync</button>
+</form>
+@endif
 <div class="ws-shell">
     @include('workspace::partials.corbel-navigation')
     <div class="ws-main">
@@ -145,7 +151,7 @@
 @endif
 @if (! request()->boolean('panel') && $wsUser)
     <div id="ws-agent"></div>
-    <script type="application/json" id="ws-agent-config">{!! json_encode(['briefUrl' => route('admin.workspace.agent.brief'), 'askUrl' => route('admin.workspace.agent.ask'), 'streamUrl' => route('admin.workspace.agent.stream'), 'actUrl' => route('admin.workspace.agent.act'), 'speakUrl' => route('admin.workspace.agent.speak'), 'voice' => (bool) config('workspace.voice.cartesia_key'), 'transcribeUrl' => (config('workspace.voice.cartesia_key') || app(\Webkul\Workspace\Ai\Mistral::class)->configured()) ? route('admin.workspace.agent.transcribe') : null, 'tasksUrl' => route('admin.workspace.tasks.store'), 'userName' => $wsUser->name, 'aiReady' => app(\Webkul\Workspace\Ai\Mistral::class)->configured()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+    <script type="application/json" id="ws-agent-config">{!! json_encode(['briefUrl' => route('admin.workspace.agent.brief'), 'askUrl' => route('admin.workspace.agent.ask'), 'streamUrl' => route('admin.workspace.agent.stream'), 'actUrl' => route('admin.workspace.agent.act'), 'speakUrl' => route('admin.workspace.agent.speak'), 'voice' => (bool) config('workspace.voice.cartesia_key'), 'transcribeUrl' => (config('workspace.voice.deepgram_key') || config('workspace.voice.cartesia_key') || app(\Webkul\Workspace\Ai\Mistral::class)->configured()) ? route('admin.workspace.agent.transcribe') : null, 'tasksUrl' => route('admin.workspace.tasks.store'), 'userName' => $wsUser->name, 'aiReady' => app(\Webkul\Workspace\Ai\Mistral::class)->configured()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
     @vite(['resources/js/agent-dock.tsx'], 'build')
 @endif
 @include('workspace::partials.phone-script')

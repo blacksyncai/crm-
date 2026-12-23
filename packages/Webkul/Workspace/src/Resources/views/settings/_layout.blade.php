@@ -49,6 +49,9 @@
                     <a href="{{ route('admin.settings.index') }}">@lang('workspace::app.settings.tabs.classic')</a>
                 @endif
             </details>
+            @if ($isMainWorkspace && auth()->guard('user')->user()?->role?->permission_type === 'all')
+                <a href="{{ route('admin.workspace.owner') }}" class="ws-settings-staff {{ request()->routeIs('admin.workspace.owner*') ? 'is-active' : '' }}">Owner console (all workspaces)</a>
+            @endif
             @if ($canSettings && $isMainWorkspace)
                 <a href="{{ route('admin.workspace.platform_admin') }}" class="ws-settings-staff {{ request()->routeIs(...$staffRoutes) ? 'is-active' : '' }}">Platform admin (BlackSync staff)</a>
             @endif

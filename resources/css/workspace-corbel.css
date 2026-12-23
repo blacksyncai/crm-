@@ -804,3 +804,10 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-sync-error{margin:4px 0 0;font-size:12px;color:#b42318}
 .ws-sync-meta{text-align:right}.ws-sync-state{font-weight:600;font-size:13px}
 .is-up .ws-sync-state{color:#0f7b3f}.is-warn .ws-sync-state{color:#a35c00}.is-down .ws-sync-state{color:#b42318}.is-off .ws-sync-state{color:var(--cb-muted)}
+
+/* Owner console */
+.ws-owner-visit{position:sticky;top:0;z-index:1100;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 14px;background:#0b0d12;color:#fff;font-size:13px}
+.ws-owner-visit .ws-btn{background:#fff;color:#0b0d12}
+.ws-owner-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:end}
+.ws-owner-form .ws-muted{grid-column:1/-1;margin:0}
+.ws-owner-list .ws-table td{vertical-align:top}
