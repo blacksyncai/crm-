@@ -5,6 +5,7 @@ namespace Webkul\Workspace\Services;
 use Illuminate\Support\Collection;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Platform\CallOutcomes;
+use Webkul\Workspace\Platform\SalesCalls;
 
 /**
  * One shape for every call on a lead file, wherever it came from: BlackSync AI
@@ -63,11 +64,18 @@ class CallRecords
         }
         [$details, $nextStep, $evidence] = $blacksync ? self::parseNote((string) $activity->comment) : [[], null, null];
         $transcript = is_string($extra['transcript'] ?? null) ? $extra['transcript'] : '';
+        $sales = ! empty($extra['sales_call']);
+        if ($sales) {
+            [$label, $tone] = SalesCalls::RESULTS[$extra['result'] ?? ''] ?? ['No result yet', 'muted'];
+            $outcome = $extra['result'] ?? null;
+        }
 
         return [
             'key' => 'a'.$activity->id, 'type' => 'activity', 'id' => $activity->id,
-            'source' => $blacksync ? 'blacksync' : 'logged',
-            'source_label' => $blacksync ? 'BlackSync AI' : 'Logged call',
+            'source' => $blacksync ? 'blacksync' : ($sales ? 'sales' : 'logged'),
+            'source_label' => $blacksync ? 'BlackSync AI' : ($sales ? 'Sales call' : 'Logged call'),
+            'sales' => $sales, 'follow_up' => $sales && is_string($extra['follow_up'] ?? null) ? $extra['follow_up'] : '',
+            'sales_url' => $sales ? route('admin.workspace.conversations.index', ['channel' => 'sales', 'call' => $activity->id]).'#call-'.$activity->id : null,
             'direction' => in_array($extra['direction'] ?? null, ['inbound', 'outbound'], true) ? $extra['direction'] : 'outbound',
             'title' => $blacksync ? 'AI call' : ($activity->title ?: 'Call'),
             'who' => $activity->relationLoaded('persons') ? $activity->persons->pluck('name')->implode(', ') : null,

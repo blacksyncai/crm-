@@ -1,0 +1,78 @@
+<?php
+
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
+use Webkul\Workspace\Platform\SalesCalls;
+
+uses(DatabaseTransactions::class);
+
+beforeEach(fn () => config(['services.mistral.key' => null, 'workspace.ai.mistral.key' => null]));
+
+function scLead(string $name = 'SC Fixture Realty'): array
+{
+    $org = Organization::create(['name' => $name.' '.uniqid(), 'user_id' => getDefaultAdmin()->id]);
+    $person = Person::create(['name' => 'Lenny Fixture', 'emails' => [['value' => 'lenny@fixture.example.test', 'label' => 'work']], 'contact_numbers' => [], 'organization_id' => $org->id, 'user_id' => getDefaultAdmin()->id]);
+
+    return [$org, $person];
+}
+
+it('logs a sales call with a result and notes, and shows it in the tab and on the lead', function () {
+    [$org, $person] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales']))->assertOk()->assertSee('Sales calls')->assertSee('Log a sales call');
+    $this->post(route('admin.workspace.sales_calls.store'), [])->assertStatus(422);
+
+    $this->post(route('admin.workspace.sales_calls.store'), ['organization_id' => $org->id, 'title' => 'Discovery call', 'result' => 'not_closed',
+        'notes' => 'Wants AI follow-up for open house leads. Budget approval next week.', 'occurred_at' => '2026-12-23 11:00', 'duration_minutes' => 45])
+        ->assertRedirect()->assertSessionHas('success');
+
+    $activity = DB::table('activities')->where('title', 'Discovery call')->latest('id')->first();
+    $extra = json_decode($activity->additional, true);
+    expect($activity->type)->toBe('call')->and((int) $activity->is_done)->toBe(1)->and($extra['sales_call'])->toBeTrue()->and($extra['result'])->toBe('not_closed')
+        ->and(DB::table('workspace_organization_activities')->where(['activity_id' => $activity->id, 'organization_id' => $org->id])->exists())->toBeTrue()
+        ->and(DB::table('person_activities')->where(['activity_id' => $activity->id, 'person_id' => $person->id])->exists())->toBeTrue();
+
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales']))->assertOk()->assertSee('Discovery call')->assertSee('Not closed')->assertSee('Budget approval next week');
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales', 'result' => 'closed']))->assertOk()->assertDontSee('Budget approval next week');
+    $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('Discovery call')->assertSee('Sales call')->assertSee('Not closed');
+
+    $this->put(route('admin.workspace.sales_calls.update', $activity->id), ['result' => 'follow_up', 'notes' => 'Updated notes', 'follow_up' => 'Hi Lenny, thanks!'])->assertRedirect();
+    $extra = json_decode(DB::table('activities')->where('id', $activity->id)->value('additional'), true);
+    expect($extra['result'])->toBe('follow_up')->and($extra['follow_up'])->toBe('Hi Lenny, thanks!')
+        ->and(DB::table('activities')->where('id', $activity->id)->value('comment'))->toBe('Updated notes');
+    $this->get(route('admin.workspace.leads.view', $org->id))->assertSee('Follow-up drafted')->assertSee('Hi Lenny, thanks!');
+});
+
+it('drafts a follow-up and moves it to email drafts without sending', function () {
+    [$org] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $id = app(SalesCalls::class)->create(['organization_id' => $org->id, 'result' => 'follow_up', 'notes' => 'Talked pricing.'], getDefaultAdmin()->id);
+
+    $text = $this->postJson(route('admin.workspace.sales_calls.follow_up', $id))->assertOk()->json('follow_up');
+    expect($text)->toContain('Hi Lenny')->toContain('next steps');
+
+    $this->post(route('admin.workspace.sales_calls.to_drafts', $id))->assertRedirect();
+    $draft = DB::table('workspace_records')->where('kind', 'jarvis_draft')->latest('id')->first();
+    expect($draft->status)->toBe('pending')->and(json_decode($draft->data, true))->toMatchArray(['to' => 'lenny@fixture.example.test', 'body' => $text])
+        ->and(DB::table('emails')->where('subject', 'Following up on our call')->exists())->toBeFalse();
+});
+
+it('suggests calls from meeting-notes emails and links them to the right contact', function () {
+    [$org, $person] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $html = '<p>Meeting Summary</p><ul><li>Lenny wants open house follow-up</li></ul><a href="https://app.bubbles.example/r/123">View the meeting recording</a>';
+    $email = DB::table('emails')->insertGetId(['subject' => 'Full summary & 2 action items for Zee — Discovery Call between BlackSync and Lenny Fixture', 'source' => 'email', 'name' => 'Bubbles Notetaker',
+        'reply' => $html, 'from' => json_encode(['notes@bubbles.example']), 'folders' => json_encode(['inbox']), 'is_read' => 0, 'unique_id' => uniqid(), 'message_id' => uniqid().'@t', 'created_at' => now()->subHour(), 'updated_at' => now()]);
+
+    expect(app(SalesCalls::class)->counterpart('Discovery Call between BlackSync and Linwood Burns'))->toBe('Linwood Burns')
+        ->and(app(SalesCalls::class)->counterpart('Appointment booked: Linwood Burns'))->toBe('Linwood Burns');
+
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales']))->assertOk()->assertSee('From your email')->assertSee('Lenny Fixture')
+        ->assertSee('Lenny wants open house follow-up', false)->assertSee('app.bubbles.example');
+
+    $this->post(route('admin.workspace.sales_calls.store'), ['person_id' => $person->id, 'source_email_id' => $email, 'result' => 'follow_up'])->assertRedirect();
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales']))->assertDontSee('Lenny wants open house follow-up');
+});

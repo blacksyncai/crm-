@@ -131,6 +131,10 @@ Route::controller(ConversationController::class)->prefix('conversations')->group
     Route::get('', 'index')->name('admin.workspace.conversations.index');
 
     Route::put('{id}/read', 'markRead')->name('admin.workspace.conversations.read');
+    Route::post('sales-calls', 'storeSalesCall')->name('admin.workspace.sales_calls.store');
+    Route::put('sales-calls/{id}', 'updateSalesCall')->whereNumber('id')->name('admin.workspace.sales_calls.update');
+    Route::post('sales-calls/{id}/follow-up', 'draftSalesFollowUp')->whereNumber('id')->name('admin.workspace.sales_calls.follow_up');
+    Route::post('sales-calls/{id}/to-drafts', 'salesFollowUpToDrafts')->whereNumber('id')->name('admin.workspace.sales_calls.to_drafts');
 });
 
 Route::get('reports', [ReportController::class, 'index'])->name('admin.workspace.reports.index');

@@ -612,3 +612,33 @@ html[data-jarvis-brief] .cw-agent-head::after{content:'';position:absolute;top:6
 .ws-channel.is-outbound{background:#ecfdf5;color:#065f46}
 .ws-cell-truncate .ws-record-avatar,.ws-cell-truncate [class*="avatar"]{margin-right:8px;vertical-align:middle}
 .ws-lead-industry{font-size:12px}
+
+/* Sales calls (Conversations › Sales calls) */
+.sc-chips{display:flex;flex-wrap:wrap;gap:6px}
+.sc-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1px solid var(--cb-line);font-size:12.5px;color:inherit;text-decoration:none;cursor:pointer;background:var(--cb-float)}
+.sc-chip span{opacity:.6}.sc-chip input{position:absolute;opacity:0;pointer-events:none}
+.sc-chip.is-on,.sc-chip:has(input:checked){background:var(--cb-ink,#111);color:var(--cb-paper,#fff);border-color:transparent}
+.sc-chip.is-good.is-on,.sc-chip.is-good:has(input:checked){background:#dcfae6;color:#085d3a}.sc-chip.is-bad.is-on,.sc-chip.is-bad:has(input:checked){background:#fee4e2;color:#912018}
+.sc-chip.is-info.is-on,.sc-chip.is-info:has(input:checked){background:#dbeafe;color:#1e40af}.sc-chip.is-muted.is-on,.sc-chip.is-muted:has(input:checked){background:#eef0f3;color:#344054}
+.sc-chip:has(input:focus-visible){outline:2px solid #2563eb;outline-offset:2px}
+.sc-dialog{width:min(720px,94vw);border:0;border-radius:20px;padding:0;background:var(--cb-paper,#fff);color:inherit}.sc-dialog::backdrop{background:rgba(0,0,0,.35)}
+.sc-dialog header{display:flex;justify-content:space-between;align-items:center;grid-column:1/-1}.sc-dialog h2{margin:0;font-size:17px}
+.sc-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:18px}
+.sc-form label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--cb-muted);position:relative}
+.sc-form .is-wide{grid-column:1/-1}.sc-form fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px}.sc-form legend{font-size:12px;font-weight:600;color:var(--cb-muted);margin-bottom:6px}
+.sc-form footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sc-form textarea{font:inherit;font-size:13.5px;line-height:1.5;resize:vertical}
+.sc-pick{display:block}.sc-picked{display:inline-flex;padding:8px 12px;border-radius:10px;background:var(--cb-float);border:1px solid var(--cb-line);font-weight:500;color:var(--cb-ink,inherit);cursor:pointer}.sc-picked::after{content:'  ✕';opacity:.5}
+.sc-results{list-style:none;margin:4px 0 0;padding:4px;border:1px solid var(--cb-line);border-radius:12px;background:var(--cb-paper,#fff);max-height:220px;overflow:auto;position:absolute;top:100%;left:0;right:0;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.sc-results li{padding:8px 10px;border-radius:8px;cursor:pointer;font-weight:400}.sc-results li:hover{background:var(--cb-float)}.sc-results small{color:var(--cb-muted)}
+.sc-suggest{margin-top:14px;padding:16px 18px}.sc-suggest h2{font-size:15px;margin:0 0 8px}.sc-suggest h2 span{font-size:12.5px;font-weight:400}
+.sc-suggest ul{list-style:none;margin:0;padding:0}.sc-suggest li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--cb-line)}
+.sc-suggest li small{display:block;color:var(--cb-muted);font-size:12px}.sc-suggest .sc-warn{color:#b54708}
+.sc-list{display:grid;gap:10px;margin-top:14px}.sc-call{padding:16px 18px}
+.sc-call header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.sc-call header strong{display:block;font-size:15px}.sc-call header .ws-muted{font-size:12.5px}
+.sc-call details>summary{cursor:pointer;color:var(--cb-muted);font-size:13px;margin-top:8px}.sc-call .sc-form{padding:12px 0 0}
+.ws-cc-followup pre{white-space:pre-wrap;font:inherit;font-size:13px;margin:8px 0 0}
+@media (max-width:720px){.sc-suggest li{flex-direction:column;align-items:flex-start}.sc-form{grid-template-columns:1fr 1fr}}
+.ws-panel>.ws-tabs,.ws-panel>.ws-toolbar,.ws-panel>.ws-page-head{flex-shrink:0}
+.sc-form textarea.ws-input{height:auto;min-height:110px;padding:10px 12px}
+.sc-list,.sc-suggest,.sc-call{flex-shrink:0}
+.sc-call header .sc-chip{white-space:nowrap;flex-shrink:0}

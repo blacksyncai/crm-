@@ -3,14 +3,18 @@
 namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Webkul\Activity\Models\Activity;
 use Webkul\Admin\Traits\ScopesMailAccess;
 use Webkul\Contact\Models\PersonProxy;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Models\Communication;
+use Webkul\Workspace\Platform\SalesCalls;
+use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\CallRecords;
 
 class ConversationController extends Controller
@@ -22,7 +26,7 @@ class ConversationController extends Controller
      */
     public function __construct(protected EmailRepository $emailRepository) {}
 
-    public const CHANNELS = ['all' => 'Everything', 'calls' => 'Calls', 'missed' => 'Missed', 'voicemail' => 'Voicemail', 'texts' => 'Texts', 'email' => 'Email'];
+    public const CHANNELS = ['all' => 'Everything', 'sales' => 'Sales calls', 'calls' => 'Calls', 'missed' => 'Missed', 'voicemail' => 'Voicemail', 'texts' => 'Texts', 'email' => 'Email'];
 
     /**
      * Every conversation in one feed: calls, voicemails and texts (with recordings, AI summaries and
@@ -34,6 +38,9 @@ class ConversationController extends Controller
 
         if ($channel === 'email') {
             return $this->emails();
+        }
+        if ($channel === 'sales') {
+            return $this->salesCalls();
         }
 
         $ids = $this->authorizedUserIds();
@@ -100,6 +107,94 @@ class ConversationController extends Controller
             ],
             'canEdit' => bouncer()->hasPermission('workspace.edit'),
         ]);
+    }
+
+    /** Sales and discovery calls the person had themselves, with a result, notes and a drafted follow-up. */
+    protected function salesCalls(): View
+    {
+        $sales = app(SalesCalls::class);
+        $result = array_key_exists((string) request('result'), SalesCalls::RESULTS) ? request('result') : '';
+        $calls = $sales->list($this->authorizedUserIds(), $result, trim((string) request('q')));
+        $all = $sales->list($this->authorizedUserIds());
+
+        return view('workspace::conversations.sales', [
+            'calls' => $calls, 'result' => $result, 'filters' => request()->only(['q']), 'channel' => 'sales',
+            'counts' => ['sales' => $all->whereNull('result')->count()],
+            'resultCounts' => $all->countBy('result'),
+            'suggestions' => bouncer()->hasPermission('workspace.edit') ? rescue(fn () => $sales->suggestions($this->emailQuery(['inbox'])), collect(), false) : collect(),
+            'open' => (int) request('call'),
+            'canEdit' => bouncer()->hasPermission('workspace.edit'),
+        ]);
+    }
+
+    public function storeSalesCall(): RedirectResponse
+    {
+        $data = $this->salesCallData() + request()->validate(['organization_id' => 'nullable|integer|exists:organizations,id', 'person_id' => 'nullable|integer|exists:persons,id',
+            'occurred_at' => 'nullable|date', 'duration_minutes' => 'nullable|integer|min:1|max:600', 'source_email_id' => 'nullable|integer']);
+        abort_if(empty($data['organization_id']) && empty($data['person_id']), 422, 'Choose the lead or contact this call was with.');
+        $this->assertCanSeeLead($data['organization_id'] ?? DB::table('persons')->where('id', $data['person_id'])->value('organization_id'));
+        $id = app(SalesCalls::class)->create($data, auth()->guard('user')->id());
+
+        return redirect()->route('admin.workspace.conversations.index', ['channel' => 'sales', 'call' => $id])->with('success', 'Sales call logged. It shows on the lead too.');
+    }
+
+    public function updateSalesCall(int $id): RedirectResponse|JsonResponse
+    {
+        $this->salesCall($id);
+        app(SalesCalls::class)->update($id, $this->salesCallData());
+
+        return request()->expectsJson() ? response()->json(['ok' => true]) : back()->with('success', 'Sales call saved.');
+    }
+
+    /** Draft (never send) a follow-up from the call notes. */
+    public function draftSalesFollowUp(int $id): JsonResponse
+    {
+        $call = $this->salesCall($id);
+        $text = app(SalesCalls::class)->draftFollowUp($call, auth()->guard('user')->user()->name);
+        app(SalesCalls::class)->update($id, ['follow_up' => $text]);
+
+        return response()->json(['follow_up' => $text]);
+    }
+
+    /** Put the follow-up in Inbox › Jarvis drafts to review and send from there. Nothing is sent here. */
+    public function salesFollowUpToDrafts(int $id): RedirectResponse
+    {
+        $call = $this->salesCall($id);
+        abort_if(trim($call->follow_up) === '', 422, 'Write or draft the follow-up first.');
+        abort_unless($call->email, 422, ($call->person ?: 'This contact').' has no email address in the CRM.');
+        $record = app(RecordRepository::class)->getModel()->newQuery()->create([
+            'kind' => 'jarvis_draft', 'organization_id' => $call->organization_id, 'user_id' => auth()->guard('user')->id(), 'status' => 'pending',
+            'title' => Str::limit('Following up on our call', 250, ''),
+            'data' => ['to' => $call->email, 'to_name' => $call->person, 'lead' => $call->organization, 'lead_url' => $call->organization_id ? route('admin.workspace.leads.view', $call->organization_id) : null,
+                'subject' => 'Following up on our call', 'body' => $call->follow_up, 'instruction' => 'Follow-up from the sales call on '.$call->at?->format('M j')],
+        ]);
+        $extra = json_decode((string) DB::table('activities')->where('id', $id)->value('additional'), true) ?: [];
+        DB::table('activities')->where('id', $id)->update(['additional' => json_encode($extra + ['draft_record_id' => $record->id])]);
+
+        return redirect()->route('admin.workspace.inbox.index', ['view' => 'jarvis', 'draft' => $record->id])->with('success', 'Follow-up is in your drafts. Review it and send it from here.');
+    }
+
+    protected function salesCallData(): array
+    {
+        return request()->validate([
+            'title' => 'nullable|string|max:250', 'result' => 'nullable|in:'.implode(',', array_keys(SalesCalls::RESULTS)), 'call_kind' => 'nullable|in:discovery,demo,closing,follow_up,other',
+            'notes' => 'nullable|string|max:40000', 'follow_up' => 'nullable|string|max:20000', 'recording_url' => 'nullable|url:https|max:1000',
+        ]);
+    }
+
+    protected function salesCall(int $id): object
+    {
+        $row = Activity::query()->where('type', 'call')->where('additional', 'like', '%"sales_call":true%')->with('user')->findOrFail($id);
+        $ids = $this->authorizedUserIds();
+        abort_if($ids !== null && ! in_array($row->user_id, $ids), 404);
+
+        return app(SalesCalls::class)->decorate(collect([$row]))->first();
+    }
+
+    protected function assertCanSeeLead($organizationId): void
+    {
+        $ids = $this->authorizedUserIds();
+        abort_if($organizationId && $ids !== null && ! DB::table('organizations')->where('id', $organizationId)->whereIn('user_id', $ids)->exists(), 404);
     }
 
     /** BlackSync AI calls the viewer may see: their team's, or with a contact at a company they may see. */

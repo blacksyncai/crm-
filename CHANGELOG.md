@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Conversations › Sales calls: log discovery and sales calls with a result (Closed, Follow up, Not closed, No show), notes, a recording link and a follow-up email draft (AI-written when available, moved to Inbox › Jarvis drafts, never sent). Calls found in meeting-notes and booking emails (Bubbles, Fathom, Cal.com…) are suggested with the notes filled in. Each call shows on the lead.
+
 * [feature] Wholesaling for real estate workspaces (hidden in every other workspace; Real Estate › Property data has the on/off switch):
   - Cash buyers with buy boxes (zips, states, property types, price range, funding) and a reliability score that drops when a buyer backs out.
   - Wholesale deals: a Wholesaling pipeline (New seller lead → Contacted → Appointment → Offer made → Under contract → Dispositions → Assigned → Closed), contract terms with the assignment fee, and a 48-hour due-diligence countdown that starts when a deal reaches Under contract.

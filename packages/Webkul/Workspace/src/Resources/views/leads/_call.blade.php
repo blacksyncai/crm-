@@ -13,7 +13,7 @@
     <header class="ws-cc-head">
         <span class="ws-cc-icon {{ $isAi ? 'is-ai' : '' }} {{ $call['missed'] ? 'is-missed' : '' }}">@include('workspace::partials.icon', ['name' => $isAi ? 'sparkles' : ($call['missed'] ? 'phone-missed' : 'phone'), 'size' => 15])</span>
         <div class="ws-cc-title">
-            <strong>{{ $call['direction'] === 'inbound' ? 'Inbound' : 'Outbound' }} {{ $isAi ? 'AI call' : 'call' }}{{ $who ? ' · '.$who : '' }}</strong>
+            <strong>@if ($call['sales'] ?? false){{ $call['title'] }}@else{{ $call['direction'] === 'inbound' ? 'Inbound' : 'Outbound' }} {{ $isAi ? 'AI call' : 'call' }}{{ $who ? ' · '.$who : '' }}@endif</strong>
             <span class="ws-cc-meta">
                 <span>{{ $call['agent'] ? ($isAi ? $call['agent'] : 'by '.$call['agent']) : $call['source_label'] }}</span>
                 @if ($call['seconds'])<span>{{ \Webkul\Workspace\Services\CallRecords::duration($call['seconds']) }}</span>@endif
@@ -57,6 +57,13 @@
     @endif
     @if ($call['evidence'])
         <blockquote class="ws-cc-quote">“{{ \Illuminate\Support\Str::limit(str_replace("\n", ' ', $call['evidence']), 240) }}”</blockquote>
+    @endif
+
+    @if (($call['sales'] ?? false) && ($call['follow_up'] !== '' || $variant !== 'timeline'))
+        <div class="ws-cc-facts">
+            @if ($call['follow_up'] !== '')<details class="ws-cc-sec ws-cc-followup"><summary>@include('workspace::partials.icon', ['name' => 'mail', 'size' => 13]) Follow-up drafted</summary><pre>{{ $call['follow_up'] }}</pre></details>@endif
+            <a class="ws-cc-fact" href="{{ $call['sales_url'] }}">@include('workspace::partials.icon', ['name' => 'arrow-right', 'size' => 13]) Edit result, notes and follow-up</a>
+        </div>
     @endif
 
     @if ($call['type'] === 'communication' && $variant !== 'timeline')
