@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Login no longer fails with a server error after a deploy: a startup job ran as root and left cache folders the web server could not write to. It now runs as the web user, and storage ownership is fixed again before the server starts.
 * [feature] Settings → API: one visible page for the CRM's API. It creates, names, shows once, copies and revokes REST API keys (read or read+write, one year) and BlackSync app tokens. It shows the base URLs (REST /api/v1, BlackSync app /api/blacksync/v1, MCP /mcp), every endpoint with curl examples, and a "Connect blacksync.si" section with the token steps. Jarvis knows the page and opens it when asked about the API.
 * [fix] Jarvis voice on iPhone: the level meter's audio context is now made and resumed on the tap (Safari kept it paused, so it read silence and threw the recording away after 8 s); a flat meter switches to tap-to-stop, quiet speech isn't discarded (after 10 s it is still sent), lower thresholds for iPhone mic levels, and "I heard you but couldn't make out the words" instead of silently giving up. Transcription replies say which engine did it (engine / X-Transcriber), and a Deepgram answer is final.
 * [feature] Workspace colour palette (Mono, Pastel, Ocean, Sage) is set by an admin for the whole workspace and saved on the server; everyone in it, invited people included, sees that palette and can't change it. Light or dark stays each person's own.

@@ -84,7 +84,7 @@ run_forever() {
 }
 
 if [ "${RUN_WORKERS:-true}" = "true" ]; then
-    php artisan workspace:assets --limit=100 >/dev/null 2>&1 || true
+    su -s /bin/sh www-data -c "cd /var/www/html && php artisan workspace:assets --limit=100" >/dev/null 2>&1 || true
     run_forever "php artisan queue:work --queue=dialer-imports --sleep=2 --tries=3 --timeout=120 --max-time=3600" &
     run_forever "php artisan queue:work --queue=mail-history --sleep=3 --tries=3 --timeout=120 --max-time=3600" &
     run_forever "php artisan queue:work --queue=enrichment --sleep=3 --tries=2 --timeout=90 --max-time=3600" &
@@ -93,5 +93,8 @@ if [ "${RUN_WORKERS:-true}" = "true" ]; then
     run_forever "php artisan queue:work --queue=tenants --sleep=3 --tries=2 --timeout=900 --max-time=3600" &
     run_forever "php artisan schedule:work" &
 fi
+
+# Anything above that ran as root must not leave cache folders the web server cannot write to.
+chown -R www-data:www-data storage bootstrap/cache
 
 exec apache2-foreground
