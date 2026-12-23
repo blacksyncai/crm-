@@ -49,7 +49,7 @@ class SyncHealth
 
     protected function row(string $group, string $name, string $state, $lastOk, ?string $error = null, string $detail = ''): array
     {
-        return ['group' => $group, 'name' => $name, 'state' => $state, 'last_ok' => $lastOk ? Carbon::parse($lastOk) : null, 'error' => $error ? mb_substr($error, 0, 300) : null, 'detail' => $detail];
+        return ['group' => $group, 'name' => $name, 'state' => $state, 'last_ok' => $lastOk ? Carbon::parse($lastOk) : null, 'error' => $error ? mb_substr($error, 0, 900) : null, 'detail' => $detail];
     }
 
     protected function scheduler(): array
@@ -65,14 +65,17 @@ class SyncHealth
     {
         $pending = Schema::hasTable('jobs') ? DB::table('jobs')->count() : 0;
         $oldest = $pending ? DB::table('jobs')->min('created_at') : null;
+        $stuckJobs = $oldest ? DB::table('jobs')->where('created_at', '<', now()->subMinutes(15)->timestamp)->get(['queue', 'payload', 'attempts', 'reserved_at']) : collect();
         $failed = Schema::hasTable('failed_jobs') ? DB::table('failed_jobs')->where('failed_at', '>=', now()->subDay())->count() : 0;
-        $lastFail = $failed ? DB::table('failed_jobs')->orderByDesc('id')->first(['exception', 'failed_at']) : null;
-        $stuck = $oldest && Carbon::createFromTimestamp((int) $oldest)->lt(now()->subMinutes(15));
-        $state = $stuck ? 'down' : ($failed ? 'warn' : 'up');
+        // What is failing: grouped by job, with the first line of its latest error. Never the payload's data.
+        $byJob = $failed ? DB::table('failed_jobs')->where('failed_at', '>=', now()->subDay())->orderByDesc('id')->limit(2000)->get(['payload', 'exception'])
+            ->groupBy(fn ($f) => class_basename((string) (json_decode((string) $f->payload, true)['displayName'] ?? 'Unknown job')))
+            ->map(fn ($g, $job) => $job.' ×'.$g->count().': '.mb_substr(trim(strtok((string) $g->first()->exception, "\n")), 0, 180))->sortByDesc(fn ($line) => (int) preg_replace('/.*×(\d+).*/s', '$1', $line))->take(4)->values() : collect();
+        $state = $stuckJobs->isNotEmpty() ? 'down' : ($failed ? 'warn' : 'up');
+        $stuckLine = $stuckJobs->isNotEmpty() ? $stuckJobs->count().' job'.($stuckJobs->count() === 1 ? ' has' : 's have').' waited over 15 minutes ('.$stuckJobs->map(fn ($j) => class_basename((string) (json_decode((string) $j->payload, true)['displayName'] ?? 'job')).' on "'.$j->queue.'"'.($j->reserved_at ? ', running' : ''))->unique()->implode('; ').').' : null;
+        $error = collect([$stuckLine, $byJob->isNotEmpty() ? 'Failed in 24h: '.$byJob->implode(' · ') : null])->filter()->implode(' ');
 
-        return [$this->row('System', 'Job queue', $state, $state === 'up' ? now() : null,
-            $stuck ? 'Jobs have waited over 15 minutes: the queue worker may be stopped.' : ($lastFail ? $failed.' failed in the last 24 hours. Last: '.strtok((string) $lastFail->exception, "\n") : null),
-            $pending.' waiting · '.$failed.' failed in 24h')];
+        return [$this->row('System', 'Job queue', $state, $state === 'up' ? now() : null, $error ?: null, $pending.' waiting · '.$failed.' failed in 24h')];
     }
 
     protected function connections(): array
@@ -165,14 +168,14 @@ class SyncHealth
         foreach ($configured as $provider => [$name, $on]) {
             $log = DB::table('re_provider_usage')->where('provider', $provider);
             $lastOk = (clone $log)->where('status', 'ok')->max('created_at');
-            $lastBad = (clone $log)->whereNotIn('status', ['ok', 'blocked'])->orderByDesc('id')->first(['status', 'created_at']);
+            $lastBad = (clone $log)->whereNotIn('status', ['ok', 'blocked'])->orderByDesc('id')->first(['status', 'endpoint', 'created_at']);
             $failingNow = $lastBad && (! $lastOk || Carbon::parse($lastBad->created_at)->gt(Carbon::parse($lastOk)));
             if (! $on && ! $lastOk && ! $lastBad) {
                 continue;
             }
             $state = ! $on ? 'off' : ($failingNow ? 'down' : 'up');
             $rows[] = $this->row('Real estate data', $name, $state, $lastOk,
-                $failingNow ? 'Last request failed ('.$lastBad->status.') '.Carbon::parse($lastBad->created_at)->diffForHumans().'.' : null,
+                $failingNow ? 'Last request ('.$lastBad->endpoint.') failed: '.$lastBad->status.', '.Carbon::parse($lastBad->created_at)->diffForHumans().'.' : null,
                 $lastOk || $lastBad ? 'Used on request, not on a schedule.' : 'Set up; not used yet. Used on request, not on a schedule.');
         }
 
