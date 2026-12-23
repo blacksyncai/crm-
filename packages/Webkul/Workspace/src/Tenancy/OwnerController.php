@@ -5,7 +5,12 @@ namespace Webkul\Workspace\Tenancy;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
+use Webkul\Workspace\Mail\InvitationMail;
+use Webkul\Workspace\Repositories\InvitationRepository;
 
 /**
  * BlackSync owner console: every workspace, a way to create one for a client, and a way to step inside a workspace
@@ -66,6 +71,55 @@ class OwnerController extends Controller
         ProvisionTenant::dispatch($tenant->id);
 
         return redirect()->route('admin.workspace.owner')->with('success', $tenant->name.' is being set up. It shows "Ready" in a minute; then open it to work inside. Nothing was sent to '.$tenant->owner_email.'.');
+    }
+
+    /**
+     * Invite someone into a workspace. By default nothing is emailed: the join link is shown here to copy and send
+     * yourself. Ticking "Email the invite" sends BlackSync's standard invitation email.
+     */
+    public function invite(int $id)
+    {
+        $this->ensureOwner();
+        $tenant = $this->tenancy->central()->table('workspace_tenants')->find($id);
+        abort_unless($tenant && $tenant->ready_at && ! in_array($tenant->status, ['failed', 'deleted', 'provisioning'], true), 422, 'That workspace is not ready yet.');
+        $data = request()->validate(['email' => 'required|email|max:190', 'role' => 'required|in:admin,member', 'send' => 'nullable|boolean']);
+        $email = mb_strtolower(trim($data['email']));
+        $member = $this->tenancy->central()->table('workspace_tenant_members')->whereRaw('LOWER(email) = ?', [$email])->first();
+        if ($member && (int) $member->tenant_id !== (int) $tenant->id) {
+            throw ValidationException::withMessages(['email' => 'This email already belongs to another BlackSync workspace.']);
+        }
+        $sender = auth()->guard('user')->user()->name;
+        $result = $this->tenancy->run($this->tenancy->find($tenant->slug), function () use ($email, $data, $sender) {
+            if (DB::table('users')->whereRaw('LOWER(email) = ?', [$email])->where('status', 1)->exists()) {
+                return ['url' => route('admin.session.create'), 'existing' => true, 'sent' => false];
+            }
+            $roles = DB::table('roles')->orderBy('id')->get(['id', 'permission_type']);
+            $role = $data['role'] === 'admin' ? $roles->firstWhere('permission_type', 'all') : ($roles->firstWhere('permission_type', '!=', 'all') ?? $roles->first());
+            $adminId = DB::table('users as u')->join('roles as r', 'r.id', '=', 'u.role_id')->where('r.permission_type', 'all')->where('u.status', 1)->orderBy('u.id')->value('u.id');
+            $repository = app(InvitationRepository::class);
+            $repository->getModel()->newQuery()->where('email', $email)->whereNull('accepted_at')->delete();
+            $token = Str::random(48);
+            $invitation = $repository->create(['email' => $email, 'role_id' => $role->id, 'view_permission' => 'global', 'token' => hash('sha256', $token),
+                'invited_by' => $adminId, 'expires_at' => now()->addDays((int) config('workspace.invitations.expires_days', 7))]);
+            $url = route('admin.workspace.join.show', ['token' => $token] + $this->tenancy->query());
+            $sent = false;
+            if (! empty($data['send'])) {
+                try {
+                    Mail::send(new InvitationMail($invitation, $url, $sender));
+                    $sent = true;
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            }
+
+            return ['url' => $url, 'existing' => false, 'sent' => $sent];
+        });
+        Log::info('Owner console: invite for workspace '.$tenant->slug.($result['sent'] ? ' (emailed)' : ' (link only)'));
+        $message = $result['existing']
+            ? $email.' already has access to '.$tenant->name.'. They sign in at this link with that email.'
+            : ($result['sent'] ? 'Invite emailed to '.$email.'. The link is below too.' : 'Invite made for '.$email.'. Nothing was emailed: copy the link and send it yourself. It works for 7 days.');
+
+        return redirect()->route('admin.workspace.owner')->with('success', $message)->with('invite_link', ['url' => $result['url'], 'workspace' => $tenant->name]);
     }
 
     /** Step inside a workspace as its owner. A banner inside offers the way back. */

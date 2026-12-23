@@ -9,6 +9,7 @@ use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
 use Webkul\Lead\Models\Lead;
 use Webkul\Workspace\Ai\AgentActions;
+use Webkul\Workspace\Ai\AgentBrain;
 use Webkul\Workspace\Ai\AgentInsights;
 use Webkul\Workspace\Ai\Mistral;
 
@@ -165,4 +166,29 @@ it('summarizes a lead\'s history without the AI model', function () {
     $data = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'Summarize the history of '.$org->name])->assertOk()->json();
     expect($data['type'])->toBe('brief')->and($data['reply'])->toContain($org->name)
         ->and($data['sections'][0]['items'][0]['title'])->toContain('Met at the dental expo');
+});
+
+it('creates a pipeline from a confirmed Jarvis card, only for admins', function () {
+    $card = app(AgentActions::class)->propose('create_pipeline', ['name' => 'Wholesale Deals', 'stages' => "1. New seller lead\n2. Appointment\nOffer made, Under contract\nWon", 'won' => 'Closed', 'user' => getDefaultAdmin()], null, '');
+    $fields = collect($card['fields'])->mapWithKeys(fn ($f) => [$f['name'] => $f['value']])->all();
+    expect($card['title'])->toBe('Create a pipeline')->and($fields['stages'])->toBe("New seller lead\nAppointment\nOffer made\nUnder contract")
+        ->and(DB::table('lead_pipelines')->where('name', 'Wholesale Deals')->exists())->toBeFalse();
+
+    $before = DB::table('lead_pipelines')->where('is_default', 1)->value('id');
+    act('create_pipeline', ['make_default' => 'no'] + $fields)->assertOk();
+    $id = DB::table('lead_pipelines')->where('name', 'Wholesale Deals')->value('id');
+    expect(DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $id)->orderBy('sort_order')->pluck('name')->all())
+        ->toBe(['New seller lead', 'Appointment', 'Offer made', 'Under contract', 'Closed', 'Lost'])
+        ->and(DB::table('lead_pipelines')->where('is_default', 1)->value('id'))->toBe($before);
+    act('create_pipeline', ['make_default' => 'no'] + $fields)->assertStatus(422);
+    DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $id)->delete();
+    DB::table('lead_pipelines')->where('id', $id)->delete();
+});
+
+it('greets a brand-new account as its setup guide', function () {
+    test()->actingAs(getDefaultAdmin(), 'user');
+    $brain = app(AgentBrain::class);
+    expect((fn () => $this->setupGuide(true))->call($brain))->toContain('brand new')->toContain('create_pipeline')->toContain('import_csv')
+        ->and((fn () => $this->setupGuide(false))->call($brain))->not->toContain('brand new')->toContain('Pipelines in this account');
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index'))->assertOk()->assertSee('"newAccount":'.(AgentBrain::newAccount() ? 'true' : 'false'), false);
 });

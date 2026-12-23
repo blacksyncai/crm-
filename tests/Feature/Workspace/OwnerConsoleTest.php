@@ -62,3 +62,20 @@ it('shows each workspace its own pipelines on Home, not BlackSync\'s', function 
     $built = file_get_contents(glob(public_path('build/assets/dashboard-*.js'))[0] ?? '');
     expect($built)->not->toContain('Inbound / Front Desk AI')->not->toContain('SMB Sales');
 });
+
+it('makes an invite link for a workspace without emailing it', function () {
+    Mail::fake();
+    $provisioner = app(Provisioner::class);
+    $tenant = $provisioner->register('Owner Invite Co', uniqid('inv-').'@owner.test', 'I Owner', ['onboarding' => ['industry' => 'wholesaling']]);
+    $provisioner->provision(app(Tenancy::class)->central()->table('workspace_tenants')->find($tenant->id));
+    $this->actingAs(getDefaultAdmin(), 'user');
+
+    $this->post(route('admin.workspace.owner.invite', $tenant->id), ['email' => 'partner@owner.test', 'role' => 'member'])->assertRedirect(route('admin.workspace.owner'))
+        ->assertSessionHas('invite_link', fn ($l) => str_contains($l['url'], '/join/') && str_contains($l['url'], 'ws='.$tenant->slug));
+    Mail::assertNothingSent();
+    expect(app(Tenancy::class)->run(app(Tenancy::class)->find($tenant->slug), fn () => DB::table('workspace_invitations')->where('email', 'partner@owner.test')->count()))->toBe(1)
+        ->and(DB::table('workspace_invitations')->where('email', 'partner@owner.test')->count())->toBe(0);
+
+    // The owner already has an account there: they just sign in.
+    $this->post(route('admin.workspace.owner.invite', $tenant->id), ['email' => $tenant->owner_email, 'role' => 'admin'])->assertSessionHas('success', fn ($m) => str_contains($m, 'already has access'));
+});

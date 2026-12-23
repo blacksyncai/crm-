@@ -24,7 +24,7 @@ use Webkul\Workspace\Services\TaskBoard;
  */
 class AgentBrain
 {
-    protected const MAX_CARDS = 10;
+    protected const MAX_CARDS = 15;
 
     protected const MAX_DRAFTS = 5;
 
@@ -152,6 +152,7 @@ class AgentBrain
             'In this CRM, a "lead" is a company (organization); a "deal" (opportunity) belongs to a contact at a lead. Ids in tool results are the only valid ids: never invent one.',
             '',
             'How you work:',
+            '- One spoken request often holds several jobs ("add Acme, log my call with them and set a follow-up for Friday"). Work out every part first, do all the lookups, then prepare a card for each change in the same answer, so the person can press Confirm all once. Never stop after the first part or ask permission to continue; ask only when something you need is truly missing.',
             '- For anything about the CRM, use the tools to look things up first; never guess names, numbers or dates. Chain several tools when a request has several steps, and do every step the person asked for.',
             '- For the history with a lead ("did we ever talk to them", "who reached out first", "what did they say"), call email_history: it reads every synced email and calendar meeting with their people, company domain and names, including leads moved over from an old CRM. Quote dates and who wrote.',
             '- For deals in the wrong stage ("what should move", "clean up the pipeline"), call stage_suggestions. You never move deals yourself: give the suggestions with their evidence and point to the approval page, where the person approves them in one go.',
@@ -168,6 +169,7 @@ class AgentBrain
             '- Your replies are spoken aloud and shown as captions, so write like you talk: plain text, short sentences, no headings, tables, bold or markdown. Use "- " bullets only when listing several records.',
             '- Greetings and small talk ("hey", "how are you", "thanks"): answer warmly and briefly in one or two sentences, like a friendly colleague, and ask what they would like to work on, or offer a few ideas. Do not call tools and do not list records or a briefing unless they ask.',
             '- Match the length to the ask: one to three sentences for simple questions; longer only when they ask for detail, a list, a plan or research. Lead with the answer. Mention the cards you prepared in one sentence.',
+            $this->setupGuide(),
             $memories->isNotEmpty() ? "\nWhat ".$this->user->name." asked you to remember:\n- ".$memories->implode("\n- ") : null,
             $here ? "\nThe person is looking at: ".$here : null,
         ], fn ($line) => $line !== null));
@@ -220,6 +222,7 @@ class AgentBrain
         'reports' => ['admin.workspace.reports.index', [], 'Reports'],
         'real_estate' => ['admin.workspace.real_estate.index', [], 'Real Estate'],
         'settings' => ['admin.workspace.settings.index', [], 'Settings'],
+        'import_csv' => ['admin.settings.data_transfer.imports.create', [], 'CSV import'],
         'lead' => ['admin.workspace.leads.view', [], 'Lead'],
     ];
 
@@ -277,7 +280,7 @@ class AgentBrain
             ]),
             $fn('recent_activity', 'Calls, notes, meetings, tasks and emails logged recently across the CRM, newest first.', ['days' => $int('Default 7'), 'type' => $str('Only this type', ['call', 'note', 'meeting', 'task', 'email']), 'limit' => $int('Default 20')]),
             $fn('crm_report', 'Ready-made numbers: pipeline by stage, won deals, calls logged, new leads.', ['report' => $str('Which report', ['pipeline', 'won', 'calls', 'new_leads', 'closing_soon', 'overdue']), 'days' => $int('Period in days, default 7')], ['report']),
-            $fn('propose_change', 'Prepare a change as a card the person checks and confirms. Actions: create_lead (values: name, contact_name, email, phone, deal_title, value), update_lead (lead_id; name, status), create_contact (lead_id; contact_name, email, phone, job_title), update_contact (lead_id; contact_name, email, phone, job_title), add_note (lead_id; note), log_call (lead_id; contact_name, summary, direction inbound|outbound), create_deal (lead_id; deal_title, value, close_date, contact_name), update_deal (lead_id; deal_title, stage, value, close_date), schedule_follow_up (lead_id when the lead exists; for a lead created in the same request, no lead_id and values.lead_name = its exact name; kind task|call|meeting, title, date YYYY-MM-DD, time HH:MM), update_task (task_id; date, time, done yes|no; lead_id optional).', [
+            $fn('propose_change', 'Prepare a change as a card the person checks and confirms. Actions: create_lead (values: name, contact_name, email, phone, deal_title, value), update_lead (lead_id; name, status), create_contact (lead_id; contact_name, email, phone, job_title), update_contact (lead_id; contact_name, email, phone, job_title), add_note (lead_id; note), log_call (lead_id; contact_name, summary, direction inbound|outbound), create_deal (lead_id; deal_title, value, close_date, contact_name), update_deal (lead_id; deal_title, stage, value, close_date), schedule_follow_up (lead_id when the lead exists; for a lead created in the same request, no lead_id and values.lead_name = its exact name; kind task|call|meeting, title, date YYYY-MM-DD, time HH:MM), update_task (task_id; date, time, done yes|no; lead_id optional), create_pipeline (values: name, stages as a list in order without Won/Lost, won, lost, make_default yes|no; admins only).', [
                 'action' => $str('The change', AgentActions::ACTIONS),
                 'lead_id' => $int('The lead it is for, when it is for one'),
                 'values' => ['type' => 'object', 'description' => 'The values for the card, by the keys listed for the action', 'additionalProperties' => true],
@@ -585,7 +588,11 @@ class AgentBrain
         if (! empty($a['lead_id']) && ! $lead) {
             return ['error' => 'No lead with that id that this person can see.'];
         }
-        $values = array_filter((array) ($a['values'] ?? []), fn ($v) => is_scalar($v));
+        $raw = (array) ($a['values'] ?? []);
+        if (is_array($raw['stages'] ?? null)) {
+            $raw['stages'] = implode("\n", array_filter($raw['stages'], 'is_scalar'));
+        }
+        $values = array_filter($raw, fn ($v) => is_scalar($v));
         $text = implode('. ', array_map(fn ($v) => (string) $v, $values));
         $proposal = $this->actions->propose($action, $values + ['user' => $this->user], $lead, $text);
         if (isset($proposal['error'])) {
@@ -760,5 +767,33 @@ class AgentBrain
         Cache::add($key, 0, now()->addDays(3));
         Cache::increment($key, $this->tokens);
         logger()->info('Jarvis run', ['user' => $this->user->id, 'tokens' => $this->tokens, 'cards' => count($this->cards), 'steps' => count($this->steps)]);
+    }
+
+    /**
+     * A brand-new or nearly empty account: Jarvis welcomes them and helps set it up instead of reporting that nothing is there.
+     */
+    protected function setupGuide(?bool $new = null): ?string
+    {
+        $new ??= self::newAccount();
+        $pipelines = DB::table('lead_pipelines as p')->orderByDesc('p.is_default')->get(['p.id', 'p.name', 'p.is_default'])->map(fn ($p) => $p->name.($p->is_default ? ' (main)' : '').': '
+            .DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $p->id)->orderBy('sort_order')->pluck('name')->implode(' → '));
+        $lines = ["\nPipelines in this account:\n- ".$pipelines->implode("\n- ")];
+        if ($new) {
+            $leads = DB::table('organizations')->count();
+            $import = bouncer()->hasPermission('settings.data_transfer.imports.create') ? route('admin.settings.data_transfer.imports.create') : null;
+            $lines[] = "\nThis account is brand new: ".$leads.' leads and no deals yet. You are their setup guide. Never open with "I don\'t see any leads" or apologise for an empty CRM; that is expected.'
+                .' Welcome them, say in a sentence that there is not much here yet because they just got started, and offer to help set it up:'
+                .' (1) bring in their leads from a CSV'.($import ? ' (open_page with page "import_csv")' : '').' or add a few by voice with create_lead cards;'
+                .' (2) set up their pipeline: ask what they sell and how a deal moves for them, suggest stages that fit their business, then prepare it with propose_change create_pipeline for them to Confirm;'
+                .' (3) connect their email and calendar in Settings. Ask one question at a time and keep it short.';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /** Fewer than 5 leads and no deals: a fresh account to set up. */
+    public static function newAccount(): bool
+    {
+        return DB::table('organizations')->count() < 5 && ! DB::table('leads')->exists();
     }
 }

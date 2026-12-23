@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -80,7 +81,7 @@ class AgentController extends Controller
             try {
                 $response = Http::withHeaders(['Authorization' => 'Token '.$key])->timeout(30)
                     ->withBody(file_get_contents($file->getRealPath()), $type ?: 'application/octet-stream')
-                    ->post('https://api.deepgram.com/v1/listen?'.http_build_query(array_filter(['model' => config('workspace.voice.deepgram_model', 'nova-3'), 'smart_format' => 'true', 'language' => $language])));
+                    ->post('https://api.deepgram.com/v1/listen?'.http_build_query(array_filter(['model' => config('workspace.voice.deepgram_model', 'nova-3'), 'smart_format' => 'true', 'language' => $language])).'&'.$this->keyterms());
                 $text = $response->successful() ? trim((string) $response->json('results.channels.0.alternatives.0.transcript')) : null;
                 if (! $response->successful()) {
                     logger()->warning('Deepgram transcription failed', ['status' => $response->status()]);
@@ -264,5 +265,17 @@ class AgentController extends Controller
         $done = $this->actions->perform($request['action'], $input, $this->currentUser(), $this->authorizedUserIds());
 
         return response()->json(['ok' => true] + $done);
+    }
+
+    /** Names Deepgram should expect (nova-3 keyterm prompting): Jarvis, BlackSync, the person's newest leads and the pipelines. */
+    protected function keyterms(): string
+    {
+        $terms = collect(['Jarvis', 'BlackSync'])
+            ->merge(rescue(fn () => DB::table('organizations')->orderByDesc('updated_at')->limit(40)->pluck('name'), collect(), false))
+            ->merge(rescue(fn () => DB::table('lead_pipelines')->pluck('name'), collect(), false))
+            ->map(fn ($t) => trim(preg_replace('/\s*\(.*\)$/', '', (string) $t)))
+            ->filter(fn ($t) => $t !== '' && mb_strlen($t) <= 40 && preg_match('/\p{L}/u', $t))->unique()->take(50);
+
+        return $terms->map(fn ($t) => 'keyterm='.rawurlencode($t))->implode('&');
     }
 }

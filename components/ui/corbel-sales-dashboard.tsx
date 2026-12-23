@@ -1535,7 +1535,7 @@ const INPUT = "cb-input";
 function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave, toast, team }: {
   theme: CorbelTheme; palette: CorbelPalette;
   onTheme: (t: CorbelTheme, el?: HTMLElement | null) => void; onPalette: (p: CorbelPalette) => void;
-  owner: string; store: string; onSave: (v: { name: string; store: string }) => void;
+  owner: string; workspace?: string|null; store: string; onSave: (v: { name: string; store: string }) => void;
   toast: (t: string) => void; team: Member[];
 }) {
   const [tab, setTab] = useState<SetTab>("profile");
@@ -3008,7 +3008,7 @@ function BlackSyncLiveDashboard({data}: {data: import('./blacksync-live-dashboar
       </motion.header>
       <main className="cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-10 lg:pl-[104px] lg:pr-7">
         <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-7 gap-y-3"><RiseTitle text="Dashboard"/><div className="cb-live-tabs cb-live-subtabs"><a href="#" aria-current="page">Overview</a>{[...data.pipelines].sort((a,b)=>b.count-a.count).slice(0,3).map(p=><a key={p.id} href={data.links.opportunities+'?pipeline='+p.id}>{p.name}</a>)}</div><a href={data.links.leads} className="cb-live-count"><span className="cb-ping"/>{num(data.leads)} companies</a></div>
-        <motion.div className="mb-5 flex flex-wrap items-center justify-between gap-3" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} transition={{duration:.6}}><p className="cb-muted text-[13px]">Welcome back, {data.owner.split(' ')[0]}. Here’s how your business is doing.</p><div className="flex gap-2"><a className="cb-btn" href={data.links.opportunities}><Kanban size={16}/>Open pipeline</a><button className="cb-btn cb-btn-ink" onClick={exportData}>{exported?<Check size={16}/>:<Download size={16}/>}Export</button></div></motion.div>
+        <motion.div className="mb-5 flex flex-wrap items-center justify-between gap-3" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} transition={{duration:.6}}><p className="cb-muted text-[13px]">{data.workspace?<>Welcome back. Here’s how {data.workspace} is doing.</>:<>Welcome back, {data.owner.split(' ')[0]}. Here’s how your business is doing.</>}</p><div className="flex gap-2"><a className="cb-btn" href={data.links.opportunities}><Kanban size={16}/>Open pipeline</a><button className="cb-btn cb-btn-ink" onClick={exportData}>{exported?<Check size={16}/>:<Download size={16}/>}Export</button></div></motion.div>
         <div className="@container"><div className="grid grid-cols-12 gap-4 max-sm:gap-3">
           <section aria-label="Key figures" className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
             <KpiTile i={0} tone="sky" label="Open pipeline" tip="Total value of open opportunities." value={data.openValue} format={currency} note={`${num(data.openCount)} open opportunities`} more="See pipeline" onMore={()=>go(data.links.opportunities)}><MiniBars values={data.months.slice(-3).map(month=>month.value)} delay={.45}/></KpiTile>

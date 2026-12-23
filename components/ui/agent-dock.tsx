@@ -16,7 +16,7 @@ interface Mention { kind: string; name: string; label: string; detail: string | 
  * The CRM agent, docked in a corner of every page. It briefs, drafts and proposes;
  * the person sends, deletes and spends from the CRM's own screens.
  */
-export interface AgentDockConfig { briefUrl: string; askUrl: string; streamUrl?: string; actUrl?: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; tasksUrl: string; userName: string; aiReady: boolean }
+export interface AgentDockConfig { briefUrl: string; askUrl: string; streamUrl?: string; actUrl?: string; speakUrl?: string; transcribeUrl?: string | null; serverListen?: boolean; voice?: boolean; tasksUrl: string; newAccount?: boolean; userName: string; aiReady: boolean }
 
 interface Item { title: string; detail: string; url: string | null; lead_id?: number; prompt?: string; prompt_label?: string; external?: boolean }
 interface Section { key: string; title: string; items: Item[]; actions?: { label: string; prompt: string }[] }
@@ -189,7 +189,8 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const recognition = React.useRef<Recognition | null>(null);
   const recorder = React.useRef<{ rec: MediaRecorder; stream: MediaStream; timers: number[]; ctx?: AudioContext } | null>(null);
   // On iPhone, Safari's speech recognition is unreliable: record and transcribe on the server instead.
-  const useRecorder = !!config.transcribeUrl && canRecord && (isIOS || !Recognizer);
+  // With Deepgram on the server, every browser records and sends the clip: far more accurate than built-in recognition.
+  const useRecorder = !!config.transcribeUrl && canRecord && (isIOS || !Recognizer || !!config.serverListen);
   const micAvailable = useRecorder || !!Recognizer;
   const audio = React.useRef<HTMLAudioElement | null>(null);
   const spokenBy = React.useRef(false);
@@ -430,7 +431,9 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     const first = config.userName.split(' ')[0] || 'there';
     const hour = new Date().getHours();
     const hello = hour < 5 ? `Hey ${first}, burning the midnight oil?` : hour < 12 ? `Good morning, ${first}! How's it going?` : hour < 18 ? `Hey ${first}, how's it going?` : `Good evening, ${first}! How's your day been?`;
-    const text = `${hello} What can I help you with today, or want a few ideas?`;
+    const text = config.newAccount
+      ? `Hey ${first}, welcome to Jarvis! Your account is brand new, so there's not much here yet. I can get you set up: bring in your leads from a CSV, or tell me how your deals move and I'll build your pipeline. Where do you want to start?`
+      : `${hello} What can I help you with today, or want a few ideas?`;
     const greetingId = uid();
     setThread((t) => [...t, { id: greetingId, from: 'agent', type: 'answer', text }]);
     if (voiceOn) { liveRef.current = greetingId; speak(text); } else after('speaking', 1600);
@@ -496,7 +499,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     const chunks: Blob[] = [];
     rec.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
     rec.onstop = () => { if (rec.ondataavailable) void transcribe(new Blob(chunks, { type: rec.mimeType || type || 'audio/mp4' })); };
-    const timers: number[] = [window.setTimeout(() => stopMic(), 30000)];
+    const timers: number[] = [window.setTimeout(() => stopMic(), config.serverListen ? 60000 : 30000)];
     const entry: { rec: MediaRecorder; stream: MediaStream; timers: number[]; ctx?: AudioContext } = { rec, stream, timers };
     recorder.current = entry;
     // Stop by itself after 1.6 s of quiet once you've spoken.
@@ -506,16 +509,22 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
       ctx.createMediaStreamSource(stream).connect(analyser);
       const buf = new Uint8Array(analyser.fftSize);
-      let spoke = false; let quietSince = 0;
+      // End of speech: loudness against the room's own noise floor, so a quiet room or a noisy one both work,
+      // and a thinking pause mid-sentence (under ~1.8 s) doesn't cut you off.
+      let spoke = false; let quietSince = 0; let floor = 6; let voiced = 0;
       const tick = () => {
         if (recorder.current !== entry) return;
         analyser.getByteTimeDomainData(buf);
-        let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+        let sum = 0; let peak = 0; for (const v of buf) { const d = Math.abs(v - 128); sum += d * d; peak = Math.max(peak, d); }
+        const rms = Math.sqrt(sum / buf.length);
         level.current = Math.min(1, peak / 50);
         const now = performance.now();
-        if (peak > 18) { spoke = true; quietSince = now; } else if (spoke && now - quietSince > 1600) { level.current = 0; stopMic(); return; }
+        const loud = rms > Math.max(4, floor * 2.2) || peak > Math.max(18, floor * 5);
+        if (!loud) floor = floor * 0.95 + rms * 0.05;
+        if (loud) { voiced += 1; if (voiced >= 2) spoke = true; quietSince = now; }
+        else if (spoke && now - quietSince > (config.serverListen ? 1800 : 1600)) { level.current = 0; stopMic(); return; }
         else if (!spoke && convoRef.current && now - quietSince > 8000) { level.current = 0; setConvo(false); stopMic(true); return; }
-        timers.push(window.setTimeout(tick, 120));
+        timers.push(window.setTimeout(tick, 80));
       };
       quietSince = performance.now(); tick();
     } catch { /* no level meter: tap to stop, or the 30 s limit */ }

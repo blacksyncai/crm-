@@ -4,6 +4,11 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Owner console invites: each workspace has "Invite", which makes a join link (admin or team member) to copy and send yourself; emailing it is an opt-in box. Someone who already has access gets the sign-in link.
+* [fix] Home's greeting in a client workspace names the workspace ("Here's how Blackridge Property Group is doing") instead of the signed-in user's first name.
+* [feature] Jarvis for new accounts: a welcome that offers to set the account up instead of reporting an empty CRM; it offers a CSV import (it can open the import page), adding leads by voice, and building the pipeline from how they describe their deals, as a "Create a pipeline" card to Confirm (admins only, stages one per line, optional main pipeline).
+* [feature] Jarvis listening: with Deepgram set, every browser records and transcribes with Deepgram nova-3 (not only iPhone), with your lead and pipeline names as keyterms, and end of speech judged against the room's own noise so short thinking pauses don't cut you off (60 s limit).
+* [feature] Jarvis does every part of a multi-part spoken request in one answer (up to 12 steps and 15 cards, with Confirm all).
 * [feature] Owner console (crm.blacksync.ai/owner, BlackSync admins only): every workspace with its type, owner, status, users, companies, deals and pipelines; create a workspace for a client (its own industry pipeline, no email sent); open a workspace as its owner to set it up before inviting the client, with a "Back to BlackSync" banner while inside.
 * [fix] Workspace scoping: Home's pipeline tabs were hard-coded to BlackSync's "SMB Sales" and "Inbound / Front Desk AI" in every workspace; they now show each workspace's own pipelines. New workspaces start with a pipeline for the industry they picked (Real Estate Wholesaling added), made their default. The Inbound board is BlackSync's only: an empty copy an earlier migration added to client workspaces is taken out (never one holding deals), and client website forms land in their own default pipeline.
 * [feature] Jarvis speech-to-text uses Deepgram (nova-3) first when DEEPGRAM_API_KEY is set, then Mistral, then Cartesia. BlackSync's workspace only.

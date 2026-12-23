@@ -32,12 +32,12 @@ use Webkul\Workspace\Services\TaskBoard;
  */
 class AgentActions
 {
-    public const ACTIONS = ['create_lead', 'update_lead', 'create_contact', 'update_contact', 'add_note', 'log_call', 'create_deal', 'update_deal', 'schedule_follow_up', 'update_task'];
+    public const ACTIONS = ['create_lead', 'update_lead', 'create_contact', 'update_contact', 'add_note', 'log_call', 'create_deal', 'update_deal', 'schedule_follow_up', 'update_task', 'create_pipeline'];
 
     public const TITLES = [
         'create_lead' => 'Create a lead', 'update_lead' => 'Update the lead', 'create_contact' => 'Add a contact',
         'update_contact' => 'Update a contact', 'add_note' => 'Add a note', 'log_call' => 'Log a call',
-        'create_deal' => 'Create a deal', 'update_deal' => 'Update a deal', 'schedule_follow_up' => 'Schedule a follow-up', 'update_task' => 'Reschedule or complete a task',
+        'create_deal' => 'Create a deal', 'update_deal' => 'Update a deal', 'schedule_follow_up' => 'Schedule a follow-up', 'update_task' => 'Reschedule or complete a task', 'create_pipeline' => 'Create a pipeline',
     ];
 
     /** Actions that work on an existing lead. */
@@ -141,6 +141,13 @@ class AgentActions
                 $this->field('time', 'Time (optional)', 'time', preg_match('/^\d{1,2}:\d{2}$/', $v('time')) ? $v('time') : ''),
                 $this->field('done', 'Mark done', 'select', in_array(Str::lower($v('done')), ['1', 'yes', 'true'], true) ? 'yes' : 'no', true, [['value' => 'no', 'label' => 'No, keep it open'], ['value' => 'yes', 'label' => 'Yes, it\'s done']]),
             ],
+            'create_pipeline' => [
+                $this->field('name', 'Pipeline name', 'text', mb_substr($v('name') ?: $v('pipeline'), 0, 80), true),
+                $this->field('stages', 'Stages, one per line, in order', 'textarea', implode("\n", $this->stageList($values['stages'] ?? '')), true),
+                $this->field('won', 'Won stage', 'text', $v('won') ?: 'Won', true),
+                $this->field('lost', 'Lost stage', 'text', $v('lost') ?: 'Lost', true),
+                $this->field('make_default', 'Make it the main pipeline', 'select', in_array(Str::lower($v('make_default')), ['0', 'no', 'false'], true) ? 'no' : 'yes', true, [['value' => 'yes', 'label' => 'Yes, use it on the board and Home'], ['value' => 'no', 'label' => 'No, add it alongside']]),
+            ],
             'schedule_follow_up' => [
                 $this->field('kind', 'Type', 'select', in_array($v('kind'), ['call', 'meeting'], true) ? $v('kind') : (Str::contains(Str::lower($text), 'meeting') ? 'meeting' : (! Str::contains(Str::lower($text), 'remind') && preg_match('/\b(call|ring|phone)\b/i', $text) ? 'call' : 'task')), true,
                     [['value' => 'task', 'label' => 'Task'], ['value' => 'call', 'label' => 'Call'], ['value' => 'meeting', 'label' => 'Meeting']]),
@@ -187,6 +194,31 @@ class AgentActions
 
         return DB::transaction(function () use ($action, $user, $lead, $url, $check, $ownerIds) {
             switch ($action) {
+                case 'create_pipeline':
+                    abort_unless($user->role?->permission_type === 'all', 403, 'Only an admin can create pipelines.');
+                    $data = $check(['name' => 'required|string|max:80', 'stages' => 'required|string|max:2000', 'won' => 'required|string|max:60', 'lost' => 'required|string|max:60', 'make_default' => 'required|in:yes,no']);
+                    $stages = $this->stageList($data['stages']);
+                    abort_if(count($stages) < 1 || count($stages) > 15, 422, 'Give between 1 and 15 stages, one per line.');
+                    abort_if(DB::table('lead_pipelines')->where('name', trim($data['name']))->exists(), 422, 'A pipeline with that name already exists.');
+                    $id = DB::table('lead_pipelines')->insertGetId(['name' => trim($data['name']), 'is_default' => 0, 'rotten_days' => 30, 'created_at' => now(), 'updated_at' => now()]);
+                    $order = 1;
+                    $codes = [];
+                    foreach ($stages as $stage) {
+                        $code = Str::slug($stage) ?: 'stage-'.$order;
+                        $code = in_array($code, $codes, true) || in_array($code, ['won', 'lost'], true) ? $code.'-'.$order : $code;
+                        $codes[] = $code;
+                        DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $id, 'name' => $stage, 'code' => $code, 'sort_order' => $order, 'probability' => min(90, $order * 15)]);
+                        $order++;
+                    }
+                    DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $id, 'name' => trim($data['won']), 'code' => 'won', 'sort_order' => $order++, 'probability' => 100]);
+                    DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $id, 'name' => trim($data['lost']), 'code' => 'lost', 'sort_order' => $order, 'probability' => 0]);
+                    if ($data['make_default'] === 'yes') {
+                        DB::table('lead_pipelines')->where('id', '!=', $id)->update(['is_default' => 0]);
+                        DB::table('lead_pipelines')->where('id', $id)->update(['is_default' => 1]);
+                    }
+
+                    return ['message' => 'Created the '.trim($data['name']).' pipeline with '.count($stages).' stages plus '.trim($data['won']).' and '.trim($data['lost']).'.', 'url' => route('admin.workspace.opportunities.index', ['pipeline' => $id])];
+
                 case 'create_lead':
                     $data = $check(['name' => 'required|string|max:255|unique:organizations,name', 'contact_name' => 'nullable|string|max:255', 'contact_email' => 'nullable|email|max:255', 'contact_phone' => 'nullable|string|max:50', 'deal_title' => 'nullable|string|max:255', 'deal_value' => 'nullable|numeric|min:0']);
                     $org = $this->newOrganization($data['name'], $user->id);
@@ -495,5 +527,14 @@ class AgentActions
         $rest = trim($rest, " ,;:.-\t\n");
 
         return $rest === '' ? '' : Str::ucfirst($rest);
+    }
+
+    /** Stage names from a list or text (one per line, or separated by commas or arrows). */
+    protected function stageList(mixed $stages): array
+    {
+        $items = is_array($stages) ? $stages : preg_split('/\r?\n|,|→|->|;/u', (string) $stages);
+
+        return collect($items)->map(fn ($x) => mb_substr(trim(preg_replace('/^\s*(\d+[.)]|[-*•])\s*/u', '', is_scalar($x) ? (string) $x : '')), 0, 60))
+            ->filter()->reject(fn ($x) => in_array(Str::lower($x), ['won', 'lost'], true))->unique()->take(15)->values()->all();
     }
 }

@@ -811,3 +811,8 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-owner-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:end}
 .ws-owner-form .ws-muted{grid-column:1/-1;margin:0}
 .ws-owner-list .ws-table td{vertical-align:top}
+.ws-owner-invite{margin-top:6px}
+.ws-owner-invite>summary{list-style:none;cursor:pointer;display:inline-flex}
+.ws-owner-invite form{display:grid;gap:6px;margin-top:6px;min-width:220px}
+.ws-owner-link{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ws-owner-link .ws-input{flex:1;min-width:280px}

@@ -8,6 +8,7 @@ use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Workspace\Platform\AttentionMetrics;
 use Webkul\Workspace\Platform\SalesSchedule;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 class DashboardMetrics
 {
@@ -37,7 +38,7 @@ class DashboardMetrics
             'schedule' => app(SalesSchedule::class)->data($ids),
             'calendarUrl' => route('admin.workspace.calendar.index'),
             'activity' => $activity,
-            'owner' => $user->name, 'currency' => config('app.currency', 'USD'),
+            'owner' => $user->name, 'workspace' => app(Tenancy::class)->current()?->name, 'currency' => config('app.currency', 'USD'),
             'leads' => (clone $organizations)->count(),
             'contacts' => app(PersonRepository::class)->getModel()->newQuery()->when($ids !== null, fn ($query) => $query->whereIn('user_id', $ids))->count(),
             'openCount' => (clone $open)->count(), 'openValue' => (float) (clone $open)->sum('lead_value'),

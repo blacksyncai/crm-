@@ -184,7 +184,7 @@ it('transcribes with Deepgram first when its key is set', function () {
         ->post(route('admin.workspace.agent.transcribe'), ['audio' => $audio, 'language' => 'en'], ['Accept' => 'application/json'])
         ->assertOk()->assertJsonPath('text', 'show me my hot leads');
 
-    Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://api.deepgram.com/v1/listen?') && str_contains($r->url(), 'model=nova-3') && $r->header('Authorization')[0] === 'Token test-deepgram');
+    Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://api.deepgram.com/v1/listen?') && str_contains($r->url(), 'model=nova-3') && str_contains($r->url(), 'keyterm=Jarvis') && $r->header('Authorization')[0] === 'Token test-deepgram');
     Http::assertNotSent(fn ($r) => str_contains($r->url(), 'mistral'));
 });
 

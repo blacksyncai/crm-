@@ -431,4 +431,5 @@ Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->
 Route::get('owner', [OwnerController::class, 'index'])->name('admin.workspace.owner');
 Route::post('owner/workspaces', [OwnerController::class, 'store'])->name('admin.workspace.owner.store');
 Route::post('owner/workspaces/{id}/open', [OwnerController::class, 'enter'])->whereNumber('id')->name('admin.workspace.owner.enter');
+Route::post('owner/workspaces/{id}/invite', [OwnerController::class, 'invite'])->whereNumber('id')->name('admin.workspace.owner.invite');
 Route::post('owner/leave', [OwnerController::class, 'leave'])->name('admin.workspace.owner.leave');
