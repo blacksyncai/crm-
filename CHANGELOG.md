@@ -5,6 +5,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 ## **v2.2.9 (Upcoming)**
 
 * [fix] Website forms: the CRM made a new "Web3Forms (website emails)" connection every time the forms page loaded, because a JSON text match never matched on MySQL. It lost track of which submissions were already leads and never added new ones on its own. The lookup now reads the JSON properly, and a migration merges the copies into one, keeping a backup of each removed row. The same spacing flaw is fixed where it hid BlackSync AI calls (lead summary, inbound/outbound, Conversations), booked meetings in email memory, and the "has email" contact filter.
+* [feature] Jarvis hands-free: a Hands-free switch in Jarvis's header keeps him listening after every reply with no taps. Pages he opens, and with hands-free on the pages you open, load inside a persistent shell instead of reloading the browser, so his mic and voice carry on across pages and the browser never asks for another tap. The address bar, title and Back button follow the page.
 * [fix] Inbound events that need a person to decide (for example a phone that matches several contacts) now show that reason instead of "Processing failed". They no longer mark the whole connection as broken or retry on their own.
 * [fix] Pipeline cards: Note, Task and Email started from a deal card now link to that deal. The Email button only shows when the contact has an email address. Website form submissions read as fields instead of raw JSON, and the email composer has its own From row.
 

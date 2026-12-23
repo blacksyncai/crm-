@@ -749,3 +749,13 @@ details.sc-suggest>summary{cursor:pointer;list-style:none}details.sc-suggest>sum
 details.sc-suggest>summary h2{display:inline-flex;align-items:center;gap:8px;margin:0}details.sc-suggest>summary h2::after{content:"▾";font-size:12px;color:var(--cb-muted);transition:transform .15s}
 details.sc-suggest[open]>summary h2::after{transform:rotate(180deg)}details.sc-suggest[open]>summary{margin-bottom:8px}
 .ws-event-fields{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:6px 0 0;font-size:13px}.ws-event-fields dt{color:var(--cb-muted)}.ws-event-fields dd{margin:0;overflow-wrap:anywhere}
+
+/* Persistent shell: pages Jarvis opens load in #ws-stage so his mic and voice never stop. The top page keeps Jarvis and the phone. */
+.ws-staged #ws-agent{display:none!important}
+#ws-stage{position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:900;background:var(--cb-bg,#fff);display:none}
+html.ws-stage-on #ws-stage{display:block}html.ws-stage-on body{overflow:hidden}
+html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
+#ws-agent{position:relative;z-index:1000}
+.ws-agent-headbtns .ws-agent-hf{display:inline-flex;align-items:center;gap:6px;width:auto;white-space:nowrap;padding:0 12px;border-radius:999px;font-size:11.5px;font-weight:600;color:#fff;background:#ffffff1f;border:1px solid #ffffff33}
+.ws-agent-headbtns .ws-agent-hf[aria-pressed=true]{background:#16a34a;border-color:#22c55e}
+.ws-agent-hf i{width:7px;height:7px;border-radius:50%;background:#ffffff80}.ws-agent-hf[aria-pressed=true] i{background:#fff;box-shadow:0 0 0 3px #ffffff40}

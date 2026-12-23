@@ -39,6 +39,55 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 type Recognition = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
 const Recognizer = (typeof window !== 'undefined' ? ((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition) : undefined) as (new () => Recognition) | undefined;
 const VOICE_KEY = 'ws-jarvis-voice';
+const HANDS_FREE_KEY = 'ws-jarvis-hands-free';
+
+/**
+ * Open a CRM page without reloading this one: it loads in a full-screen frame (#ws-stage) while Jarvis stays on the
+ * top page, so his mic and voice keep going and the browser never asks for another tap. The address bar follows.
+ */
+export function stageTo(href: string): boolean {
+  try {
+    const target = new URL(href, location.origin);
+    if (target.origin !== location.origin || window.top !== window.self) return false;
+    let frame = document.getElementById('ws-stage') as HTMLIFrameElement | null;
+    const framed = new URL(target.href); framed.searchParams.set('stage', '1');
+    if (!frame) {
+      frame = document.createElement('iframe');
+      frame.id = 'ws-stage'; frame.title = 'CRM page';
+      frame.addEventListener('load', () => {
+        try {
+          const w = frame!.contentWindow!;
+          if (w.location.href === 'about:blank') return;
+          const now = new URL(w.location.href);
+          // Signed out or sent outside the CRM: leave the shell and go there for real.
+          if (!now.pathname.startsWith('/admin') || now.pathname.startsWith('/admin/login')) { now.searchParams.delete('stage'); location.href = now.href; return; }
+          now.searchParams.delete('stage');
+          history.replaceState({ wsStage: now.href }, '', now.href);
+          document.title = w.document.title;
+          // Links that leave for another tab or site still open as usual; the rest stay in the frame.
+          w.document.querySelectorAll('a[href]').forEach((a) => {
+            const link = a as HTMLAnchorElement;
+            if (link.target === '_top' || link.target === '_parent') link.target = '';
+          });
+        } catch { /* cross-origin: nothing to follow */ }
+      });
+      frame.src = framed.href;
+      history.pushState({ wsStage: target.href }, '', target.href);
+      document.body.appendChild(frame);
+      window.addEventListener('popstate', (event) => {
+        const state = event.state as { wsStage?: string } | null;
+        if (state?.wsStage) document.documentElement.classList.add('ws-stage-on');
+        else document.documentElement.classList.remove('ws-stage-on');
+      });
+    } else {
+      frame.contentWindow?.location.assign(framed.href);
+    }
+    document.documentElement.classList.add('ws-stage-on');
+    return true;
+  } catch {
+    return false;
+  }
+}
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 // iPhone, iPad (which reports itself as a Mac with touch), and every iOS browser, which all run on Safari's engine.
 const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -156,6 +205,38 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     voice.current?.say(text);
   }, []);
 
+  const [handsFree, setHandsFree] = React.useState(() => { try { return localStorage.getItem(HANDS_FREE_KEY) === '1'; } catch { return false; } });
+  const handsFreeRef = React.useRef(handsFree);
+  React.useEffect(() => { handsFreeRef.current = handsFree; try { localStorage.setItem(HANDS_FREE_KEY, handsFree ? '1' : '0'); } catch { /* ignore */ } }, [handsFree]);
+  const toggleHandsFree = () => {
+    voice.current?.unlock();
+    if (handsFree) { setHandsFree(false); setConvo(false); hush(); stopMic(true); return; }
+    setHandsFree(true);
+    if (!voiceOn) { setVoiceOn(true); try { localStorage.setItem(VOICE_KEY, '1'); } catch { /* ignore */ } }
+    if (micAvailable && !hearing && !busy) listen();
+  };
+  // Hands-free: pages you open yourself also load in the shell, so the conversation carries on.
+  React.useEffect(() => {
+    if (!handsFree || !open) return;
+    const click = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!link || link.closest('#ws-agent') || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+      const url = new URL(link.href, location.href);
+      if (url.origin !== location.origin || !url.pathname.startsWith('/admin') || url.pathname.includes('logout') || (url.pathname === location.pathname && url.hash)) return;
+      if (stageTo(url.href)) event.preventDefault();
+    };
+    document.addEventListener('click', click);
+    return () => document.removeEventListener('click', click);
+  }, [handsFree, open]);
+  // After a real reload the browser wants one gesture before it plays sound again: the first tap or key anywhere resumes.
+  React.useEffect(() => {
+    if (!handsFree || !open) return;
+    const resume = () => { voice.current?.unlock(); if (micAvailable && !recognition.current && !recorder.current && !voice.current?.busy) listen(); };
+    document.addEventListener('pointerdown', resume, { once: true, capture: true });
+    return () => document.removeEventListener('pointerdown', resume, { capture: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const toggleVoice = () => { voice.current?.unlock(); setVoiceOn((on) => { const next = !on; try { localStorage.setItem(VOICE_KEY, next ? '1' : '0'); } catch { /* ignore */ } if (!next) { hush(); setFace('idle'); } return next; }); };
   const openDock = () => { voice.current?.unlock(); setOpen(true); };
 
@@ -486,14 +567,14 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     if (!open || busy || speaking || mic !== 'off') return;
     if (navTo.current) {
       const url = navTo.current; navTo.current = null;
-      const t = window.setTimeout(() => { try { sessionStorage.setItem(OPEN_KEY, '1'); sessionStorage.setItem(NAV_KEY, '1'); } catch { /* ignore */ } location.href = url; }, 500);
+      const t = window.setTimeout(() => { if (stageTo(url)) return; try { sessionStorage.setItem(OPEN_KEY, '1'); sessionStorage.setItem(NAV_KEY, '1'); } catch { /* ignore */ } location.href = url; }, 500);
       return () => window.clearTimeout(t);
     }
-    if (!convo || !micAvailable) return;
-    const t = window.setTimeout(() => { if (convoRef.current && !voice.current?.busy) listen(); }, 650);
+    if (!(convo || handsFree) || !micAvailable) return;
+    const t = window.setTimeout(() => { if ((convoRef.current || handsFreeRef.current) && !voice.current?.busy && !field.current?.value.trim()) listen(); }, 650);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, busy, speaking, mic, convo, thread.length]);
+  }, [open, busy, speaking, mic, convo, handsFree, thread.length]);
 
   // Arrived on a page Jarvis opened: say so, and keep listening if this was a hands-free conversation.
   React.useEffect(() => {
@@ -555,7 +636,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
 
   const openDraft = (draft: Draft) => {
     try { sessionStorage.setItem('ws-agent-draft', JSON.stringify({ path: new URL(draft.lead_url, location.origin).pathname, to: draft.to, subject: draft.subject, body: draft.body })); } catch { /* ignore */ }
-    location.assign(draft.lead_url + '#agent-draft');
+    if (!stageTo(draft.lead_url + '#agent-draft')) location.assign(draft.lead_url + '#agent-draft');
   };
 
   const chips = [
@@ -625,7 +706,8 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
                 <span aria-live="polite"><i className={'ws-agent-dot is-' + (mic === 'blocked' ? 'error' : face)} />{MIC_LABEL[mic] || (STATE_LABEL[face] ?? 'Working')}</span>
               </div>
               <div className="ws-agent-headbtns">
-                {convo && <button type="button" className="ws-agent-stop" onClick={() => { setConvo(false); hush(); stopMic(true); }} aria-label="End the conversation" title="Hands-free is on: I listen again after each reply. Tap to end.">End</button>}
+                {micAvailable && <button type="button" className="ws-agent-hf" onClick={toggleHandsFree} aria-pressed={handsFree} title={handsFree ? 'Hands-free is on: I keep listening after every reply, even when we change pages. Tap to turn off.' : 'Turn on hands-free: talk without tapping, across pages.'}><i />Hands-free</button>}
+                {convo && !handsFree && <button type="button" className="ws-agent-stop" onClick={() => { setConvo(false); hush(); stopMic(true); }} aria-label="End the conversation" title="Hands-free is on: I listen again after each reply. Tap to end.">End</button>}
                 {speaking && <button type="button" className="ws-agent-stop" onClick={hush} aria-label="Stop talking" title="Stop (Esc)"><Square size={11} fill="currentColor" />Stop</button>}
                 <button type="button" onClick={toggleVoice} aria-pressed={voiceOn} aria-label={voiceOn ? 'Stop reading replies aloud' : 'Read replies aloud'} title={voiceOn ? 'Voice on' : 'Voice off'}>{voiceOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
                 <button type="button" onClick={() => setOpen(false)} aria-label="Close Jarvis"><X size={16} /></button>
@@ -660,7 +742,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
               rows={1}
               value={input}
               maxLength={2000}
-              placeholder={mic === 'listening' ? 'Listening… tap ■ when you\'re done' : mic === 'transcribing' ? 'Turning that into text…' : 'Ask Jarvis, or tell me what to draft…'}
+              placeholder={mic === 'listening' ? (handsFree ? 'Listening… just talk, I answer when you pause' : 'Listening… tap ■ when you\'re done') : mic === 'transcribing' ? 'Turning that into text…' : 'Ask Jarvis, or tell me what to draft…'}
               aria-label="Message Jarvis"
               onChange={(e) => typing(e.target.value)}
               onBlur={() => { if (!busy && face === 'listening') setFace('idle'); }}

@@ -49,3 +49,7 @@ it('holds a submission whose phone matches several contacts, says why, and keeps
     expect($event->refresh()->status)->toBe('retry')->and($event->error)->toContain('Multiple matching contacts')
         ->and(DB::table('workspace_connections')->where('id', $connection->id)->value('status'))->toBe('connected');
 });
+
+it('renders a page for the Jarvis shell without a second Jarvis', function () {
+    $this->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index', ['stage' => 1]))->assertOk()->assertSee('ws-staged', false);
+});
