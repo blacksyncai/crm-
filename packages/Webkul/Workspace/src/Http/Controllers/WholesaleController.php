@@ -5,9 +5,12 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Webkul\Workspace\RealEstate\BuyerFinder;
 use Webkul\Workspace\RealEstate\PropertySearch;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
+use Webkul\Workspace\RealEstate\Providers\ProviderException;
+use Webkul\Workspace\RealEstate\Providers\Registry;
 use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\RecordRepository;
 
@@ -142,6 +145,90 @@ class WholesaleController extends Controller
 
         return view('workspace::real-estate.buyers', ['buyers' => $buyers, 'types' => PropertySearch::TYPES, 'funding' => Wholesaling::FUNDING,
             'canEdit' => bouncer()->hasPermission('workspace.real_estate.edit')]);
+    }
+
+    /** Investor buyers found in a ZIP's purchase records. Shows the last scan for free; scanning again is one RentCast request. */
+    public function findBuyers()
+    {
+        $zip = preg_replace('/\D/', '', (string) request('zip'));
+        $scan = null;
+        if (strlen($zip) === 5) {
+            $row = DB::table('workspace_records')->where('external_key', 're_buyer_scan:'.$zip)->first();
+            $scan = $row ? json_decode((string) $row->data, true) + ['updated_at' => $row->updated_at] : null;
+        }
+        $saved = DB::table('re_buyers')->pluck('name')->flip();
+        $recent = DB::table('workspace_records')->where('kind', 're_buyer_scan')->latest('updated_at')->limit(8)->get(['title', 'external_key', 'updated_at']);
+
+        return view('workspace::real-estate.find-buyers', ['zip' => $zip, 'scan' => $scan, 'saved' => $saved, 'recent' => $recent,
+            'rentcast' => Registry::configured('rentcast'), 'used' => Registry::usedThisMonth('rentcast'), 'limit' => Registry::monthlyLimit('rentcast'),
+            'canEdit' => bouncer()->hasPermission('workspace.real_estate.edit')]);
+    }
+
+    public function scanBuyers()
+    {
+        $zip = request()->validate(['zip' => 'required|digits:5'])['zip'];
+        try {
+            $result = app(BuyerFinder::class)->scan($zip, (bool) request('fresh'));
+        } catch (ProviderException $e) {
+            return redirect()->route('admin.workspace.real_estate.buyers.find', ['zip' => $zip])->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('admin.workspace.real_estate.buyers.find', ['zip' => $zip])
+            ->with('success', count($result['buyers']).' investor buyers found in '.$result['sales'].' recent sales in '.$zip.'.');
+    }
+
+    public function saveFoundBuyers()
+    {
+        $data = request()->validate(['zip' => 'required|digits:5', 'keys' => 'required|array|min:1', 'keys.*' => 'string|size:32']);
+        $scan = json_decode((string) DB::table('workspace_records')->where('external_key', 're_buyer_scan:'.$data['zip'])->value('data'), true) ?: [];
+        $chosen = collect($scan['buyers'] ?? [])->whereIn('key', $data['keys'])->all();
+        $n = app(BuyerFinder::class)->save($chosen, $this->currentUser()->id);
+
+        return back()->with('success', $n.' buyer'.($n === 1 ? '' : 's').' added to your cash buyer list.');
+    }
+
+    /** Import a buyer list (a PropStream, Excel or Google Sheets export saved as CSV). Columns are matched by their headers. */
+    public function importBuyers()
+    {
+        request()->validate(['file' => 'required|file|mimes:csv,txt|max:5120']);
+        $rows = array_map('str_getcsv', preg_split('/\r\n|\r|\n/', trim((string) file_get_contents(request()->file('file')->getRealPath()))));
+        $head = array_map(fn ($h) => Str::slug(preg_replace('/^\xEF\xBB\xBF/', '', (string) $h), '_'), array_shift($rows) ?: []);
+        $col = function (array $names) use ($head) {
+            foreach ($names as $n) {
+                if (($i = array_search($n, $head, true)) !== false) {
+                    return $i;
+                }
+            }
+
+            return null;
+        };
+        $map = ['name' => $col(['name', 'buyer', 'buyer_name', 'full_name', 'owner_name', 'owner_1_name', 'contact', 'contact_name']), 'first' => $col(['first_name', 'owner_1_first_name']),
+            'last' => $col(['last_name', 'owner_1_last_name']), 'company' => $col(['company', 'company_name', 'entity', 'llc']), 'email' => $col(['email', 'email_address', 'email_1']),
+            'phone' => $col(['phone', 'phone_number', 'mobile', 'cell', 'phone_1']), 'zips' => $col(['zips', 'zip_codes', 'zip', 'zip_code', 'buy_zips', 'areas']),
+            'states' => $col(['states', 'state']), 'types' => $col(['property_types', 'property_type', 'types']), 'min' => $col(['price_min', 'min_price', 'minimum']),
+            'max' => $col(['price_max', 'max_price', 'maximum', 'budget']), 'notes' => $col(['notes', 'note', 'comments'])];
+        abort_if($map['name'] === null && $map['first'] === null && $map['company'] === null && $map['email'] === null, 422, 'The file needs a name, company or email column.');
+        $cell = fn ($r, $k) => $map[$k] === null ? null : (trim((string) ($r[$map[$k]] ?? '')) ?: null);
+        $money = fn ($v) => $v === null ? null : ((int) preg_replace('/\D/', '', $v) ?: null);
+        $list = fn ($v) => $v === null ? [] : array_values(array_filter(array_map('trim', preg_split('/[,;|\/]+/', $v))));
+        $added = $skipped = 0;
+        foreach (array_slice($rows, 0, 5000) as $r) {
+            $name = $cell($r, 'name') ?: trim($cell($r, 'first').' '.$cell($r, 'last')) ?: $cell($r, 'company') ?: $cell($r, 'email');
+            $email = filter_var($cell($r, 'email'), FILTER_VALIDATE_EMAIL) ?: null;
+            if (! $name || DB::table('re_buyers')->where('name', Str::limit($name, 150, ''))->orWhere(fn ($q) => $email ? $q->where('email', $email) : $q->whereRaw('0=1'))->exists()) {
+                $skipped++;
+
+                continue;
+            }
+            DB::table('re_buyers')->insert(['name' => Str::limit($name, 150, ''), 'company' => Str::limit((string) $cell($r, 'company'), 150, '') ?: null, 'email' => $email,
+                'phone' => Str::limit((string) $cell($r, 'phone'), 50, '') ?: null, 'zips' => json_encode(array_values(array_filter($list($cell($r, 'zips')), fn ($z) => preg_match('/^\d{5}$/', $z)))),
+                'states' => json_encode(array_map('strtoupper', array_filter($list($cell($r, 'states')), fn ($s) => strlen($s) === 2))), 'property_types' => json_encode($list($cell($r, 'types'))),
+                'price_min' => $money($cell($r, 'min')), 'price_max' => $money($cell($r, 'max')), 'funding' => 'either', 'reliability' => 100, 'closed_count' => 0, 'backed_out_count' => 0,
+                'notes' => $cell($r, 'notes'), 'active' => true, 'user_id' => $this->currentUser()->id, 'created_at' => now(), 'updated_at' => now()]);
+            $added++;
+        }
+
+        return back()->with('success', "Imported {$added} buyer".($added === 1 ? '' : 's').($skipped ? ", skipped {$skipped} (already on the list or no name)" : '').'.');
     }
 
     public function storeBuyer()

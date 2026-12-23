@@ -401,6 +401,10 @@ Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->
     Route::post('distress', 'mark')->name('admin.workspace.real_estate.distress');
     Route::post('switch', 'toggle')->name('admin.workspace.real_estate.wholesale.switch');
     Route::post('rotation', 'rotation')->name('admin.workspace.real_estate.wholesale.rotation');
+    Route::get('buyers/find', 'findBuyers')->name('admin.workspace.real_estate.buyers.find');
+    Route::post('buyers/find', 'scanBuyers')->name('admin.workspace.real_estate.buyers.scan');
+    Route::post('buyers/found', 'saveFoundBuyers')->name('admin.workspace.real_estate.buyers.save_found');
+    Route::post('buyers/import', 'importBuyers')->name('admin.workspace.real_estate.buyers.import');
     Route::get('scout', 'scout')->name('admin.workspace.real_estate.scout');
     Route::post('scout', 'storeScout')->name('admin.workspace.real_estate.scout.store');
 });

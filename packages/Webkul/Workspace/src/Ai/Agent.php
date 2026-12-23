@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Contact\Models\Organization;
 use Webkul\Workspace\Platform\SalesSchedule;
+use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\NeedsReply;
 use Webkul\Workspace\Services\TaskBoard;
@@ -46,6 +47,7 @@ class Agent
             $this->section('missed', 'Missed calls to return', collect($schedule['calls']['missed'] ?? [])->map(fn ($c) => ['title' => $c['number'], 'detail' => 'Called '.$c['when'], 'url' => $c['lead_url']])->all()),
             $this->section('untouched', 'New leads nobody has touched', collect($schedule['untouched']['items'] ?? [])->map(fn ($l) => ['title' => $l['name'], 'detail' => 'Added '.$l['age'].($l['owner'] ? ' · '.$l['owner'] : ''), 'url' => $l['url']])->all()),
             $this->section('stale', 'Deals gone quiet (14+ days)', $this->staleDeals($ownerIds)),
+            $this->section('motivated', 'Motivated sellers to call', $this->motivatedSellers($ownerIds)),
             $this->section('connections', 'Connections that need you', $this->brokenConnections($user)),
         ]));
         $counts = collect($sections)->mapWithKeys(fn ($s) => [$s['key'] => count($s['items'])])->all();
@@ -160,6 +162,20 @@ class Agent
         })->values()->all();
     }
 
+    /** Wholesaling: properties scoring 50+ on seller motivation that nobody has turned into a deal yet. */
+    protected function motivatedSellers(?array $ownerIds): array
+    {
+        if (! rescue(fn () => Wholesaling::enabled(), false, false)) {
+            return [];
+        }
+
+        return DB::table('re_properties')->where('motivation', '>=', 50)->where('is_demo', false)->whereNull('opportunity_id')
+            ->when($ownerIds !== null, fn ($q) => $q->whereIn('user_id', $ownerIds ?: [0]))
+            ->orderByDesc('motivation')->orderByDesc('updated_at')->limit(5)->get(['id', 'address_line', 'city', 'state', 'motivation', 'list_count'])
+            ->map(fn ($p) => ['title' => trim($p->address_line.($p->city ? ', '.$p->city : '')), 'detail' => 'Motivation '.$p->motivation.($p->list_count >= 2 ? ' · on '.$p->list_count.' lists' : ''),
+                'url' => route('admin.workspace.real_estate.index', ['property' => $p->id])])->all();
+    }
+
     protected function staleDeals(?array $ownerIds): array
     {
         return DB::table('leads')
@@ -198,6 +214,7 @@ class Agent
             'untouched' => ['new lead nobody has touched', 'new leads nobody has touched'],
             'stale' => ['deal gone quiet', 'deals gone quiet'],
             'connections' => ['connection that needs you', 'connections that need you'],
+            'motivated' => ['motivated seller to call', 'motivated sellers to call'],
         ];
         $plain = collect($sections)->map(function ($s) use ($words) {
             $n = count($s['items']);

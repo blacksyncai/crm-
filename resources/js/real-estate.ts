@@ -668,6 +668,8 @@ function boot() {
   async function confirmDialog(title: string, body: string) { return (await formDialog(title, `<p>${body}</p>`, 'Continue')) !== null; }
 
   search();
+  const linked = Number(new URLSearchParams(location.search).get('property'));
+  if (linked) focus(linked, true);
 }
 
 function empty(): any { return { type: 'FeatureCollection', features: [] }; }

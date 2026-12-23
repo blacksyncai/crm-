@@ -147,7 +147,7 @@ return [
         'key' => 'workspace.real_estate', 'name' => 'Real Estate', 'sort' => 20,
         'route' => ['admin.workspace.real_estate.index', 'admin.workspace.real_estate.search', 'admin.workspace.real_estate.rows', 'admin.workspace.real_estate.area',
             'admin.workspace.real_estate.show', 'admin.workspace.real_estate.rent_benchmark', 'admin.workspace.real_estate.analyze', 'admin.workspace.real_estate.calculate', 'admin.workspace.real_estate.lists.index',
-            'admin.workspace.real_estate.wholesale', 'admin.workspace.real_estate.buyers', 'admin.workspace.real_estate.scout'],
+            'admin.workspace.real_estate.wholesale', 'admin.workspace.real_estate.buyers', 'admin.workspace.real_estate.scout', 'admin.workspace.real_estate.buyers.find'],
     ],
     [
         'key' => 'workspace.real_estate.edit', 'name' => 'Real Estate: save, look up and analyze properties', 'sort' => 1,
@@ -156,7 +156,7 @@ return [
             'admin.workspace.real_estate.analysis.store', 'admin.workspace.real_estate.analysis.status', 'admin.workspace.real_estate.lists.store', 'admin.workspace.real_estate.lists.add',
             'admin.workspace.real_estate.lists.remove', 'admin.workspace.real_estate.lists.delete', 'admin.workspace.real_estate.outreach.preview', 'admin.workspace.real_estate.outreach.draft',
             'admin.workspace.real_estate.sample.load', 'admin.workspace.real_estate.wholesale.terms', 'admin.workspace.real_estate.wholesale.buyer_status',
-            'admin.workspace.real_estate.wholesale.blast', 'admin.workspace.real_estate.buyers.store', 'admin.workspace.real_estate.buyers.update', 'admin.workspace.real_estate.distress', 'admin.workspace.real_estate.scout.store'],
+            'admin.workspace.real_estate.wholesale.blast', 'admin.workspace.real_estate.buyers.store', 'admin.workspace.real_estate.buyers.update', 'admin.workspace.real_estate.distress', 'admin.workspace.real_estate.scout.store', 'admin.workspace.real_estate.buyers.scan', 'admin.workspace.real_estate.buyers.save_found', 'admin.workspace.real_estate.buyers.import'],
     ],
     ['key' => 'workspace.real_estate.owners', 'name' => 'Real Estate: see owner names and mailing addresses', 'sort' => 2, 'route' => []],
     ['key' => 'workspace.real_estate.approve', 'name' => 'Real Estate: approve deal analyses', 'sort' => 3, 'route' => []],

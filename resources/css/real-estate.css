@@ -103,3 +103,10 @@ details.re-score-box{margin:0 0 12px}details.re-score-box summary{cursor:pointer
 .re-motivation{margin:4px 0 0;padding-left:18px;font-size:12.5px}.re-sec h3 .re-band{margin-left:6px;font-size:13px}
 @media (max-width:720px){.re-ws-stats{grid-template-columns:repeat(2,1fr);gap:8px}.re-ws-stats>div{padding:9px 11px}.re-ws-stats strong{font-size:17px}.re-ws-stats small{display:none}}
 @media (max-width:720px){.re-tabs{max-width:100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.re-tabs a{flex:0 0 auto}}
+.re-ws-find{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.re-ws-find h2{margin:0 0 4px;font-size:15px}.re-ws-find p{margin:0}
+.re-ws-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.re-ws-inline input[name=zip]{width:120px}
+.re-ws-inline label{display:flex;flex-direction:column;gap:4px}
+.re-ws-head-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.re-badge.is-hot{background:#fde2e1;color:#b42318}.re-badge.is-warm{background:#fef0c7;color:#93370d}.re-badge.is-cold{background:#eef0f3;color:#475467}
+.re-ws-inline input[name=zip]{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--cb-line);border-radius:10px;background:var(--cb-float);color:inherit}

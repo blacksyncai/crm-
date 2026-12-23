@@ -79,6 +79,14 @@ class RentCast implements PropertyProvider
             'days_on_market' => $row['daysOnMarket'] ?? null, 'events' => $events];
     }
 
+    /** Properties in a ZIP that last sold within $days days: one request, up to 500 records. */
+    public function recentSales(string $zip, int $days = 365, int $limit = 500): array
+    {
+        $rows = $this->get('properties', ['zipCode' => $zip, 'saleDateRange' => '*:'.$days, 'limit' => $limit]);
+
+        return is_array($rows) && array_is_list($rows) ? array_map(fn ($r) => $this->normalise($r), $rows) : [];
+    }
+
     /** Maps one RentCast property record to the normalised shape the importer stores. */
     public function normalise(array $r): array
     {

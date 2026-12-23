@@ -16,15 +16,23 @@
     @include('workspace::real-estate._tabs')
 </div>
 
+<section class="re-card re-ws-find">
+    <div><h2>Find buyers, don't type them</h2><p class="ws-muted">Pull every company and absentee investor who bought in a ZIP this past year from the purchase records, ranked by how often and how recently they buy. Add the ones you want in one click.</p></div>
+    <form method="GET" action="{{ route('admin.workspace.real_estate.buyers.find') }}" class="re-ws-inline"><input name="zip" inputmode="numeric" pattern="\d{5}" maxlength="5" placeholder="ZIP, e.g. 48205" required><button class="ws-btn is-primary">Find investor buyers</button></form>
+    @if ($canEdit)
+        <form method="POST" action="{{ route('admin.workspace.real_estate.buyers.import') }}" enctype="multipart/form-data" class="re-ws-inline">@csrf<label class="ws-muted" style="font-size:12.5px">Or import your list (CSV from PropStream, Excel or Sheets)<input type="file" name="file" accept=".csv,text/csv" required></label><button class="ws-btn is-sm">Import</button></form>
+    @endif
+</section>
+
 @if ($canEdit)
-    <details class="re-card re-ws-add" @if ($buyers->isEmpty() || $errors->any()) open @endif>
-        <summary><strong>Add a cash buyer</strong></summary>
+    <details class="re-card re-ws-add" @if ($errors->any()) open @endif>
+        <summary><strong>Add a buyer by hand</strong></summary>
         @include('workspace::real-estate._buyer-form', ['buyer' => null, 'action' => route('admin.workspace.real_estate.buyers.store'), 'method' => 'POST'])
     </details>
 @endif
 
 @if ($buyers->isEmpty())
-    <section class="re-card re-ws-empty"><h2>No cash buyers yet</h2><p>Add the investors you sell deals to, with the zips, property types and price range they buy. They are matched to every deal you move to Dispositions.</p></section>
+    <section class="re-card re-ws-empty"><h2>No cash buyers yet</h2><p>Find investors buying in your ZIPs above, or import your list. They are matched to every deal you move to Dispositions.</p></section>
 @else
     <section class="re-card">
         <table class="re-ws-table">

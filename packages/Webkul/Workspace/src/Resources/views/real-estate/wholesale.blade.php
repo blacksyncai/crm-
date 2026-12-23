@@ -97,7 +97,7 @@
                         <div class="re-ws-matches">
                             <h4>Matched cash buyers <span class="ws-muted">{{ $deal->matches->count() }}</span></h4>
                             @if ($deal->matches->isEmpty())
-                                <p class="ws-muted">No buyer's buy box fits this deal yet. @if (! $deal->price)Add a contract price and fee so price can match. @endif<a href="{{ route('admin.workspace.real_estate.buyers') }}">Add cash buyers</a></p>
+                                <p class="ws-muted">No buyer's buy box fits this deal yet. @if (! $deal->price)Add a contract price and fee so price can match. @endif @if ($deal->property?->zip)<a href="{{ route('admin.workspace.real_estate.buyers.find', ['zip' => $deal->property->zip]) }}">Find investors buying in {{ $deal->property->zip }}</a>@else<a href="{{ route('admin.workspace.real_estate.buyers') }}">Add cash buyers</a>@endif</p>
                             @else
                                 <form method="POST" action="{{ route('admin.workspace.real_estate.wholesale.blast', $deal->id) }}" data-re-blast>@csrf
                                     <table class="re-ws-table">

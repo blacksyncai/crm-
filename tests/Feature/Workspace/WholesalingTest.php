@@ -1,10 +1,12 @@
 <?php
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Webkul\User\Models\User;
+use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\RealEstate\Pipelines;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Wholesaling;
@@ -232,4 +234,63 @@ it('knows the calling window in each contact time zone', function () {
         ->and(Wholesaling::callWindow('CA', $now))->toMatchArray(['local' => '5:30 AM', 'open' => false])
         ->and(Wholesaling::callWindow('az', Carbon::parse('2026-12-24 04:30:00', 'UTC'))['open'])->toBeFalse()
         ->and(Wholesaling::callWindow('ZZ', $now))->toBeNull();
+});
+
+it('finds investor buyers from recent purchase records and adds them in one click', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    config(['workspace.real_estate.keys.rentcast' => 'test-key']);
+    DB::table('re_buyers')->delete();
+    DB::table('workspace_records')->where('external_key', 're_buyer_scan:48205')->delete();
+    $sale = fn ($addr, $owner, $type, $date, $price, $mail, $occupied = false) => ['addressLine1' => $addr, 'zipCode' => '48205', 'state' => 'MI', 'propertyType' => 'Single Family',
+        'lastSaleDate' => $date.'T00:00:00.000Z', 'lastSalePrice' => $price, 'ownerOccupied' => $occupied,
+        'owner' => ['names' => [$owner], 'type' => $type, 'mailingAddress' => ['formattedAddress' => $mail, 'addressLine1' => explode(',', $mail)[0], 'state' => 'MI']]];
+    $recent = fn ($days) => now()->subDays($days)->toDateString();
+    Http::fake(['api.rentcast.io/*' => Http::response([
+        $sale('1 A St', 'FIXTURE HOMES LLC', 'Organization', $recent(20), 60000, '500 Office Rd, Detroit, MI'),
+        $sale('2 B St', 'Fixture Homes L.L.C.', 'Organization', $recent(100), 80000, '500 Office Rd, Detroit, MI'),
+        $sale('3 C St', 'FIXTURE HOMES 2 LLC', 'Organization', $recent(200), 70000, '500 Office Rd, Detroit, MI'),
+        $sale('4 D St', 'Jane Fixture', 'Individual', $recent(50), 90000, '9 Elsewhere Ave, Troy, MI'),
+        $sale('5 E St', 'Live Here', 'Individual', $recent(30), 95000, '5 E St, Detroit, MI', true),
+        $sale('6 F St', 'OLD BUYER LLC', 'Organization', $recent(500), 40000, '1 Old Rd, Detroit, MI'),
+    ])]);
+
+    test()->get(route('admin.workspace.real_estate.buyers.find', ['zip' => '48205']))->assertOk()->assertSee('Scan 48205');
+    Http::assertNothingSent();
+    test()->post(route('admin.workspace.real_estate.buyers.scan'), ['zip' => '48205'])->assertRedirect()->assertSessionHas('success', '2 investor buyers found in 6 recent sales in 48205.');
+    test()->post(route('admin.workspace.real_estate.buyers.scan'), ['zip' => '48205'])->assertRedirect();
+    Http::assertSentCount(1);
+
+    $scan = json_decode(DB::table('workspace_records')->where('external_key', 're_buyer_scan:48205')->value('data'), true);
+    $top = $scan['buyers'][0];
+    expect($top['name'])->toBe('Fixture Homes LLC')->and($top['purchases_12m'])->toBe(3)->and($top['purchases_3m'])->toBe(1)->and($top['tier'])->toBe('hot')
+        ->and($top['price_min'])->toBe(60000)->and($top['price_max'])->toBe(80000)->and(count($top['aliases']))->toBe(2)
+        ->and($scan['buyers'][1]['name'])->toBe('Jane Fixture')->and($scan['buyers'][1]['tier'])->toBe('cold');
+
+    test()->get(route('admin.workspace.real_estate.buyers.find', ['zip' => '48205']))->assertOk()->assertSee('Fixture Homes LLC')->assertSee('Hot');
+    test()->post(route('admin.workspace.real_estate.buyers.save_found'), ['zip' => '48205', 'keys' => [$top['key']]])->assertRedirect()->assertSessionHas('success', '1 buyer added to your cash buyer list.');
+    $b = DB::table('re_buyers')->where('name', 'Fixture Homes LLC')->first();
+    expect(json_decode($b->zips, true))->toBe(['48205'])->and((int) $b->price_min)->toBe(50000)->and((int) $b->price_max)->toBe(95000)->and($b->notes)->toContain('3 buys in 12 months');
+    test()->post(route('admin.workspace.real_estate.buyers.save_found'), ['zip' => '48205', 'keys' => [$top['key']]])->assertSessionHas('success', '0 buyers added to your cash buyer list.');
+});
+
+it('imports a buyer list from CSV and skips duplicates', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    DB::table('re_buyers')->delete();
+    $csv = "\xEF\xBB\xBFFirst Name,Last Name,Email,Phone,Zip Codes,Max Price\nAl,Investor,al@example.test,555-0100,\"48205, 48206\",\"\$150,000\"\nAl,Investor,al@example.test,,,\n,,,,,\n";
+    $file = UploadedFile::fake()->createWithContent('buyers.csv', $csv);
+    test()->post(route('admin.workspace.real_estate.buyers.import'), ['file' => $file])->assertRedirect()->assertSessionHas('success', 'Imported 1 buyer, skipped 2 (already on the list or no name).');
+    $b = DB::table('re_buyers')->first();
+    expect($b->name)->toBe('Al Investor')->and($b->email)->toBe('al@example.test')->and(json_decode($b->zips, true))->toBe(['48205', '48206'])->and((int) $b->price_max)->toBe(150000);
+});
+
+it('puts motivated sellers in the daily brief', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    $id = wsProperty(['address_line' => '77 Brief Fixture St']);
+    DB::table('re_properties')->where('id', $id)->update(['motivation' => 60, 'list_count' => 3, 'user_id' => getDefaultAdmin()->id]);
+    $brief = app(Agent::class)->briefing(getDefaultAdmin(), null);
+    $section = collect($brief['sections'])->firstWhere('key', 'motivated');
+    expect($section)->not->toBeNull()->and(collect($section['items'])->pluck('title')->implode('|'))->toContain('77 Brief Fixture St');
 });
