@@ -49,6 +49,7 @@ COPY --from=workspace-assets /build/public/build ./public/build
 RUN composer dump-autoload --optimize --no-dev \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache \
-    && chmod +x docker/railway/start.sh
+    && chmod +x docker/railway/start.sh docker/railway/build-check.sh \
+    && docker/railway/build-check.sh
 
 CMD ["docker/railway/start.sh"]

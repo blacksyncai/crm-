@@ -669,3 +669,12 @@ body.ws.cb-workspace.ws-embedded .ws-profile-back{display:none}
 .ws-side-fold{margin-left:auto;border:0;background:none;color:var(--cb-muted,#888);display:inline-flex;padding:2px;cursor:pointer;transition:transform .2s}
 .ws-record-side>section.is-folded>:not(header){display:none}.ws-record-side>section.is-folded>header{border-bottom:0}.ws-record-side>section.is-folded .ws-side-fold{transform:rotate(-90deg)}
 .ws-record-side>section>.ws-card-box-head{text-transform:uppercase;font-size:11px;letter-spacing:.06em;color:var(--cb-muted,#777)}
+/* More: a filter box, then pages in groups. Sidebar pages show only where there's no full sidebar. */
+.cw-more-panel>nav.cw-more-nav{display:block}
+.cw-more-group>div{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.cw-more-group h3{margin:14px 0 6px!important;font-size:11px!important;letter-spacing:.06em;text-transform:uppercase;color:var(--cb-muted)}
+.cw-more-filter{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--cb-line);border-radius:12px;background:var(--cb-glass);color:var(--cb-muted)}
+.cw-more-filter input{border:0;background:none;outline:0;font:inherit;font-size:13px;color:var(--cb-text);flex:1;min-width:0}
+.cw-more-none{color:var(--cb-muted);font-size:12px;margin:14px 2px}
+@media(min-width:1024px){.cw-more-main{display:none}}
+.cw-more-nav.is-filtering .cw-more-main{display:block}

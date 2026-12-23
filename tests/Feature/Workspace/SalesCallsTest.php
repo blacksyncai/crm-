@@ -123,3 +123,9 @@ it('gives the lead a sales calls tab and the drawer section shortcuts', function
     $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()
         ->assertSee('data-ws-tab="sales"', false)->assertSee('data-ws-panel-tab="sales"', false)->assertSee('Pilot pitch to Lenny');
 });
+
+it('groups the More menu with a page filter', function () {
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $this->get(route('admin.workspace.conversations.index'))->assertOk()
+        ->assertSee('data-cw-more-filter', false)->assertSee('Customers &amp; sales', false)->assertSee('AI &amp; automation', false)->assertSee('ChatGPT &amp; Claude', false);
+});

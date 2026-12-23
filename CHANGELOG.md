@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] More menu: pages in groups (Customers & sales, AI & automation, Records, Settings) with a "Find a page" box; pages already in the sidebar are left out on desktop.
+
+* [fix] Safer deploys: the Docker build checks every PHP file and compiles and checks every Blade view, so broken code fails the build and the running version stays live. Railway now waits for /up before switching traffic.
+
 * [feature] Lead drawer: opening a lead slides it in at about 90% of the screen, with the lead's name, shortcuts to Activity, Calls, Sales calls, Emails and Files, an animated open/close toggle and Esc to close. The left column's sections fold open and shut and remember it, and the lead has a Sales calls tab.
 
 * [feature] Lead profile: an "About this lead" card on every lead groups what's known (business, tools & leads, their needs, reaching them), with new fields for brokerage, team, track record, markets, database size, lead sources, team roles, marketing, pain points, competitors, decision timeline, pricing discussed and best times. Logging a sales call from an email attaches that email and related booking emails to the contact. The Sales calls tab now finds every call marked as a sales call, and hides an email suggestion once that contact has a sales call logged around that time.
