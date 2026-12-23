@@ -102,3 +102,16 @@ it('routes website connections to the Inbound board and keeps the earlier pipeli
 it('renders a page for the Jarvis shell without a second Jarvis', function () {
     $this->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index', ['stage' => 1]))->assertOk()->assertSee('ws-staged', false);
 });
+
+it('offers to bring in website deals from the stage website forms used to land in', function () {
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $connection = app(WebsiteForms::class)->connection(getDefaultAdmin()->id);
+    $main = InboundBoard::main();
+    $later = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $main->id)->whereNotIn('code', ['won', 'lost'])->orderByDesc('sort_order')->first();
+    DB::table('workspace_connections')->where('id', $connection->id)->update(['data' => json_encode(['via' => 'mail', 'pipeline_id' => $main->id, 'stage_id' => $later->id])]);
+    InboundBoard::route();
+    $deal = DB::table('leads')->insertGetId(['title' => 'Stray Co — Website inquiry', 'lead_pipeline_id' => $main->id, 'lead_pipeline_stage_id' => $later->id, 'user_id' => getDefaultAdmin()->id, 'lead_value' => 0, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    expect(InboundBoard::strays()->all())->toContain($deal);
+    $this->post(route('admin.workspace.opportunities.inbound.bring'))->assertRedirect();
+    expect((int) DB::table('leads')->where('id', $deal)->value('lead_pipeline_id'))->toBe((int) InboundBoard::pipeline()->id);
+});

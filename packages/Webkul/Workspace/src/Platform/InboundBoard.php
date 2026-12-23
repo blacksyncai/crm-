@@ -96,7 +96,10 @@ class InboundBoard
         return $stage;
     }
 
-    /** Website deals still untouched in the main pipeline's first stage: what "Bring website leads in" would move. */
+    /**
+     * Website deals still untouched in the main pipeline: in its first stage, or in the stage website forms landed in
+     * before the board existed. What "Bring in" would move.
+     */
     public static function strays()
     {
         $main = self::main();
@@ -104,7 +107,10 @@ class InboundBoard
         if (! $first) {
             return collect();
         }
+        $stages = DB::table('workspace_connections')->where('kind', 'ingestion')->where('provider', 'website')->pluck('data')
+            ->map(fn ($d) => (json_decode((string) $d, true) ?: [])['previous_pipeline']['stage_id'] ?? null)->filter()->push($first->id)->unique()->all();
+        $stages = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $main->id)->whereIn('id', $stages)->whereNotIn('code', ['won', 'lost'])->pluck('id');
 
-        return DB::table('leads')->where('lead_pipeline_id', $main->id)->where('lead_pipeline_stage_id', $first->id)->where('title', 'like', '%— Website inquiry')->pluck('id');
+        return DB::table('leads')->where('lead_pipeline_id', $main->id)->whereIn('lead_pipeline_stage_id', $stages)->where('title', 'like', '%Website inquiry')->pluck('id');
     }
 }
