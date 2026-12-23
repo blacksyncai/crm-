@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Sales calls: rebuilt as cards with a 0-100 call score from six buying signals (interest, need, budget, timeline, decision maker, next step), each with the words from the notes or transcript that show it. The AI model scores calls when it is set up, with an instant keyword read until then. Sort by highest score, see hot calls not closed yet, and open a call for the score breakdown, recording, notes, follow-up and transcript side by side.
+
+* [fix] Call recordings play inside the CRM: an audio link plays in the call card with the transcript beside it, a recording that is a web page says so instead of pretending to play, and BlackSync AI calls no longer send you to BlackSync to listen. Their audio plays in place as soon as BlackSync includes it with the call.
+
 * [feature] Cal.com: Settings › Email & calling › Cal.com bookings. Each person pastes their own Cal.com API key; their bookings show on the CRM calendar and add or update the lead and contact with a deal at the stage they pick (Discovery Booked by default) and a prep task. Reschedules and cancellations follow every few minutes. Booking stays on Cal.com's own page.
 
 * [fix] Google Calendar reads every calendar the person owns or can edit (not only the primary one) until they choose calendars, and a calendar that lost access is skipped instead of stopping the sync.

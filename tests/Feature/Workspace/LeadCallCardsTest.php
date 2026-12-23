@@ -69,14 +69,14 @@ it('shows a BlackSync AI call on the lead file with its player, summary, meeting
         ->and(substr_count($page->getContent(), 'ws-cc-turn is-contact'))->toBeGreaterThanOrEqual(2);
 });
 
-it('links to the call on BlackSync when there is no recording file', function () {
+it('keeps the call page as a small link (no outside player) for on BlackSync when there is no recording file', function () {
     [$user, $token] = cardToken();
     $person = cardPerson($token);
     blacksyncCall($token, $person['id'])->assertCreated();
     $org = DB::table('persons')->where('id', $person['id'])->value('organization_id');
 
     $this->actingAs($user, 'user')->get(route('admin.workspace.leads.view', $org))->assertOk()
-        ->assertSee('Play recording on BlackSync')->assertSee('https://blacksync.si/calls/test', false)->assertDontSee('<div class="ws-cc-player" data-ws-player>', false);
+        ->assertDontSee('Play recording on BlackSync')->assertSee('View in BlackSync')->assertSee('https://blacksync.si/calls/test', false)->assertDontSee('<div class="ws-cc-player" data-ws-player>', false);
 });
 
 it('saves notes on a BlackSync call and keeps them when BlackSync sends the call again', function () {

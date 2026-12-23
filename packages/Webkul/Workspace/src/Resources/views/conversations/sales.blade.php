@@ -63,35 +63,115 @@
     @endif
 @endif
 
+@php $signals = \Webkul\Workspace\Platform\CallScore::SIGNALS; @endphp
+<section class="sc-stats">
+    <div><span>Calls</span><strong>{{ $stats['count'] }}</strong></div>
+    <div><span>Average score</span><strong>{{ $stats['avg'] }}</strong></div>
+    <div class="is-good"><span>Hot, not closed yet</span><strong>{{ $stats['hot'] }}</strong></div>
+    <div class="is-info"><span>Follow up</span><strong>{{ $stats['follow'] }}</strong></div>
+    <div><span>Closed</span><strong>{{ $stats['closed'] }}</strong></div>
+    <nav class="sc-sort" aria-label="Sort calls">
+        <a href="{{ request()->fullUrlWithQuery(['sort' => null]) }}" class="{{ $sort === 'recent' ? 'is-on' : '' }}">Newest</a>
+        <a href="{{ request()->fullUrlWithQuery(['sort' => 'score']) }}" class="{{ $sort === 'score' ? 'is-on' : '' }}">Highest score</a>
+    </nav>
+</section>
+
 @if ($calls->isEmpty())
     <section class="ws-card ws-empty-state" style="margin-top:14px"><h2>No sales calls {{ $result ? 'with this result' : 'yet' }}</h2><p class="ws-muted">Log a discovery or sales call with its result and notes, and draft the follow-up right here. It shows up on the lead too.</p></section>
 @else
-    <div class="sc-list">
+    <div class="sc-grid">
         @foreach ($calls as $c)
-            <article class="ws-card sc-call" id="call-{{ $c->id }}">
-                <header>
-                    <div>
-                        <strong>{{ $c->title }}</strong>
-                        <span class="ws-muted">@if ($c->organization_id)<a href="{{ route('admin.workspace.leads.view', $c->organization_id) }}">{{ $c->person ? $c->person.' · ' : '' }}{{ $c->organization }}</a>@else{{ $c->person }}@endif · {{ $c->at?->format('M j, Y g:ia') }}{{ $c->user ? ' · '.$c->user : '' }}</span>
+            @php [$band, $bandTone] = $c->score['band']; $who = $c->person ?: $c->organization ?: 'Unknown'; @endphp
+            <article class="sc-card is-{{ $bandTone }}" id="call-{{ $c->id }}" data-sc-card @if ($open === $c->id) data-sc-autopen @endif>
+                <button type="button" class="sc-card-hit" data-sc-open aria-label="Open {{ $c->title }}"></button>
+                <header class="sc-card-head">
+                    <span class="sc-avatar">{{ mb_strtoupper(mb_substr($who, 0, 1)) }}{{ mb_strtoupper(mb_substr(\Illuminate\Support\Str::after($who, ' '), 0, 1)) }}</span>
+                    <div class="sc-card-who">
+                        <strong>{{ $who }}</strong>
+                        <small>{{ $c->organization && $c->person ? $c->organization.' · ' : '' }}{{ $c->at?->isToday() ? 'Today '.$c->at->format('g:ia') : $c->at?->format('M j, g:ia') }}{{ $c->minutes ? ' · '.$c->minutes.' min' : '' }}</small>
                     </div>
-                    <span class="sc-chip is-{{ $c->tone }} is-on">{{ $c->result_label }}</span>
+                    <div class="sc-score is-{{ $bandTone }}" style="--v:{{ $c->score['value'] }}" title="Call score {{ $c->score['value'] }} of 100{{ ($c->score['by'] ?? '') === 'ai' ? ' (AI)' : ' (quick read; AI score coming)' }}">
+                        <b>{{ $c->score['value'] }}</b><span>{{ $band }}</span>
+                    </div>
                 </header>
-                <details @if ($open === $c->id || $loop->first) open @endif>
-                    <summary>{{ \Illuminate\Support\Str::limit($c->notes ?: 'No notes yet', 140) }}</summary>
-                    <form method="POST" action="{{ route('admin.workspace.sales_calls.update', $c->id) }}" class="sc-form" data-sc-edit>@csrf @method('PUT')
-                        @if ($canEdit)<fieldset class="is-wide sc-result-pick"><legend>Result</legend>@foreach ($results as $key => [$label, $tone])<label class="sc-chip is-{{ $tone }}"><input type="radio" name="result" value="{{ $key }}" @checked($c->result === $key)>{{ $label }}</label>@endforeach</fieldset>@endif
-                        @if ($c->recording)<p class="is-wide"><a href="{{ $c->recording }}" target="_blank" rel="noopener noreferrer">@include('workspace::partials.icon', ['name' => 'play', 'size' => 13]) Recording</a></p>@endif
-                        <label class="is-wide">Notes<textarea class="ws-input" name="notes" rows="6" @disabled(! $canEdit)>{{ $c->notes }}</textarea></label>
-                        <label class="is-wide">Follow-up email <span class="ws-muted">(a draft; nothing is sent from here)</span><textarea class="ws-input" name="follow_up" rows="7" data-sc-followup @disabled(! $canEdit)>{{ $c->follow_up }}</textarea></label>
-                        @if ($canEdit)
-                            <footer class="is-wide">
-                                <button class="ws-btn is-primary is-sm">Save</button>
-                                <button type="button" class="ws-btn is-sm" data-sc-draft="{{ route('admin.workspace.sales_calls.follow_up', $c->id) }}">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 13]) Draft follow-up</button>
-                                <button type="submit" class="ws-btn is-sm" formaction="{{ route('admin.workspace.sales_calls.to_drafts', $c->id) }}" formmethod="POST" data-sc-todrafts @disabled(! $c->email) title="{{ $c->email ? 'Opens it in Inbox › Jarvis drafts to review and send' : 'This contact has no email address' }}">{{ $c->drafted ? 'Send to drafts again' : 'Move to email drafts' }}</button>
-                            </footer>
+                <p class="sc-card-title">{{ $c->title }}</p>
+                <p class="sc-card-sum">{{ $c->score['summary'] ?? \Illuminate\Support\Str::limit($c->notes ?: 'No notes yet. Open to add them.', 170) }}</p>
+                <ul class="sc-signals">
+                    @foreach ($signals as $key => [$label])
+                        @php $sig = $c->score['signals'][$key] ?? ['level' => 'unknown', 'quote' => '']; @endphp
+                        <li class="is-{{ $sig['level'] }}" title="{{ $label }}: {{ $sig['level'] === 'unknown' ? 'not discussed' : $sig['level'] }}{{ $sig['quote'] ? ' — “'.$sig['quote'].'”' : '' }}"><i></i>{{ $label }}</li>
+                    @endforeach
+                </ul>
+                <footer class="sc-card-foot">
+                    <span class="sc-chip is-{{ $c->tone }} is-on">{{ $c->result_label }}</span>
+                    @if ($c->audio)<span class="sc-has">@include('workspace::partials.icon', ['name' => 'play', 'size' => 12]) Recording</span>@endif
+                    @if ($c->follow_up !== '')<span class="sc-has">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 12]) Follow-up drafted</span>@endif
+                    @if ($c->user)<span class="ws-muted sc-by">{{ $c->user }}</span>@endif
+                </footer>
+
+                <dialog class="sc-panel" data-sc-panel aria-label="{{ $c->title }}">
+                    <header class="sc-panel-head">
+                        <div class="sc-score is-{{ $bandTone }} is-lg" style="--v:{{ $c->score['value'] }}"><b>{{ $c->score['value'] }}</b><span>{{ $band }}</span></div>
+                        <div class="sc-panel-title">
+                            <h2>{{ $c->title }}</h2>
+                            <p class="ws-muted">@if ($c->organization_id)<a href="{{ route('admin.workspace.leads.view', $c->organization_id) }}">{{ $c->person ? $c->person.' · ' : '' }}{{ $c->organization }}</a>@else{{ $c->person }}@endif · {{ $c->at?->format('D, M j, Y g:ia') }}{{ $c->minutes ? ' · '.$c->minutes.' min' : '' }}{{ $c->user ? ' · '.$c->user : '' }}</p>
+                        </div>
+                        <button type="button" class="ws-btn is-ghost is-sm is-icon" data-sc-panel-close aria-label="Close">✕</button>
+                    </header>
+                    <div class="sc-panel-body">
+                        <div class="sc-panel-main">
+                            @if ($c->audio)
+                                <div class="ws-cc-player" data-ws-player>
+                                    <button type="button" class="ws-cc-play" data-ws-play aria-label="Play recording">@include('workspace::partials.icon', ['name' => 'play', 'size' => 16])</button>
+                                    <div class="ws-cc-track"><input type="range" min="0" max="1000" value="0" step="1" data-ws-seek aria-label="Seek"><div class="ws-cc-fill" data-ws-fill></div></div>
+                                    <span class="ws-cc-time" data-ws-time>0:00</span>
+                                    <button type="button" class="ws-cc-speed" data-ws-speed title="Playback speed">1×</button>
+                                    <audio preload="none" src="{{ $c->audio }}"></audio>
+                                </div>
+                            @elseif ($c->recording)
+                                <p class="ws-cc-norec">@include('workspace::partials.icon', ['name' => 'play', 'size' => 13]) The recording link is a web page, not an audio file, so it can't play here. <a href="{{ $c->recording }}" target="_blank" rel="noopener noreferrer">Open recording page</a></p>
+                            @endif
+                            <section class="sc-breakdown">
+                                <h3>Why it scored {{ $c->score['value'] }} <small class="ws-muted">{{ ($c->score['by'] ?? '') === 'ai' ? 'AI read of your notes' : 'Quick read of your notes' }}</small></h3>
+                                @if (!empty($c->score['summary']))<p class="sc-verdict">{{ $c->score['summary'] }}</p>@endif
+                                <ul>
+                                    @foreach ($signals as $key => [$label, $weight])
+                                        @php $sig = $c->score['signals'][$key] ?? ['level' => 'unknown', 'quote' => '']; @endphp
+                                        <li class="is-{{ $sig['level'] }}">
+                                            <span class="sc-bd-label">{{ $label }}</span>
+                                            <span class="sc-bd-bar"><i style="width:{{ (int) ((\Webkul\Workspace\Platform\CallScore::LEVELS[$sig['level']] ?? 0) * 100) }}%"></i></span>
+                                            <span class="sc-bd-level">{{ ['strong' => 'Strong', 'some' => 'Some', 'none' => 'No', 'unknown' => 'Not discussed'][$sig['level']] ?? 'Not discussed' }}</span>
+                                            @if ($sig['quote'])<q>{{ $sig['quote'] }}</q>@endif
+                                        </li>
+                                    @endforeach
+                                </ul>
+                                @if ($canEdit)<form method="POST" action="{{ route('admin.workspace.sales_calls.score', $c->id) }}">@csrf<button class="ws-btn is-sm is-ghost">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 13]) Score again</button></form>@endif
+                            </section>
+                            <form method="POST" action="{{ route('admin.workspace.sales_calls.update', $c->id) }}" class="sc-form" data-sc-edit>@csrf @method('PUT')
+                                @if ($canEdit)<fieldset class="is-wide sc-result-pick"><legend>Result</legend>@foreach ($results as $key => [$label, $tone])<label class="sc-chip is-{{ $tone }}"><input type="radio" name="result" value="{{ $key }}" @checked($c->result === $key)>{{ $label }}</label>@endforeach</fieldset>@endif
+                                <label class="is-wide">Notes<textarea class="ws-input" name="notes" rows="7" @disabled(! $canEdit)>{{ $c->notes }}</textarea></label>
+                                <label class="is-wide">Follow-up email <span class="ws-muted">(a draft; nothing is sent from here)</span><textarea class="ws-input" name="follow_up" rows="7" data-sc-followup @disabled(! $canEdit)>{{ $c->follow_up }}</textarea></label>
+                                @if ($canEdit)
+                                    <footer class="is-wide">
+                                        <button class="ws-btn is-primary is-sm">Save</button>
+                                        <button type="button" class="ws-btn is-sm" data-sc-draft="{{ route('admin.workspace.sales_calls.follow_up', $c->id) }}">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 13]) Draft follow-up</button>
+                                        <button type="submit" class="ws-btn is-sm" formaction="{{ route('admin.workspace.sales_calls.to_drafts', $c->id) }}" formmethod="POST" data-sc-todrafts @disabled(! $c->email) title="{{ $c->email ? 'Opens it in Inbox › Jarvis drafts to review and send' : 'This contact has no email address' }}">{{ $c->drafted ? 'Send to drafts again' : 'Move to email drafts' }}</button>
+                                    </footer>
+                                @endif
+                            </form>
+                        </div>
+                        @if ($c->transcript !== '')
+                            <aside class="sc-panel-side">
+                                <h3>Transcript</h3>
+                                <div class="ws-cc-transcript">
+                                    @foreach (\Webkul\Workspace\Services\CallRecords::transcript($c->transcript) as $turn)
+                                        <div class="ws-cc-turn is-{{ $turn['side'] }}">@if ($turn['side'] !== 'other')<b>{{ $turn['side'] === 'agent' ? ($c->user ?: 'You') : ($c->person ?: 'Contact') }}</b>@endif<p>{{ $turn['text'] }}</p></div>
+                                    @endforeach
+                                </div>
+                            </aside>
                         @endif
-                    </form>
-                </details>
+                    </div>
+                </dialog>
             </article>
         @endforeach
     </div>
@@ -99,6 +179,7 @@
 @endsection
 
 @push('scripts')
+@include('workspace::leads._call-scripts')
 <script>
 (() => {
     const dialog = document.querySelector('[data-sc-dialog]');
@@ -132,6 +213,15 @@
         });
         $('[data-sc-form]').addEventListener('submit', (e) => { if (!$('[data-sc-org]').value && !$('[data-sc-person]').value) { e.preventDefault(); ws.toast('Choose who the call was with.', true); who.focus(); } });
     }
+    document.querySelectorAll('[data-sc-card]').forEach((card) => {
+        const panel = card.querySelector('[data-sc-panel]');
+        const show = () => { panel.showModal(); history.replaceState(null, '', '#' + card.id); };
+        card.querySelector('[data-sc-open]').addEventListener('click', show);
+        panel.querySelector('[data-sc-panel-close]').addEventListener('click', () => panel.close());
+        panel.addEventListener('click', (e) => { if (e.target === panel) panel.close(); });
+        panel.addEventListener('close', () => { panel.querySelectorAll('audio').forEach((a) => a.pause()); history.replaceState(null, '', location.pathname + location.search); });
+        if (card.hasAttribute('data-sc-autopen') || location.hash === '#' + card.id) show();
+    });
     document.querySelectorAll('[data-sc-draft]').forEach((b) => b.addEventListener('click', async () => {
         const box = b.closest('form').querySelector('[data-sc-followup]');
         if (box.value.trim() && !confirm('Replace the follow-up you have with a new draft?')) return;

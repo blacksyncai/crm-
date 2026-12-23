@@ -83,7 +83,7 @@ class CallRecords
             'agent' => $blacksync ? (is_string($extra['agent'] ?? null) ? $extra['agent'] : 'AI agent') : $activity->user?->name,
             'outcome' => $label ? ['code' => $outcome, 'label' => $label, 'tone' => $tone] : null,
             'seconds' => $seconds, 'at' => $from,
-            'recording' => self::https($extra['recording_url'] ?? null),
+            'recording' => self::audio($extra['recording_url'] ?? null), 'recording_page' => self::audio($extra['recording_url'] ?? null) ? null : self::https($extra['recording_url'] ?? null),
             'call_url' => self::https($extra['call_url'] ?? null),
             'summary' => $blacksync ? (is_string($extra['summary'] ?? null) && $extra['summary'] !== '' ? $extra['summary'] : null) : null,
             'meeting' => is_string($extra['meeting_time'] ?? null) && $extra['meeting_time'] !== '' ? $extra['meeting_time'] : null,
@@ -98,6 +98,21 @@ class CallRecords
             'connected' => (bool) ($extra['connected'] ?? ! in_array($outcome, ['no_answer', 'voicemail', 'screened', 'failed', 'busy'], true)),
             'record' => $activity,
         ];
+    }
+
+    /** An https link the browser can play as audio (a file or a known recording host), not a web page about the call. */
+    public static function audio(?string $url): ?string
+    {
+        $url = self::https($url);
+        if (! $url) {
+            return null;
+        }
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $path = strtolower((string) parse_url($url, PHP_URL_PATH));
+
+        return preg_match('/\.(mp3|wav|m4a|ogg|oga|opus|webm|aac|flac|mp4)$/', $path)
+            || preg_match('/(plivo\.com|twilio\.com|amazonaws\.com|supabase\.co|storage\.googleapis\.com|cloudfront\.net|r2\.dev|livekit)/', $host)
+            || str_contains($path, '/recording') ? $url : null;
     }
 
     public static function fromCommunication(Communication $message, array $phoneNames = []): array
@@ -120,7 +135,7 @@ class CallRecords
             'agent' => is_string($data['agent_name'] ?? null) ? $data['agent_name'] : $message->user?->name,
             'outcome' => $outcome ? ['code' => $outcome['code'], 'label' => $outcome['label'], 'tone' => $outcome['tone']] : null,
             'seconds' => (int) ($data['duration_seconds'] ?? 0), 'at' => $message->created_at,
-            'recording' => self::https($data['recording_url'] ?? null),
+            'recording' => self::audio($data['recording_url'] ?? null), 'recording_page' => self::audio($data['recording_url'] ?? null) ? null : self::https($data['recording_url'] ?? null),
             'call_url' => null,
             'summary' => is_string($analysis['summary'] ?? null) && $analysis['summary'] !== '' ? $analysis['summary'] : null,
             'meeting' => null, 'meeting_link' => null,

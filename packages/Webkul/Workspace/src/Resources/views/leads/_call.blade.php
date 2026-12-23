@@ -9,7 +9,7 @@
     $open = $variant === 'hero';
     $agentName = $isAi ? (trim(explode('·', (string) $call['agent'])[0]) ?: 'Agent') : ($call['agent'] ?: 'You');
 @endphp
-<article class="ws-cc is-{{ $variant }} is-{{ $tone }} {{ $hasBody ? '' : 'is-bare' }}" data-ws-callcard data-ws-timeline-kind="call" data-ws-search-text="{{ $who }} {{ $call['agent'] }} {{ $call['outcome']['label'] ?? '' }} {{ $call['summary'] }} {{ \Illuminate\Support\Str::limit($call['transcript_text'], 4000, '') }}">
+<article class="ws-cc is-{{ $variant }} {{ $turns && $variant !== 'timeline' ? 'has-side' : '' }} is-{{ $tone }} {{ $hasBody ? '' : 'is-bare' }}" data-ws-callcard data-ws-timeline-kind="call" data-ws-search-text="{{ $who }} {{ $call['agent'] }} {{ $call['outcome']['label'] ?? '' }} {{ $call['summary'] }} {{ \Illuminate\Support\Str::limit($call['transcript_text'], 4000, '') }}">
     <header class="ws-cc-head">
         <span class="ws-cc-icon {{ $isAi ? 'is-ai' : '' }} {{ $call['missed'] ? 'is-missed' : '' }}">@include('workspace::partials.icon', ['name' => $isAi ? 'sparkles' : ($call['missed'] ? 'phone-missed' : 'phone'), 'size' => 15])</span>
         <div class="ws-cc-title">
@@ -33,12 +33,10 @@
             <a class="ws-btn is-ghost is-sm is-icon" href="{{ $call['recording'] }}" target="_blank" rel="noopener noreferrer" download title="Download recording">@include('workspace::partials.icon', ['name' => 'download', 'size' => 14])</a>
             <audio preload="none" src="{{ $call['recording'] }}"></audio>
         </div>
-    @elseif ($call['call_url'] && $call['connected'])
-        <a class="ws-cc-player is-link" href="{{ $call['call_url'] }}" target="_blank" rel="noopener noreferrer">
-            <span class="ws-cc-play">@include('workspace::partials.icon', ['name' => 'play', 'size' => 16])</span>
-            <span class="ws-cc-linktext"><strong>Play recording on BlackSync</strong><small>Opens the call in BlackSync.si</small></span>
-            @include('workspace::partials.icon', ['name' => 'external', 'size' => 14])
-        </a>
+    @elseif ($call['recording_page'] ?? null)
+        <p class="ws-cc-norec">@include('workspace::partials.icon', ['name' => 'play', 'size' => 13]) The recording for this call is a web page, not an audio file. <a href="{{ $call['recording_page'] }}" target="_blank" rel="noopener noreferrer">Open recording page</a></p>
+    @elseif ($call['call_url'] && $call['connected'] && $variant !== 'timeline')
+        <p class="ws-cc-norec">@include('workspace::partials.icon', ['name' => 'play', 'size' => 13]) BlackSync hasn't shared the audio for this call with the CRM yet. The summary and transcript are here. <a href="{{ $call['call_url'] }}" target="_blank" rel="noopener noreferrer">View in BlackSync</a></p>
     @endif
 
     @if ($call['summary'])
@@ -70,7 +68,7 @@
         @include('workspace::partials.call-outcome', ['call' => $call['record']])
     @endif
 
-    @if ($hasBody && ($canEdit || $call['notes'] !== '' || $turns || $call['details']))
+    @if ($hasBody && ($canEdit || $call['notes'] !== '' || $call['details']))
         <div class="ws-cc-sections">
             @if ($canEdit || $call['notes'] !== '')
                 <details class="ws-cc-sec" data-ws-cc-notes @if ($open || $call['notes'] !== '') open @endif>
@@ -84,20 +82,6 @@
                     @else
                         <div class="ws-cc-notes-text">{{ $call['notes'] }}</div>
                     @endif
-                </details>
-            @endif
-            @if ($turns)
-                <details class="ws-cc-sec" data-ws-cc-transcript>
-                    <summary>@include('workspace::partials.icon', ['name' => 'chat', 'size' => 14]) Transcript <span class="ws-muted">· {{ $turns }} {{ \Illuminate\Support\Str::plural('line', $turns) }}</span></summary>
-                    <div class="ws-cc-transcript">
-                        <input class="ws-input ws-cc-find" type="search" placeholder="Find in transcript" data-ws-cc-find>
-                        @foreach ($call['transcript'] as $turn)
-                            <div class="ws-cc-turn is-{{ $turn['side'] }}">
-                                @if ($turn['side'] !== 'other')<b>{{ $turn['side'] === 'agent' ? $agentName : ($call['who'] ?: 'Contact') }}</b>@endif
-                                <p>{{ $turn['text'] }}</p>
-                            </div>
-                        @endforeach
-                    </div>
                 </details>
             @endif
             @if ($call['details'])
@@ -119,4 +103,18 @@
             </form>
         </details>
     @endif
+    @if ($turns)
+                <details class="ws-cc-sec ws-cc-side" data-ws-cc-transcript @if ($variant !== 'timeline') open @endif>
+                    <summary>@include('workspace::partials.icon', ['name' => 'chat', 'size' => 14]) Transcript <span class="ws-muted">· {{ $turns }} {{ \Illuminate\Support\Str::plural('line', $turns) }}</span></summary>
+                    <div class="ws-cc-transcript">
+                        <input class="ws-input ws-cc-find" type="search" placeholder="Find in transcript" data-ws-cc-find>
+                        @foreach ($call['transcript'] as $turn)
+                            <div class="ws-cc-turn is-{{ $turn['side'] }}">
+                                @if ($turn['side'] !== 'other')<b>{{ $turn['side'] === 'agent' ? $agentName : ($call['who'] ?: 'Contact') }}</b>@endif
+                                <p>{{ $turn['text'] }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                </details>
+            @endif
 </article>

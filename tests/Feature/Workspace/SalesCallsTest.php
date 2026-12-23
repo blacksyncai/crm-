@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
 use Webkul\Workspace\Platform\SalesCalls;
+use Webkul\Workspace\Services\CallRecords;
 
 uses(DatabaseTransactions::class);
 
@@ -111,7 +112,7 @@ it('lists sales calls whatever way their JSON was written and hides the email su
     DB::table('emails')->insert(['subject' => 'Discovery Call between BlackSync and Lenny Fixture', 'source' => 'email', 'name' => 'Cal.com', 'reply' => '<p>Booked</p>', 'from' => json_encode(['c@x.example']),
         'folders' => json_encode(['inbox']), 'is_read' => 0, 'unique_id' => uniqid(), 'message_id' => uniqid().'@t', 'created_at' => now()->subHours(20), 'updated_at' => now()]);
 
-    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales', 'result' => 'follow_up']))->assertOk()->assertSee('Discovery call with Lenny')->assertDontSee('Lenny Fixture</strong>', false);
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales', 'result' => 'follow_up']))->assertOk()->assertSee('Discovery call with Lenny')->assertDontSee('data-sc-prefill="', false);
     expect(app(SalesCalls::class)->suggestions(DB::table('emails'))->pluck('who')->all())->not->toContain('Lenny Fixture');
     $this->putJson(route('admin.workspace.sales_calls.update', $id), ['result' => 'closed'])->assertOk();
 });
@@ -128,4 +129,36 @@ it('groups the More menu with a page filter', function () {
     $this->actingAs(getDefaultAdmin(), 'user');
     $this->get(route('admin.workspace.conversations.index'))->assertOk()
         ->assertSee('data-cw-more-filter', false)->assertSee('Customers &amp; sales', false)->assertSee('AI &amp; automation', false)->assertSee('ChatGPT &amp; Claude', false);
+});
+
+it('scores sales calls from buying signals and shows them as cards with the breakdown', function () {
+    [$org] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $this->post(route('admin.workspace.sales_calls.store'), ['organization_id' => $org->id, 'title' => 'Hot discovery', 'result' => 'follow_up',
+        'notes' => "He's the team lead and owner. Very interested, they keep missing calls from Zillow leads. Budget is about \$500 a month. Wants to start this week. Demo on Friday is booked."]);
+    $this->post(route('admin.workspace.sales_calls.store'), ['organization_id' => $org->id, 'title' => 'Cold discovery', 'result' => 'not_closed', 'notes' => 'Not interested right now.']);
+    $hot = DB::table('activities')->where('title', 'Hot discovery')->latest('id')->first();
+    $score = json_decode($hot->additional, true)['score'];
+    expect($score['value'])->toBeGreaterThanOrEqual(70)->and($score['band'][0])->toBe('Hot')
+        ->and($score['signals']['budget']['level'])->toBe('strong')->and($score['signals']['next_step']['level'])->toBe('strong')
+        ->and(json_decode(DB::table('activities')->where('title', 'Cold discovery')->latest('id')->value('additional'), true)['score']['value'])->toBeLessThanOrEqual(35);
+
+    $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales', 'sort' => 'score']))->assertOk()
+        ->assertSee('sc-card', false)->assertSee('Why it scored', false)->assertSee('Decision maker')->assertSee('Highest score')
+        ->assertSeeInOrder(['Hot discovery', 'Cold discovery']);
+    $this->post(route('admin.workspace.sales_calls.score', $hot->id))->assertRedirect()->assertSessionHas('success');
+});
+
+it('plays audio inline and never sends people to BlackSync for a recording', function () {
+    expect(CallRecords::audio('https://media.plivo.com/v1/Account/X/Recording/abc.mp3'))->not->toBeNull()
+        ->and(CallRecords::audio('https://app.bubbles.example/r/meeting-123'))->toBeNull()
+        ->and(CallRecords::audio('http://x.example/a.mp3'))->toBeNull();
+    [$org, $person] = scLead();
+    $id = DB::table('activities')->insertGetId(['title' => 'AI call', 'type' => 'call', 'is_done' => 1, 'user_id' => getDefaultAdmin()->id, 'comment' => 'BlackSync AI call: Interested',
+        'additional' => json_encode(['external_id' => 'blacksync-call-x1', 'agent' => 'Mark', 'summary' => 'Talked about listing.', 'call_url' => 'https://blacksync.si/calls/x1', 'connected' => true,
+            'transcript' => "Agent: Hey Josh\nCustomer: Hey"]), 'schedule_from' => now(), 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('workspace_organization_activities')->insert(['organization_id' => $org->id, 'activity_id' => $id]);
+    DB::table('person_activities')->insert(['person_id' => $person->id, 'activity_id' => $id]);
+    $this->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.leads.view', $org->id))->assertOk()
+        ->assertDontSee('Play recording on BlackSync')->assertSee("hasn't shared the audio", false)->assertSee('ws-cc-side', false);
 });

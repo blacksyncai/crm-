@@ -12,7 +12,9 @@ use Webkul\Activity\Models\Activity;
 use Webkul\Admin\Traits\ScopesMailAccess;
 use Webkul\Contact\Models\PersonProxy;
 use Webkul\Email\Repositories\EmailRepository;
+use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Models\Communication;
+use Webkul\Workspace\Platform\CallScore;
 use Webkul\Workspace\Platform\SalesCalls;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\CallRecords;
@@ -116,9 +118,21 @@ class ConversationController extends Controller
         $result = array_key_exists((string) request('result'), SalesCalls::RESULTS) ? request('result') : '';
         $calls = $sales->list($this->authorizedUserIds(), $result, trim((string) request('q')));
         $all = $sales->list($this->authorizedUserIds());
+        $sort = request('sort') === 'score' ? 'score' : 'recent';
+        if ($sort === 'score') {
+            $calls = $calls->sortByDesc(fn ($c) => $c->score['value'])->values();
+        }
+        // Calls that only have the quick keyword read get the AI score after this page is sent.
+        $unscored = $all->filter(fn ($c) => ($c->score['by'] ?? '') !== 'ai' && trim($c->notes.$c->transcript) !== '')->take(4)->pluck('id');
+        if ($unscored->isNotEmpty() && app(Mistral::class)->configured()) {
+            dispatch(fn () => $unscored->each(fn ($id) => rescue(fn () => app(CallScore::class)->score($id), null, false)))->afterResponse();
+        }
 
         return view('workspace::conversations.sales', [
-            'calls' => $calls, 'result' => $result, 'filters' => request()->only(['q']), 'channel' => 'sales',
+            'calls' => $calls, 'result' => $result, 'sort' => $sort,
+            'stats' => ['count' => $all->count(), 'avg' => $all->isEmpty() ? 0 : (int) round($all->avg(fn ($c) => $c->score['value'])),
+                'hot' => $all->filter(fn ($c) => $c->score['value'] >= 70 && $c->result !== 'closed')->count(), 'closed' => $all->where('result', 'closed')->count(),
+                'follow' => $all->where('result', 'follow_up')->count()], 'filters' => request()->only(['q']), 'channel' => 'sales',
             'counts' => ['sales' => $all->whereNull('result')->count()],
             'resultCounts' => $all->countBy('result'),
             'suggestions' => bouncer()->hasPermission('workspace.edit') ? rescue(fn () => $sales->suggestions($this->emailQuery(['inbox'])), collect(), false) : collect(),
@@ -134,6 +148,7 @@ class ConversationController extends Controller
         abort_if(empty($data['organization_id']) && empty($data['person_id']), 422, 'Choose the lead or contact this call was with.');
         $this->assertCanSeeLead($data['organization_id'] ?? DB::table('persons')->where('id', $data['person_id'])->value('organization_id'));
         $id = app(SalesCalls::class)->create($data, auth()->guard('user')->id());
+        rescue(fn () => app(CallScore::class)->score($id), null, false);
 
         return redirect()->route('admin.workspace.conversations.index', ['channel' => 'sales', 'call' => $id])->with('success', 'Sales call logged. It shows on the lead too.');
     }
@@ -142,8 +157,18 @@ class ConversationController extends Controller
     {
         $this->salesCall($id);
         app(SalesCalls::class)->update($id, $this->salesCallData());
+        rescue(fn () => app(CallScore::class)->score($id), null, false);
 
         return request()->expectsJson() ? response()->json(['ok' => true]) : back()->with('success', 'Sales call saved.');
+    }
+
+    /** Score the call again from its notes and transcript. */
+    public function rescoreSalesCall(int $id): RedirectResponse|JsonResponse
+    {
+        $this->salesCall($id);
+        $score = app(CallScore::class)->score($id);
+
+        return request()->expectsJson() ? response()->json(['score' => $score]) : back()->with('success', 'Call scored: '.$score['value'].' ('.$score['band'][0].').');
     }
 
     /** Draft (never send) a follow-up from the call notes. */

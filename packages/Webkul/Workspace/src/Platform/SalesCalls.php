@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Webkul\Activity\Models\Activity;
 use Webkul\Workspace\Ai\Mistral;
+use Webkul\Workspace\Services\CallRecords;
 
 /**
  * Sales and discovery calls a person had themselves (Zoom, Meet, phone), logged with a result, notes and a drafted
@@ -75,6 +76,8 @@ class SalesCalls
                 'organization_id' => $orgLinks[$a->id] ?? null, 'organization' => $orgs[$orgLinks[$a->id] ?? 0] ?? null,
                 'person_id' => $person?->id, 'person' => $person?->name, 'email' => collect(json_decode((string) ($person?->emails ?? '[]'), true) ?: [])->pluck('value')->filter()->first(),
                 'deal_id' => $dealLinks[$a->id] ?? null, 'user' => $a->user?->name, 'drafted' => ! empty($extra['draft_record_id']),
+                'score' => CallScore::of($extra, strip_tags((string) $a->comment)), 'audio' => CallRecords::audio($extra['recording_url'] ?? null),
+                'minutes' => (int) round(($extra['duration_seconds'] ?? 0) / 60), 'transcript' => is_string($extra['transcript'] ?? null) ? $extra['transcript'] : '',
             ];
         });
     }
