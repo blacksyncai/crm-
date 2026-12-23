@@ -10,9 +10,9 @@ use Webkul\Workspace\Repositories\ExternalEventRepository;
 
 class EventInbox
 {
-    public function receive(Connection $connection, string $externalId, string $type, array $payload)
+    public function receive(Connection $connection, string $externalId, string $type, array $payload, $receivedAt = null)
     {
-        return DB::transaction(function () use ($connection, $externalId, $type, $payload) {
+        return DB::transaction(function () use ($connection, $externalId, $type, $payload, $receivedAt) {
             DB::table('workspace_connections')->where('id', $connection->id)->lockForUpdate()->firstOrFail();
             $events = app(ExternalEventRepository::class)->getModel()->newQuery();
             $hash = hash('sha256', json_encode($payload));
@@ -22,7 +22,7 @@ class EventInbox
 
                 return $existing;
             }
-            $event = $events->create(['connection_id' => $connection->id, 'external_id' => $externalId, 'event_type' => $type, 'payload' => $payload, 'payload_hash' => $hash, 'received_at' => now(), 'available_at' => now(), 'status' => 'queued']);
+            $event = $events->create(['connection_id' => $connection->id, 'external_id' => $externalId, 'event_type' => $type, 'payload' => $payload, 'payload_hash' => $hash, 'received_at' => $receivedAt ?? now(), 'available_at' => now(), 'status' => 'queued']);
             ProcessExternalEvent::dispatch($event->id)->afterCommit();
 
             return $event;

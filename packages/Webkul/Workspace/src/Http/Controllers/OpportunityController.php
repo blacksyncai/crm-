@@ -11,6 +11,7 @@ use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\User\Repositories\UserRepository;
 use Webkul\Workspace\Repositories\IndustryRepository;
+use Webkul\Workspace\Services\LeadInsights;
 use Webkul\Workspace\Services\Presenter;
 
 class OpportunityController extends Controller
@@ -161,6 +162,7 @@ class OpportunityController extends Controller
 
         $this->applyOwnerFilter($query, request('owner'));
         app(IndustryRepository::class)->filterRelated($query, 'lead', request('industry'));
+        LeadInsights::filterChannel($query, request('channel'), 'deal');
 
         if ($search = trim((string) request('q'))) {
             $query->where(function ($query) use ($search) {
@@ -217,7 +219,7 @@ class OpportunityController extends Controller
             'pipelines' => $this->pipelineRepository->getModel()->newQuery()->orderBy('name')->get(),
             'stages' => $pipeline->stages()->orderBy('sort_order')->get(),
             'users' => $usersQuery->get(),
-            'filters' => request()->only(['pipeline', 'owner', 'close', 'q', 'stage', 'industry']),
+            'filters' => request()->only(['pipeline', 'owner', 'close', 'q', 'stage', 'industry', 'channel']),
             'presenter' => Presenter::class,
         ];
     }

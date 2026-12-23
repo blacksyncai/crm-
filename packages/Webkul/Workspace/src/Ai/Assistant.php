@@ -9,6 +9,8 @@ use Webkul\Activity\Models\ActivityProxy;
 use Webkul\Email\Models\EmailProxy;
 use Webkul\Lead\Models\LeadProxy;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
+use Webkul\Workspace\Services\EmailMemory;
+use Webkul\Workspace\Services\LeadInsights;
 
 /**
  * Sales assistance built on a lead's CRM history.
@@ -170,7 +172,14 @@ class Assistant
                 .($activity->comment ? ' — '.Str::limit(trim(preg_replace('/\s+/', ' ', strip_tags($activity->comment))), 300) : '');
         }
 
-        $emails = EmailProxy::modelClass()::query()
+        // Everything the synced mailboxes and calendars hold about them (by address, company domain or name).
+        $viewer = auth()->guard('user')->user();
+        $memory = $viewer ? rescue(fn () => app(LeadInsights::class)->forViewer($organization, $viewer), null, false) : null;
+        if ($memory && (($memory['facts']['emails'] ?? 0) > 0 || ! empty($memory['meetings']))) {
+            $lines[] = "\n".app(EmailMemory::class)->forPrompt($memory);
+        }
+
+        $emails = $memory && ($memory['facts']['emails'] ?? 0) ? collect() : EmailProxy::modelClass()::query()
             ->whereIn('person_id', $personIds)
             ->latest()
             ->limit(10)

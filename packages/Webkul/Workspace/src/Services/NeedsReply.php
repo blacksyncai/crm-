@@ -12,7 +12,7 @@ use Webkul\Workspace\Http\Controllers\CommunicationCenterController;
 class NeedsReply
 {
     /** Free mail domains: sharing one with a sender doesn't make them a teammate. */
-    protected const PUBLIC_DOMAINS = ['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'yahoo.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com'];
+    public const PUBLIC_DOMAINS = ['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'yahoo.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com'];
 
     /**
      * Narrow a query over `emails` (joined to workspace_mail_links as `$link`) to candidates.

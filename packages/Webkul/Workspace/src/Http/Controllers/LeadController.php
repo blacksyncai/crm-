@@ -37,6 +37,7 @@ use Webkul\Workspace\Repositories\OpportunityProfileRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
 use Webkul\Workspace\Services\FileResponse;
+use Webkul\Workspace\Services\LeadInsights;
 use Webkul\Workspace\Services\LeadMail;
 use Webkul\Workspace\Services\Presenter;
 
@@ -88,6 +89,9 @@ class LeadController extends Controller
             'bulkOwners' => DB::table('users')->where('status', 1)->when($this->authorizedUserIds() !== null, fn ($q) => $q->whereIn('id', $this->authorizedUserIds()))->orderBy('name')->get(['id', 'name']),
             'bulkPipelines' => DB::table('lead_pipelines')->orderBy('name')->get(),
             'acquisitionSources' => app(AcquisitionSourceRepository::class)->all()->sortBy('label'),
+            'channelCounts' => DB::table('organizations')->leftJoin('workspace_lead_profiles as cp', 'cp.organization_id', '=', 'organizations.id')
+                ->when($this->authorizedUserIds() !== null, fn ($q) => $q->whereIn('organizations.user_id', $this->authorizedUserIds()))
+                ->selectRaw("COALESCE(NULLIF(cp.channel, ''), 'unknown') as c, COUNT(*) as n")->groupBy('c')->pluck('n', 'c'),
             'leadProfiles' => app(LeadProfileRepository::class)->getModel()->newQuery()->whereIn('organization_id', $ids)->get()->keyBy('organization_id'),
             'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
             'industryMap' => app(IndustryRepository::class)->companyMap($ids),
@@ -96,7 +100,7 @@ class LeadController extends Controller
             'statusMap' => $this->leadStatusRepository->statusMap($ids),
             'pipelineStats' => $this->pipelineStats($ids),
             'lastActivity' => $this->lastActivity($ids),
-            'filters' => request()->only(['q', 'status', 'owner', 'tag', 'industry', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle']),
+            'filters' => request()->only(['q', 'status', 'owner', 'tag', 'industry', 'channel', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle']),
             'labelOptions' => DB::table('workspace_lead_labels')->whereIn('organization_id', $this->scopeOwned($this->organizationRepository->getModel()->newQuery())->select('id'))->distinct()->orderBy('label')->pluck('label'),
             'tagsByOrganization' => DB::table('workspace_lead_labels')->whereIn('organization_id', $ids)->get()->groupBy('organization_id'),
             'sort' => $sort,
@@ -178,7 +182,10 @@ class LeadController extends Controller
             ImportBlacksyncCalls::dispatch($id)->afterResponse();
         }
 
+        $emailMemory = rescue(fn () => app(LeadInsights::class)->forViewer($organization, $this->currentUser()), null);
+
         return view('workspace::leads.view', [
+            'emailMemory' => $emailMemory,
             'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
             'industry' => app(IndustryRepository::class)->companyMap([$id])->get($id),
             'leadProfile' => app(LeadProfileRepository::class)->getModel()->newQuery()->where('organization_id', $id)->first(),
@@ -445,6 +452,7 @@ class LeadController extends Controller
 
         $this->applyOwnerFilter($query, request('owner'));
         app(IndustryRepository::class)->filterCompanies($query, request('industry'));
+        LeadInsights::filterChannel($query, request('channel'));
 
         if ($search = trim((string) request('q'))) {
             $query->where(function ($query) use ($search) {

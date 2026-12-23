@@ -32,6 +32,7 @@ use Webkul\Workspace\Console\BlacksyncCallsCommand;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
+use Webkul\Workspace\Console\LeadInsightsCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
 use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
@@ -149,6 +150,7 @@ class WorkspaceServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 ProcessInboundEmailsCommand::class,
+                LeadInsightsCommand::class,
                 AssetsCommand::class,
                 PlatformSyncCommand::class,
                 IndustriesCommand::class,
@@ -175,6 +177,9 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
+
+            // Website-form emails become leads; each lead's email memory, channel and stage suggestions stay fresh.
+            $schedule->command('workspace:lead-insights')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:blacksync-scan')->hourly()->withoutOverlapping();
 

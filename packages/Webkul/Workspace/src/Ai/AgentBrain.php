@@ -10,6 +10,8 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Contact\Models\Organization;
 use Webkul\Workspace\Platform\Timezones;
+use Webkul\Workspace\Services\LeadInsights;
+use Webkul\Workspace\Services\StageAdvisor;
 use Webkul\Workspace\Services\TaskBoard;
 
 /**
@@ -150,6 +152,8 @@ class AgentBrain
             '',
             'How you work:',
             '- For anything about the CRM, use the tools to look things up first; never guess names, numbers or dates. Chain several tools when a request has several steps, and do every step the person asked for.',
+            '- For the history with a lead ("did we ever talk to them", "who reached out first", "what did they say"), call email_history: it reads every synced email and calendar meeting with their people, company domain and names, including leads moved over from an old CRM. Quote dates and who wrote.',
+            '- For deals in the wrong stage ("what should move", "clean up the pipeline"), call stage_suggestions. You never move deals yourself: give the suggestions with their evidence and point to the approval page, where the person approves them in one go.',
             '- "Went quiet", "quietest" or "gone cold": one find_deals call with sort "quiet" (and no quiet_days) gives the open deals untouched the longest. Do not repeat a tool with small changes to its filters; when you have what you need, answer.',
             '- "Hottest" deals: rank by find_deals sort "hottest" (value weighted by stage probability and recent engagement), and say briefly why each is hot.',
             '- To change anything (create or update leads, contacts, deals, notes, calls, tasks, follow-ups), call propose_change: it shows the person a card to check and Confirm. Nothing is saved until they press Confirm, so never say a change is done or saved; say it is ready to confirm.',
@@ -233,6 +237,8 @@ class AgentBrain
                 'values' => ['type' => 'object', 'description' => 'The values for the card, by the keys listed for the action', 'additionalProperties' => true],
             ], ['action']),
             $fn('draft_email', 'Write an email draft for the person to review and send themselves (never sent by you). Uses the lead\'s history.', ['lead_id' => $int('Lead id'), 'instruction' => $str('What the email should say or achieve')], ['lead_id', 'instruction']),
+            $fn('email_history', 'A lead\'s email memory: who emailed first and when, replies, meetings held or booked, proposals, the last email and how long it has been quiet, the recent emails, whether it came in inbound or outbound, and any stage the emails suggest.', ['lead_id' => $int('Lead id')], ['lead_id']),
+            $fn('stage_suggestions', 'Deals whose emails and meetings show they belong further along the pipeline, with the evidence. Approving happens on a page the person opens; you never move deals.', ['limit' => $int('Default 10, max 30')]),
             $fn('remember', 'Save a lasting preference the person stated about how you should work for them.', ['note' => $str('The preference in one short sentence')], ['note']),
             $fn('forget', 'Remove saved preferences that contain these words, when the person asks you to forget them.', ['contains' => $str('Words in the preference')], ['contains']),
             config('workspace.ai.agent_web') ? $fn('web_search', 'Search the web to research a company or a person\'s professional role, for example before a call. Returns a short cited answer. Use specific queries with the company name and city or domain.', ['query' => $str('What to research')], ['query']) : null,
@@ -256,6 +262,8 @@ class AgentBrain
                 'crm_report' => $this->report($args),
                 'propose_change' => $this->propose($args),
                 'draft_email' => $this->draft((int) ($args['lead_id'] ?? 0), (string) ($args['instruction'] ?? '')),
+                'email_history' => $this->emailHistory((int) ($args['lead_id'] ?? 0)),
+                'stage_suggestions' => $this->stageSuggestions((int) ($args['limit'] ?? 10)),
                 'remember' => $this->remember((string) ($args['note'] ?? '')),
                 'forget' => $this->forget((string) ($args['contains'] ?? '')),
                 'web_search' => config('workspace.ai.agent_web') ? $this->webSearch((string) ($args['query'] ?? '')) : ['error' => 'Web search is off.'],
@@ -330,6 +338,44 @@ class AgentBrain
             'open_tasks' => $tasks->map(fn ($t) => ['task_id' => $t->id, 'title' => $t->title, 'type' => $t->type === TaskBoard::TYPE ? 'task' : $t->type, 'due' => $t->schedule_from])->values()->all(),
             'history' => mb_substr($this->assistant->context($lead), 0, 7000),
         ];
+    }
+
+    protected function emailHistory(int $id): array
+    {
+        $lead = $this->lead($id);
+        if (! $lead) {
+            return ['error' => 'No lead with that id that this person can see. Use search_crm.'];
+        }
+        $this->steps[] = 'Read the emails with '.$lead->name;
+        $this->see('lead', $lead->id, $lead->name, route('admin.workspace.leads.view', $lead->id));
+        $m = app(LeadInsights::class)->forViewer($lead->loadMissing('persons'), $this->user, true);
+
+        return [
+            'lead_id' => $lead->id, 'name' => $lead->name, 'summary' => $m['summary'], 'channel' => $m['channel'] ?? 'unknown',
+            'facts' => collect($m['facts'])->except(['first_reply'])->all() + ['first_reply' => $m['facts']['first_reply'] ? collect($m['facts']['first_reply'])->except('id')->all() : null],
+            'recent_emails' => collect($m['timeline'])->map(fn ($r) => collect($r)->only(['at', 'direction', 'who', 'subject', 'snippet'])->all())->all(),
+            'meetings' => $m['meetings'], 'matched_by' => $m['matched_by'],
+            'suggested_stage_moves' => collect($m['suggestions'] ?? [])->map(fn ($s) => collect($s)->only(['deal_id', 'from_stage', 'to_stage', 'reason'])->all())->all(),
+            'approve_url' => route('admin.workspace.opportunities.suggestions'),
+        ];
+    }
+
+    protected function stageSuggestions(int $limit): array
+    {
+        $this->steps[] = 'Checked the pipeline against the emails';
+        $rows = DB::table('workspace_records as r')->join('organizations as o', 'o.id', '=', 'r.organization_id')->where('r.kind', 'email_memory')->where('r.status', 'suggested')->where('r.user_id', $this->user->id)
+            ->when($this->owners !== null, fn ($q) => $q->whereIn('o.user_id', $this->owners))->orderByDesc('r.updated_at')->limit(200)->get(['o.id', 'o.name', 'r.data']);
+        $out = collect();
+        foreach ($rows as $row) {
+            foreach ((json_decode($row->data, true)['suggestions'] ?? []) as $sg) {
+                $out->push(['lead_id' => $row->id, 'company' => $row->name, 'deal_id' => $sg['deal_id'], 'from_stage' => $sg['from_stage'], 'to_stage' => $sg['to_stage'], 'reason' => $sg['reason'],
+                    'evidence' => collect($sg['evidence'])->map(fn ($e) => StageAdvisor::day($e['at']).': '.$e['text'])->all()]);
+            }
+        }
+        $limit = max(1, min(30, $limit ?: 10));
+        $out->take($limit)->each(fn ($s) => $this->see('lead', $s['lead_id'], $s['company'], route('admin.workspace.leads.view', $s['lead_id']), null, $s['from_stage'].' → '.$s['to_stage']));
+
+        return ['total' => $out->count(), 'suggestions' => $out->take($limit)->values()->all(), 'approve_url' => route('admin.workspace.opportunities.suggestions'), 'note' => 'Leads are read gradually in the background; this covers the ones read so far.'];
     }
 
     /** SQL for a deal's last touch: newest non-system activity on the deal, its contact or its company. */

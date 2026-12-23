@@ -36,6 +36,7 @@
     <button type="button" class="ws-btn is-sm ws-mobile-filters" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',open);document.querySelectorAll('[data-ws-lead-filters]').forEach(el=>el.classList.toggle('is-open',open))">@include('workspace::partials.icon', ['name' => 'filter', 'size' => 14]) Filters{{ $wsActiveFilters ? ' ('.$wsActiveFilters.')' : '' }}</button>
     <form method="GET" class="ws-toolbar ws-lead-toolbar" data-ws-autosubmit data-ws-lead-filters>
         <select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
+        @if (request('channel'))<input type="hidden" name="channel" value="{{ request('channel') }}">@endif
         @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif
         @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="direction" value="{{ $direction }}">@endif
 
@@ -78,6 +79,14 @@
     <details class="ws-section ws-lead-more" data-ws-lead-filters style="margin:0 0 12px"><summary style="padding:10px">More filters</summary><form class="ws-toolbar" method="GET">@foreach(request()->except(['page','acquired_from','acquired_to','contacted_before','followup_before','score_min','product_interest','lifecycle']) as $key=>$value)@foreach(is_array($value)?$value:[$value] as $part)<input type="hidden" name="{{ $key }}{{ is_array($value)?'[]':'' }}" value="{{ $part }}">@endforeach @endforeach
     @foreach(['acquired_from'=>'Acquired from','acquired_to'=>'Acquired through','contacted_before'=>'Last contacted before','followup_before'=>'Follow-up due before'] as $key=>$label)<label class="ws-field">{{ $label }}<input class="ws-input" type="date" name="{{ $key }}" value="{{ request($key) }}"></label>@endforeach
     <label class="ws-field">Minimum score<input class="ws-input" type="number" min="0" max="100" name="score_min" value="{{ request('score_min') }}"></label><label class="ws-field">Product interest<input class="ws-input" name="product_interest" value="{{ request('product_interest') }}"></label><label class="ws-field">Lifecycle<select class="ws-select" name="lifecycle"><option value="">All lifecycle states</option>@foreach(['prospect','qualified','customer','nurture','lost','trial','onboarding'] as $state)<option @selected(request('lifecycle')===$state)>{{ $state }}</option>@endforeach</select></label><button class="ws-btn" type="submit">Apply filters</button></form></details>
+    <nav class="ws-channel-tabs" aria-label="Inbound or outbound">
+        @php $wsChannel = request('channel'); @endphp
+        <a href="{{ request()->fullUrlWithQuery(['channel' => null, 'page' => null]) }}" @class(['is-active' => ! $wsChannel])>All <b>{{ number_format($channelCounts->sum()) }}</b></a>
+        @foreach (\Webkul\Workspace\Services\LeadInsights::CHANNELS as $key => $label)
+            <a href="{{ request()->fullUrlWithQuery(['channel' => $key, 'page' => null]) }}" @class(['is-active' => $wsChannel === $key]) title="{{ $key === 'unknown' ? 'No first touch found yet in calls, emails or forms' : ($key === 'inbound' ? 'They came to us first: website form, booking, inbound call or their email' : 'We reached out first: AI or dialer call, or our email') }}">{{ $label }} <b>{{ number_format($channelCounts->get($key, 0)) }}</b></a>
+        @endforeach
+    </nav>
+
     <div class="ws-page-body">
         @if ($canEdit)
             <div class="ws-select-bar" data-ws-select-bar style="border-top: 1px solid var(--ws-border);">
@@ -130,13 +139,14 @@
                             <td class="is-check"><input type="checkbox" class="ws-checkbox" data-ws-check value="{{ $organization->id }}"></td>
                         @endif
                         <td class="ws-cell-truncate" @if (! $canEdit) style="padding-left: 24px;" @endif>
-                            @include('workspace::partials.record-avatar',['avatarType'=>'organization','avatarId'=>$organization->id,'avatarName'=>$organization->name])<a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a><br><a class="ws-muted" href="{{ route('admin.workspace.industries.show', $industryMap->get($organization->id)?->id ?? 'unclassified') }}">{{ $industryMap->get($organization->id)?->name ?? 'Unclassified' }}</a>
+                            @include('workspace::partials.record-avatar',['avatarType'=>'organization','avatarId'=>$organization->id,'avatarName'=>$organization->name])<a class="ws-link" href="{{ route('admin.workspace.leads.view', $organization->id) }}">{{ $organization->name }}</a><br><a class="ws-muted ws-lead-industry" href="{{ route('admin.workspace.industries.show', $industryMap->get($organization->id)?->id ?? 'unclassified') }}">{{ $industryMap->get($organization->id)?->name ?? 'Unclassified' }}</a>
                         </td>
                         <td class="ws-nowrap">
                             @if ($phone)<a href="tel:{{ $phone }}" class="ws-btn is-ghost is-sm is-icon" title="{{ $phone }}">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14])</a>@endif
                             @if ($email)<a href="mailto:{{ $email }}" class="ws-btn is-ghost is-sm is-icon" title="{{ $email }}">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14])</a>@endif
                         </td>
-                        <td><span class="ws-tag">{{ $acquisitionSources->firstWhere('id',$leadProfiles->get($organization->id)?->original_source_id)?->label??'Unknown' }}</span></td>
+                        @php $wsProfile = $leadProfiles->get($organization->id); @endphp
+                        <td class="ws-channel-cell">@if (in_array($wsProfile?->channel, ['inbound', 'outbound']))<span class="ws-channel is-{{ $wsProfile->channel }}" title="{{ $wsProfile->channel_reason }}">{{ ucfirst($wsProfile->channel) }}</span>@endif<span class="ws-muted">{{ $acquisitionSources->firstWhere('id', $wsProfile?->original_source_id)?->label ?? 'Unknown' }}</span></td>
                         <td class="ws-cell-truncate">
                             {{ $firstPerson?->name }}
                             @if ($organization->persons->count() > 1)<span class="ws-muted">+{{ $organization->persons->count() - 1 }}</span>@endif

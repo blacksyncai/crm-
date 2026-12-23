@@ -8,6 +8,7 @@ use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Workspace\Jobs\ProcessExternalEvent;
 use Webkul\Workspace\Platform\AssetSync;
 use Webkul\Workspace\Platform\AttributionService;
+use Webkul\Workspace\Platform\WebsiteForms;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\ExternalEventRepository;
@@ -57,9 +58,18 @@ class OperationsController extends Controller
         return back()->with('success', 'Qualification updated.');
     }
 
+    /** Add the website-form emails someone picked as leads. */
+    public function importWebsiteForms()
+    {
+        $data = request()->validate(['email_ids' => 'required|array|min:1|max:200', 'email_ids.*' => 'integer']);
+        $result = app(WebsiteForms::class)->import(array_map('intval', $data['email_ids']), [$this->currentUser()->id]);
+
+        return back()->with('success', $result['added'].' website lead'.($result['added'] === 1 ? '' : 's').' added'.($result['skipped'] ? ', '.$result['skipped'].' skipped' : '').($result['failed'] ? ', '.$result['failed'].' need a look (see the log below)' : '').'.');
+    }
+
     public function ingestion(ConnectionRepository $connections)
     {
-        return view('workspace::operations.ingestion', ['connections' => $connections->getModel()->newQuery()->where('kind', 'ingestion')->get(), 'owners' => DB::table('users')->where('status', 1)->get(['id', 'name']), 'pipelines' => DB::table('lead_pipelines')->get(), 'stages' => DB::table('lead_pipeline_stages')->get(), 'industries' => DB::table('workspace_industries')->orderBy('name')->get(), 'events' => DB::table('workspace_external_events')->join('workspace_connections', 'workspace_connections.id', '=', 'connection_id')->select('workspace_external_events.id', 'connection_id', 'external_id', 'event_type', 'workspace_external_events.status', 'attempts', 'error', 'received_at', 'processed_at', 'organization_id', 'workspace_connections.provider')->latest('workspace_external_events.id')->paginate(30)]);
+        return view('workspace::operations.ingestion', ['websiteForms' => rescue(fn () => app(WebsiteForms::class)->backlog([$this->currentUser()->id]), [], true), 'connections' => $connections->getModel()->newQuery()->where('kind', 'ingestion')->get(), 'owners' => DB::table('users')->where('status', 1)->get(['id', 'name']), 'pipelines' => DB::table('lead_pipelines')->get(), 'stages' => DB::table('lead_pipeline_stages')->get(), 'industries' => DB::table('workspace_industries')->orderBy('name')->get(), 'events' => DB::table('workspace_external_events')->join('workspace_connections', 'workspace_connections.id', '=', 'connection_id')->select('workspace_external_events.id', 'connection_id', 'external_id', 'event_type', 'workspace_external_events.status', 'attempts', 'error', 'received_at', 'processed_at', 'organization_id', 'workspace_connections.provider')->latest('workspace_external_events.id')->paginate(30)]);
     }
 
     public function saveIngestion(ConnectionRepository $connections)

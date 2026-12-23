@@ -40,6 +40,7 @@ use Webkul\Workspace\Http\Controllers\Settings\PhoneNumberController;
 use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\TeamController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
+use Webkul\Workspace\Http\Controllers\StageSuggestionController;
 use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
 use Webkul\Workspace\Tenancy\BillingController;
@@ -56,6 +57,12 @@ Route::post('pipelines', [PipelineController::class, 'save'])->name('admin.works
 Route::put('pipelines/{id}', [PipelineController::class, 'save'])->whereNumber('id')->name('admin.workspace.pipelines.update');
 
 Route::get('search', SearchController::class)->name('admin.workspace.search');
+
+Route::controller(StageSuggestionController::class)->prefix('opportunities/suggestions')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.opportunities.suggestions');
+    Route::post('', 'apply')->name('admin.workspace.opportunities.suggestions.apply');
+    Route::post('{id}/dismiss', 'dismiss')->whereNumber('id')->name('admin.workspace.opportunities.suggestions.dismiss');
+});
 
 Route::controller(OpportunityController::class)->prefix('opportunities')->group(function () {
     Route::get('', 'index')->name('admin.workspace.opportunities.index');
@@ -253,6 +260,7 @@ Route::controller(OperationsController::class)->prefix('operations')->group(func
     Route::post('sources', 'saveSource')->name('admin.workspace.operations.sources.save');
     Route::get('ingestion', 'ingestion')->name('admin.workspace.operations.ingestion');
     Route::post('ingestion', 'saveIngestion')->name('admin.workspace.operations.ingestion.save');
+    Route::post('ingestion/website-forms', 'importWebsiteForms')->name('admin.workspace.operations.ingestion.website');
     Route::post('events/{id}/retry', 'retryEvent')->whereNumber('id')->name('admin.workspace.operations.events.retry');
     Route::post('leads/{id}/qualification', 'profile')->whereNumber('id')->name('admin.workspace.operations.profile');
 });

@@ -58,6 +58,11 @@ class LeadIntake
         if (! empty($config['industry_id'])) {
             app(IndustryRepository::class)->assign('organization', $organization->id, (int) $config['industry_id'], 'manual', [['source' => 'form_routing', 'match' => $connection->address]], $owner);
         }
+        // A website form that names an industry the CRM already knows files the lead under it, unless it already has one.
+        elseif (! $cal && ! $native && ! empty($data['industry']) && ($industryId = DB::table('workspace_industries')->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($data['industry']))])->value('id'))
+            && ! DB::table('workspace_industry_assignments')->where('entity_type', 'organization')->where('entity_id', $organization->id)->exists()) {
+            app(IndustryRepository::class)->assign('organization', $organization->id, (int) $industryId, 'manual', [['source' => 'website_form', 'value' => $data['industry']]], $owner);
+        }
         $note = app(ActivityRepository::class)->create(['type' => $native ? 'call' : 'note', 'title' => $native ? 'BlackSync AI call · '.($data['outcome'] ?? 'completed') : ($cal ? 'Cal.com booking event' : 'Website form submission'), 'comment' => $native ? mb_substr(($data['message'] ?? '')."\nBlackSync call: ".($data['source_call_id'] ?? ''), 0, 64000) : json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), 'user_id' => $owner, 'is_done' => 1]);
         DB::table('workspace_organization_activities')->insertOrIgnore(['organization_id' => $organization->id, 'activity_id' => $note->id]);
         $note->persons()->attach($person->id);
