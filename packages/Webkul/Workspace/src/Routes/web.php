@@ -400,4 +400,7 @@ Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->
     Route::put('buyers/{buyer}', 'updateBuyer')->whereNumber('buyer')->name('admin.workspace.real_estate.buyers.update');
     Route::post('distress', 'mark')->name('admin.workspace.real_estate.distress');
     Route::post('switch', 'toggle')->name('admin.workspace.real_estate.wholesale.switch');
+    Route::post('rotation', 'rotation')->name('admin.workspace.real_estate.wholesale.rotation');
+    Route::get('scout', 'scout')->name('admin.workspace.real_estate.scout');
+    Route::post('scout', 'storeScout')->name('admin.workspace.real_estate.scout.store');
 });

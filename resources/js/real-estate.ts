@@ -649,6 +649,7 @@ function boot() {
       const preview = await api('POST', cfg.routes.outreachPreview, { ids, ai_voice: true });
       const reasons = Object.entries(preview.reasons).map(([r, n]) => `<li>${esc(r)}: ${n}</li>`).join('');
       const f = await formDialog('Outreach preview', `<p><strong>${preview.included.length}</strong> can be included in a call campaign draft. <strong>${preview.excluded.length}</strong> left out:</p><ul>${reasons || '<li>None</li>'}</ul>
+        ${preview.included.length && preview.calling_hours ? `<p>Calls go out only ${preview.calling_hours.start} AM–${preview.calling_hours.end - 12} PM in each contact's own time zone.${preview.calling_hours.outside_now ? ` Right now ${preview.calling_hours.outside_now} of them are outside that window.` : ''}${preview.calling_hours.unknown_zone ? ` ${preview.calling_hours.unknown_zone} have no known time zone; check before calling.` : ''}</p>` : ''}
         <p><small>${esc(preview.note)}</small></p>${preview.included.length ? `<label>Draft name<input name="name" required value="Property outreach ${new Date().toLocaleDateString()}"></label><label>Campaign type<select name="campaign_type"><option value="acquisition">Acquisition</option><option value="listing">Listing</option><option value="follow_up">Follow up</option></select></label>` : ''}`, preview.included.length ? 'Save draft' : 'Close');
       if (!f || !preview.included.length) return;
       const res = await api('POST', cfg.routes.outreachDraft, { name: f.get('name'), campaign_type: f.get('campaign_type'), ids, ai_voice: true });

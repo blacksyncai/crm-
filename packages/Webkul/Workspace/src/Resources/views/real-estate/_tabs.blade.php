@@ -3,6 +3,7 @@
     @if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())
         <a href="{{ route('admin.workspace.real_estate.wholesale') }}" @if(request()->routeIs('admin.workspace.real_estate.wholesale')) aria-current="page" @endif>@include('workspace::partials.icon', ['name' => 'dollar', 'size' => 14])Wholesale deals</a>
         <a href="{{ route('admin.workspace.real_estate.buyers') }}" @if(request()->routeIs('admin.workspace.real_estate.buyers')) aria-current="page" @endif>@include('workspace::partials.icon', ['name' => 'users', 'size' => 14])Cash buyers</a>
+        <a href="{{ route('admin.workspace.real_estate.scout') }}" @if(request()->routeIs('admin.workspace.real_estate.scout')) aria-current="page" @endif>@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14])Field Scout</a>
     @endif
     @if(request()->routeIs('admin.workspace.real_estate.analyze'))<a href="{{ url()->current() }}" aria-current="page">@include('workspace::partials.icon', ['name' => 'dollar', 'size' => 14])Deal analysis</a>@endif
 </nav>

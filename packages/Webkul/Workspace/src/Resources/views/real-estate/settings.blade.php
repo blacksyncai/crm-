@@ -49,6 +49,14 @@
             </div>
             <form method="POST" action="{{ route('admin.workspace.real_estate.wholesale.switch') }}">@csrf<input type="hidden" name="on" value="{{ $wholesaling ? 0 : 1 }}"><button class="ws-btn is-sm {{ $wholesaling ? '' : 'is-primary' }}">{{ $wholesaling ? 'Turn off' : 'Turn on' }}</button></form>
         </div>
+        @if($wholesaling)
+            <form method="POST" action="{{ route('admin.workspace.real_estate.wholesale.rotation') }}" style="margin-top:14px;border-top:1px solid var(--cb-line);padding-top:12px">@csrf
+                <h3 style="margin:0 0 4px;font-size:14px">Seller lead rotation</h3>
+                <p class="ws-muted" style="margin:0 0 8px;font-size:12.5px">New seller leads (saved from the map or sent in from Field Scout) go to these teammates in turn. Tick none to turn rotation off.</p>
+                <div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:10px">@foreach($teammates as $t)<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="user_ids[]" value="{{ $t->id }}" @checked(in_array($t->id, $rotation, true))>{{ $t->name }}</label>@endforeach</div>
+                <button class="ws-btn is-sm">Save rotation</button>
+            </form>
+        @endif
     </section>
 
     <section class="re-card">

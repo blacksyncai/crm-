@@ -102,3 +102,4 @@ details.re-score-box{margin:0 0 12px}details.re-score-box summary{cursor:pointer
 @media (max-width:720px){.re-ws-table thead{display:none}.re-ws-table tr{display:grid;grid-template-columns:1fr 1fr;padding:8px 0;border-bottom:1px solid var(--cb-line)}.re-ws-table td{border:0;padding:3px 6px}}
 .re-motivation{margin:4px 0 0;padding-left:18px;font-size:12.5px}.re-sec h3 .re-band{margin-left:6px;font-size:13px}
 @media (max-width:720px){.re-ws-stats{grid-template-columns:repeat(2,1fr);gap:8px}.re-ws-stats>div{padding:9px 11px}.re-ws-stats strong{font-size:17px}.re-ws-stats small{display:none}}
+@media (max-width:720px){.re-tabs{max-width:100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.re-tabs a{flex:0 0 auto}}

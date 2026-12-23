@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Webkul\Workspace\RealEstate\PropertySearch;
+use Webkul\Workspace\RealEstate\PropertyStore;
+use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
 use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\RecordRepository;
 
@@ -167,6 +169,58 @@ class WholesaleController extends Controller
         return response()->json(['changed' => $changed]);
     }
 
+    // ── Field Scout (driving for dollars) ────────────────────────────────
+
+    public function scout()
+    {
+        $recent = DB::table('workspace_records as r')->where('r.kind', 're_scout')->latest('r.id')->limit(25)->get()->map(function ($r) {
+            $data = json_decode((string) $r->data, true) ?: [];
+            $p = DB::table('re_properties')->find($data['property_id'] ?? 0);
+
+            return (object) ['at' => $r->created_at, 'notes' => $data['notes'] ?? null, 'markers' => $data['markers'] ?? [], 'by' => DB::table('users')->where('id', $r->user_id)->value('name'),
+                'property' => $p, 'owner' => $p?->user_id ? DB::table('users')->where('id', $p->user_id)->value('name') : null];
+        });
+
+        return view('workspace::real-estate.scout', ['recent' => $recent, 'markers' => Wholesaling::MARKERS, 'canEdit' => bouncer()->hasPermission('workspace.real_estate.edit')]);
+    }
+
+    public function storeScout()
+    {
+        $data = request()->validate([
+            'address' => 'required|string|min:5|max:255',
+            'notes' => 'nullable|string|max:2000',
+            'markers' => 'nullable|array',
+            'markers.*' => [Rule::in(array_keys(Wholesaling::MARKERS))],
+        ]);
+        $address = trim(preg_replace('/\s+/', ' ', $data['address']));
+        $match = rescue(fn () => app(CensusGeocoder::class)->lookup($address), null, false);
+        $record = $match ?: $this->parseAddress($address);
+        $record['provider_id'] = 'scout:'.md5(mb_strtoupper($record['address_line'].' '.($record['zip'] ?? $record['city'] ?? '')));
+        $id = app(PropertyStore::class)->upsert('scout', $record);
+
+        $list = DB::table('re_lists')->where('name', 'Field Scout')->value('id')
+            ?? DB::table('re_lists')->insertGetId(['name' => 'Field Scout', 'user_id' => $this->currentUser()->id, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('re_list_members')->insertOrIgnore(['list_id' => $list, 'property_id' => $id, 'added_by' => $this->currentUser()->id, 'created_at' => now()]);
+        foreach ($data['markers'] ?? [] as $marker) {
+            Wholesaling::mark([$id], $marker, true);
+        }
+        Wholesaling::recompute([$id]);
+        $owner = DB::table('re_properties')->where('id', $id)->value('saved_at') ? null : Wholesaling::nextOwner();
+        $owner && DB::table('re_properties')->where('id', $id)->update(['user_id' => $owner]);
+        DB::table('workspace_records')->insert(['kind' => 're_scout', 'user_id' => $this->currentUser()->id, 'title' => Str::limit($address, 250, ''), 'status' => 'new',
+            'data' => json_encode(['property_id' => $id, 'notes' => $data['notes'] ?? null, 'markers' => array_values($data['markers'] ?? []), 'located' => (bool) $match]), 'created_at' => now(), 'updated_at' => now()]);
+
+        return back()->with('success', ($match ? 'Saved and found on the map: ' : 'Saved (address not found on the map, check it later): ').$address);
+    }
+
+    protected function parseAddress(string $address): array
+    {
+        $parts = array_map('trim', explode(',', $address));
+        preg_match('/\b([A-Z]{2})\s*(\d{5})?\s*$/i', $address, $m);
+
+        return ['address_line' => $parts[0], 'city' => count($parts) > 2 ? $parts[1] : null, 'state' => isset($m[1]) ? strtoupper($m[1]) : null, 'zip' => $m[2] ?? null];
+    }
+
     // ── Settings ─────────────────────────────────────────────────────────
 
     public function toggle()
@@ -175,6 +229,15 @@ class WholesaleController extends Controller
         Wholesaling::setEnabled((bool) $data['on'], $this->currentUser()->id);
 
         return back()->with('success', $data['on'] ? 'Wholesaling tools are on.' : 'Wholesaling tools are off.');
+    }
+
+    public function rotation()
+    {
+        $data = request()->validate(['user_ids' => 'nullable|array', 'user_ids.*' => 'integer']);
+        $ids = DB::table('users')->whereIn('id', $data['user_ids'] ?? [])->where('status', 1)->pluck('id')->all();
+        Wholesaling::setRotation($ids, $this->currentUser()->id);
+
+        return back()->with('success', $ids ? 'New seller leads now rotate between '.count($ids).' teammate'.(count($ids) === 1 ? '' : 's').'.' : 'Rotation is off: whoever adds a seller lead owns it.');
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

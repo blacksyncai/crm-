@@ -92,7 +92,8 @@ class RealEstateController extends Controller
     public function settings()
     {
         return view('workspace::real-estate.settings', ['providers' => Registry::status(), 'presets' => array_filter(Pipelines::PRESETS, fn ($p) => empty($p['wholesale']) || Wholesaling::enabled()),
-            'wholesaling' => Wholesaling::enabled(),
+            'wholesaling' => Wholesaling::enabled(), 'rotation' => Wholesaling::rotation(),
+            'teammates' => DB::table('users')->where('status', 1)->orderBy('name')->get(['id', 'name']),
             'installed' => DB::table('lead_pipelines')->pluck('name')->map(fn ($n) => mb_strtolower($n))->all(),
             'usage' => DB::table('re_provider_usage')->where('created_at', '>=', now()->startOfMonth())->selectRaw('provider, status, SUM(units) as units, COUNT(*) as calls')->groupBy('provider', 'status')->get(),
             'sample' => DB::table('re_properties')->where('is_demo', true)->count()]);
@@ -381,6 +382,10 @@ class RealEstateController extends Controller
             }
             DB::table('re_properties')->where('id', $property->id)->update(['organization_id' => $companyId, 'person_id' => $person['id'], 'opportunity_id' => $dealId,
                 'saved_at' => $property->saved_at ?? now(), 'updated_at' => now()]);
+            if (! $property->saved_at) {
+                // Wholesaling: a new seller lead goes to the next teammate in the rotation, when one is set.
+                Wholesaling::distribute($property->id, $companyId, $person['id'], $dealId);
+            }
 
             return ['company_id' => $companyId, 'person_id' => $person['id'], 'opportunity_id' => $dealId];
         });
@@ -595,7 +600,7 @@ class RealEstateController extends Controller
                 isset($seen[$phones[0]]) => 'Duplicate phone',
                 default => null,
             };
-            $row = ['property_id' => $p->id, 'address' => $this->fullAddress($p), 'contact' => $person?->name];
+            $row = ['property_id' => $p->id, 'address' => $this->fullAddress($p), 'contact' => $person?->name] + (($w = Wholesaling::callWindow($p->state)) ? ['local_time' => $w['local'], 'zone' => $w['zone'], 'callable_now' => $w['open']] : []);
             if ($reason) {
                 $excluded[] = $row + ['reason' => $reason];
             } else {
@@ -605,6 +610,8 @@ class RealEstateController extends Controller
         }
 
         return response()->json(['included' => $included, 'excluded' => $excluded, 'reasons' => collect($excluded)->countBy('reason'),
+            'calling_hours' => ['start' => Wholesaling::CALL_START, 'end' => Wholesaling::CALL_END, 'outside_now' => collect($included)->where('callable_now', false)->count(),
+                'unknown_zone' => collect($included)->whereNull('zone')->count()],
             'variables' => ['contact_name', 'property_address', 'city', 'campaign_type'],
             'note' => 'This only builds a draft. Calls start in BlackSync AI after someone with permission reviews the draft, the calling hours and your outreach policy.']);
     }
@@ -615,7 +622,10 @@ class RealEstateController extends Controller
         $preview = $this->outreachPreview()->getData(true);
         $id = DB::table('workspace_records')->insertGetId(['kind' => 're_outreach_draft', 'user_id' => auth()->guard('user')->id(), 'title' => trim($data['name']), 'status' => 'draft',
             'data' => json_encode(['campaign_type' => $data['campaign_type'], 'ai_voice' => (bool) ($data['ai_voice'] ?? true), 'list_id' => $data['list_id'] ?? null,
-                'person_ids' => array_column($preview['included'], 'person_id'), 'excluded' => $preview['reasons']]), 'created_at' => now(), 'updated_at' => now()]);
+                'person_ids' => array_column($preview['included'], 'person_id'), 'excluded' => $preview['reasons'],
+                // Calls may only be placed 8 AM to 9 PM in each contact's own time zone.
+                'calling_hours' => ['start' => Wholesaling::CALL_START, 'end' => Wholesaling::CALL_END, 'zones' => collect($preview['included'])->mapWithKeys(fn ($r) => [$r['person_id'] => $r['zone'] ?? null])->all()]]),
+            'created_at' => now(), 'updated_at' => now()]);
 
         return response()->json(['id' => $id, 'status' => 'draft', 'included' => count($preview['included']), 'excluded' => count($preview['excluded'])]);
     }

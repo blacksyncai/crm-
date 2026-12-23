@@ -130,6 +130,102 @@ class Wholesaling
         return $changed;
     }
 
+    // ── Lead distribution ────────────────────────────────────────────────
+
+    /** Teammates new seller leads rotate through, in order. Empty = no rotation (whoever adds the lead owns it). */
+    public static function rotation(): array
+    {
+        $data = json_decode((string) DB::table('workspace_records')->where('kind', 're_distribution')->value('data'), true) ?: [];
+
+        return array_values(array_map('intval', $data['user_ids'] ?? []));
+    }
+
+    public static function setRotation(array $userIds, ?int $by): void
+    {
+        $ids = array_values(array_unique(array_map('intval', $userIds)));
+        $row = DB::table('workspace_records')->where('kind', 're_distribution')->first();
+        $values = ['title' => 'Seller lead rotation', 'status' => $ids ? 'on' : 'off', 'user_id' => $by, 'data' => json_encode(['user_ids' => $ids, 'next' => 0]), 'updated_at' => now()];
+        $row ? DB::table('workspace_records')->where('id', $row->id)->update($values) : DB::table('workspace_records')->insert($values + ['kind' => 're_distribution', 'created_at' => now()]);
+    }
+
+    /** The next owner in the round-robin, or null when no rotation is set. Locked, so two leads never land on the same turn. */
+    public static function nextOwner(): ?int
+    {
+        if (! self::enabled()) {
+            return null;
+        }
+
+        return DB::transaction(function () {
+            $row = DB::table('workspace_records')->where('kind', 're_distribution')->lockForUpdate()->first();
+            $data = $row ? (json_decode((string) $row->data, true) ?: []) : [];
+            $active = DB::table('users')->whereIn('id', $data['user_ids'] ?? [])->where('status', 1)->pluck('id')->all();
+            $ids = array_values(array_filter(array_map('intval', $data['user_ids'] ?? []), fn ($id) => in_array($id, $active)));
+            if (! $ids) {
+                return null;
+            }
+            $turn = ((int) ($data['next'] ?? 0)) % count($ids);
+            DB::table('workspace_records')->where('id', $row->id)->update(['data' => json_encode(['user_ids' => $data['user_ids'], 'next' => $turn + 1]), 'updated_at' => now()]);
+
+            return $ids[$turn];
+        });
+    }
+
+    /** Hand a newly saved seller lead (company, contact, deal and property) to the next teammate in the rotation. */
+    public static function distribute(int $propertyId, ?int $companyId, ?int $personId, ?int $dealId): ?int
+    {
+        $owner = self::nextOwner();
+        if (! $owner) {
+            return null;
+        }
+        $companyId && DB::table('organizations')->where('id', $companyId)->update(['user_id' => $owner]);
+        $personId && DB::table('persons')->where('id', $personId)->update(['user_id' => $owner]);
+        $dealId && DB::table('leads')->where('id', $dealId)->update(['user_id' => $owner]);
+        DB::table('re_properties')->where('id', $propertyId)->update(['user_id' => $owner]);
+
+        return $owner;
+    }
+
+    // ── Calling hours ────────────────────────────────────────────────────
+
+    /** Calls only between 8 AM and 9 PM where the contact lives (the TCPA window), judged from the property's state. */
+    public const CALL_START = 8;
+
+    public const CALL_END = 21;
+
+    protected const STATE_ZONES = [
+        'America/New_York' => ['CT', 'DE', 'DC', 'FL', 'GA', 'IN', 'KY', 'ME', 'MD', 'MA', 'MI', 'NH', 'NJ', 'NY', 'NC', 'OH', 'PA', 'RI', 'SC', 'VT', 'VA', 'WV'],
+        'America/Chicago' => ['AL', 'AR', 'IL', 'IA', 'KS', 'LA', 'MN', 'MS', 'MO', 'NE', 'ND', 'OK', 'SD', 'TN', 'TX', 'WI'],
+        'America/Denver' => ['CO', 'ID', 'MT', 'NM', 'UT', 'WY'],
+        'America/Phoenix' => ['AZ'],
+        'America/Los_Angeles' => ['CA', 'NV', 'OR', 'WA'],
+        'America/Anchorage' => ['AK'],
+        'Pacific/Honolulu' => ['HI'],
+    ];
+
+    public static function zoneForState(?string $state): ?string
+    {
+        $state = strtoupper(trim((string) $state));
+        foreach (self::STATE_ZONES as $zone => $states) {
+            if (in_array($state, $states, true)) {
+                return $zone;
+            }
+        }
+
+        return null;
+    }
+
+    /** ['zone' => ..., 'local' => '7:40 PM', 'open' => bool] for a state, or null when the zone is unknown. */
+    public static function callWindow(?string $state, ?Carbon $now = null): ?array
+    {
+        $zone = self::zoneForState($state);
+        if (! $zone) {
+            return null;
+        }
+        $local = ($now ?? now())->copy()->setTimezone($zone);
+
+        return ['zone' => $zone, 'local' => $local->format('g:i A'), 'open' => $local->hour >= self::CALL_START && $local->hour < self::CALL_END];
+    }
+
     // ── Pipeline and deals ───────────────────────────────────────────────
 
     public static function pipeline(): ?object

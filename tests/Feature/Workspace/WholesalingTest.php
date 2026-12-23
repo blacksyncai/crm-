@@ -3,6 +3,8 @@
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Webkul\User\Models\User;
 use Webkul\Workspace\RealEstate\Pipelines;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Wholesaling;
@@ -188,4 +190,46 @@ it('manages cash buyers with buy boxes', function () {
     test()->put(route('admin.workspace.real_estate.buyers.update', $b->id), ['name' => 'Lakeside Homes', 'funding' => 'cash', 'active' => 0])->assertRedirect();
     expect((bool) DB::table('re_buyers')->where('id', $b->id)->value('active'))->toBeFalse();
     test()->get(route('admin.workspace.real_estate.buyers'))->assertOk()->assertSee('Lakeside Homes')->assertSee('Inactive');
+});
+
+it('rotates new seller leads between the chosen teammates', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    $admin = getDefaultAdmin();
+    $mate = User::create(['name' => 'Rotation Mate', 'email' => uniqid('rot').'@example.test', 'password' => bcrypt('a-strong-password'), 'status' => 1, 'view_permission' => 'global', 'role_id' => $admin->role_id]);
+    expect(Wholesaling::nextOwner())->toBeNull();
+    test()->post(route('admin.workspace.real_estate.wholesale.rotation'), ['user_ids' => [$admin->id, $mate->id]])->assertRedirect();
+    expect([Wholesaling::nextOwner(), Wholesaling::nextOwner(), Wholesaling::nextOwner()])->toBe([$admin->id, $mate->id, $admin->id]);
+
+    $property = wsProperty(['address_line' => '9 Rotation Way']);
+    test()->postJson(route('admin.workspace.real_estate.save', $property), ['contact' => ['name' => 'Fixture Seller'], 'deal' => true])->assertOk();
+    $p = DB::table('re_properties')->find($property);
+    expect((int) $p->user_id)->toBe($mate->id)
+        ->and((int) DB::table('organizations')->where('id', $p->organization_id)->value('user_id'))->toBe($mate->id)
+        ->and((int) DB::table('persons')->where('id', $p->person_id)->value('user_id'))->toBe($mate->id)
+        ->and((int) DB::table('leads')->where('id', $p->opportunity_id)->value('user_id'))->toBe($mate->id);
+
+    test()->post(route('admin.workspace.real_estate.wholesale.rotation'), ['user_ids' => []])->assertRedirect();
+    expect(Wholesaling::nextOwner())->toBeNull();
+});
+
+it('saves Field Scout finds to the map list with their markers', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    Http::fake(['geocoding.geo.census.gov/*' => Http::response(['result' => ['addressMatches' => []]])]);
+    test()->post(route('admin.workspace.real_estate.scout.store'), ['address' => '55 Scout Fixture Rd, Testville, MI 48201', 'markers' => ['vacant', 'code_violation'], 'notes' => 'Boarded windows'])
+        ->assertRedirect()->assertSessionHas('success');
+    $p = DB::table('re_properties')->where('address_line', '55 Scout Fixture Rd')->first();
+    expect($p)->not->toBeNull()->and($p->state)->toBe('MI')->and($p->zip)->toBe('48201')->and((int) $p->motivation)->toBe(25)
+        ->and(DB::table('re_list_members as m')->join('re_lists as l', 'l.id', '=', 'm.list_id')->where('l.name', 'Field Scout')->where('m.property_id', $p->id)->exists())->toBeTrue();
+    test()->get(route('admin.workspace.real_estate.scout'))->assertOk()->assertSee('55 Scout Fixture Rd')->assertSee('Boarded windows')->assertSee('not on the map yet');
+    test()->post(route('admin.workspace.real_estate.scout.store'), ['address' => '1', 'markers' => ['nope']])->assertSessionHasErrors(['address', 'markers.0']);
+});
+
+it('knows the calling window in each contact time zone', function () {
+    $now = Carbon::parse('2026-12-23 13:30:00', 'UTC');
+    expect(Wholesaling::callWindow('MI', $now))->toMatchArray(['zone' => 'America/New_York', 'local' => '8:30 AM', 'open' => true])
+        ->and(Wholesaling::callWindow('CA', $now))->toMatchArray(['local' => '5:30 AM', 'open' => false])
+        ->and(Wholesaling::callWindow('az', Carbon::parse('2026-12-24 04:30:00', 'UTC'))['open'])->toBeFalse()
+        ->and(Wholesaling::callWindow('ZZ', $now))->toBeNull();
 });
