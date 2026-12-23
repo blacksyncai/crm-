@@ -8,6 +8,7 @@ use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Workspace\Jobs\ProcessExternalEvent;
 use Webkul\Workspace\Platform\AssetSync;
 use Webkul\Workspace\Platform\AttributionService;
+use Webkul\Workspace\Platform\LeadFacts;
 use Webkul\Workspace\Platform\WebsiteForms;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
@@ -40,7 +41,8 @@ class OperationsController extends Controller
     {
         $org = app(OrganizationRepository::class)->findOrFail($id);
         $this->ensureOwnerVisible($org->user_id);
-        $data = request()->validate(['product_interest' => 'nullable|string|max:120', 'lifecycle' => 'required|in:prospect,qualified,customer,nurture,lost,trial,onboarding', 'lead_score' => 'nullable|integer|min:0|max:100', 'next_action' => 'nullable|string|max:255', 'next_follow_up_at' => 'nullable|date', 'website' => 'nullable|url|max:2000', 'subindustry' => 'nullable|string|max:120', 'company_size' => 'nullable|string|max:120', 'team_size' => 'nullable|integer|min:0|max:1000000', 'decision_maker' => 'nullable|string|max:255', 'decision_maker_role' => 'nullable|string|max:255', 'direct_phone' => 'nullable|string|max:40', 'office_phone' => 'nullable|string|max:40', 'city' => 'nullable|string|max:120', 'state' => 'nullable|string|max:120', 'country' => 'nullable|string|max:120', 'timezone' => 'nullable|timezone', 'current_crm' => 'nullable|string|max:120', 'lead_tools' => 'nullable|string|max:500', 'estimated_lead_volume' => 'nullable|integer|min:0', 'use_case' => 'nullable|string|max:4000', 'monthly_revenue_potential' => 'nullable|numeric|min:0']);
+        $data = request()->validate(['product_interest' => 'nullable|string|max:120', 'lifecycle' => 'required|in:prospect,qualified,customer,nurture,lost,trial,onboarding', 'lead_score' => 'nullable|integer|min:0|max:100',
+            'next_action' => 'nullable|string|max:255', 'next_follow_up_at' => 'nullable|date'] + LeadFacts::rules());
         $profile = $profiles->getModel()->newQuery()->firstOrNew(['organization_id' => $id]);
         $main = collect($data)->only(['product_interest', 'lifecycle', 'lead_score', 'next_action', 'next_follow_up_at'])->all();
         $meta = collect($data)->except(array_keys($main))->all();

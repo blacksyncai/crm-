@@ -642,3 +642,9 @@ html[data-jarvis-brief] .cw-agent-head::after{content:'';position:absolute;top:6
 .sc-form textarea.ws-input{height:auto;min-height:110px;padding:10px 12px}
 .sc-list,.sc-suggest,.sc-call{flex-shrink:0}
 .sc-call header .sc-chip{white-space:nowrap;flex-shrink:0}
+.ws-facts-group+.ws-facts-group{margin-top:12px;padding-top:12px;border-top:1px solid var(--cb-line)}
+.ws-facts-group h4{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--cb-muted)}
+.ws-facts dl{display:grid;grid-template-columns:minmax(90px,38%) 1fr;gap:5px 10px;margin:0;font-size:13px}
+.ws-facts dt{color:var(--cb-muted)}.ws-facts dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.ws-facts-next{margin:12px 0 0;font-size:13px}
+.ws-facts-edit{border:1px solid var(--cb-line);border-radius:12px;padding:8px 10px;margin:0 0 10px}.ws-facts-edit legend{font-size:12px;font-weight:600;padding:0 4px}

@@ -76,3 +76,28 @@ it('suggests calls from meeting-notes emails and links them to the right contact
     $this->post(route('admin.workspace.sales_calls.store'), ['person_id' => $person->id, 'source_email_id' => $email, 'result' => 'follow_up'])->assertRedirect();
     $this->get(route('admin.workspace.conversations.index', ['channel' => 'sales']))->assertDontSee('Lenny wants open house follow-up');
 });
+
+it('attaches the source email and related bookings to the contact when a call is logged from email', function () {
+    [$org, $person] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $mk = fn ($subject, $from) => DB::table('emails')->insertGetId(['subject' => $subject, 'source' => 'email', 'name' => $from, 'reply' => '<p>x</p>', 'from' => json_encode(['n@x.example']),
+        'folders' => json_encode(['inbox']), 'is_read' => 0, 'unique_id' => uniqid(), 'message_id' => uniqid().'@t', 'created_at' => now()->subHours(2), 'updated_at' => now()]);
+    $recap = $mk('Full summary — Discovery Call between BlackSync and Lenny Fixture', 'Bubbles Notetaker');
+    $booking = $mk('Discovery Call between BlackSync and Lenny Fixture', 'Cal.com');
+    $other = $mk('Weekly newsletter', 'Someone');
+
+    $this->post(route('admin.workspace.sales_calls.store'), ['person_id' => $person->id, 'source_email_id' => $recap, 'result' => 'follow_up'])->assertRedirect();
+    expect(DB::table('emails')->whereIn('id', [$recap, $booking])->pluck('person_id')->unique()->all())->toBe([$person->id])
+        ->and(DB::table('emails')->where('id', $other)->value('person_id'))->toBeNull();
+    $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('Discovery Call between BlackSync and Lenny Fixture');
+});
+
+it('keeps a grouped business profile on the lead', function () {
+    [$org] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('About this lead')->assertSee('Nothing filled in yet');
+    $this->post(route('admin.workspace.operations.profile', $org->id), ['lifecycle' => 'prospect', 'brokerage' => 'RE/MAX Fixture', 'current_crm' => 'Follow Up Boss',
+        'database_size' => '~33,000 contacts', 'competitors' => 'Halo', 'availability' => 'Admin 8 AM–noon; appointments from 1 PM', 'next_action' => 'Send demo agent'])->assertRedirect();
+    $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('Tools &amp; leads', false)->assertSee('Follow Up Boss')->assertSee('~33,000 contacts')
+        ->assertSee('Also looking at')->assertSee('Halo')->assertSee('Send demo agent');
+});

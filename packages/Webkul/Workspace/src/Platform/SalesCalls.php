@@ -92,6 +92,9 @@ class SalesCalls
             $orgId && DB::table('workspace_organization_activities')->insertOrIgnore(['organization_id' => $orgId, 'activity_id' => $id]);
             $personId && DB::table('person_activities')->insertOrIgnore(['person_id' => $personId, 'activity_id' => $id]);
             $dealId && DB::table('lead_activities')->insertOrIgnore(['lead_id' => $dealId, 'activity_id' => $id]);
+            if ($personId && ! empty($data['source_email_id'])) {
+                $this->attachEmails((int) $data['source_email_id'], $personId);
+            }
 
             return $id;
         });
@@ -167,6 +170,27 @@ class SalesCalls
                     'notetaker' => ! preg_match('/cal\.com|calendly|appointment booked|new event|confirmed/i', $e->name.' '.$e->subject)];
             })
             ->unique(fn ($s) => mb_strtolower((string) $s->who) ?: $s->email_id)->take(15)->values();
+    }
+
+    /**
+     * Put the email the call was logged from on the contact's lead, with other unattached emails from the last 30 days
+     * that name the same person (the booking, the recap), so they show on the lead. Emails already on a record stay put.
+     */
+    public function attachEmails(int $emailId, int $personId): int
+    {
+        $source = DB::table('emails')->where('id', $emailId)->first(['id', 'subject', 'person_id']);
+        if (! $source) {
+            return 0;
+        }
+        $ids = [$source->id];
+        if ($who = $this->counterpart((string) $source->subject)) {
+            $ids = array_merge($ids, DB::table('emails')->whereNull('parent_id')->whereNull('person_id')->where('created_at', '>=', now()->subDays(30))
+                ->where('subject', 'like', '%'.addcslashes($who, '%_\\').'%')->limit(20)->pluck('id')->all());
+        }
+        $ids = array_values(array_unique($ids));
+
+        return DB::table('emails')->whereIn('id', $ids)->whereNull('person_id')->update(['person_id' => $personId])
+            + DB::table('emails')->whereIn('parent_id', $ids)->whereNull('person_id')->update(['person_id' => $personId]);
     }
 
     /** "Discovery Call between BlackSync and Linwood Burns" → "Linwood Burns". */
