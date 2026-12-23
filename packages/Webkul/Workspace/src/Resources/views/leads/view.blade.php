@@ -287,6 +287,8 @@
                 <button type="button" role="tab" data-ws-tab="activity" class="is-active">@include('workspace::partials.icon', ['name' => 'bolt', 'size' => 14]) Activity</button>
                 <button type="button" role="tab" data-ws-tab="emails">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 14]) Emails <span>{{ number_format($emailCount) }}</span></button>
                 <button type="button" role="tab" data-ws-tab="calls">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 14]) Calls & texts <span>{{ $callFeed->count() }}</span></button>
+                @php $salesCalls = $calls->filter(fn ($call) => $call['sales'] ?? false)->values(); @endphp
+                <button type="button" role="tab" data-ws-tab="sales">@include('workspace::partials.icon', ['name' => 'trophy', 'size' => 14]) Sales calls <span>{{ $salesCalls->count() }}</span></button>
                 <button type="button" role="tab" data-ws-tab="files">@include('workspace::partials.icon', ['name' => 'paperclip', 'size' => 14]) Files <span>{{ $files->count() }}</span></button>
             </nav>
             <section data-ws-tab-panel="emails" role="tabpanel" hidden>@include('workspace::leads._emails')</section>
@@ -305,6 +307,14 @@
                     @endforelse
                     <p class="ws-muted ws-tab-note" data-ws-list-empty hidden>No calls match your search.</p>
                 </div>
+            </section>
+            <section data-ws-tab-panel="sales" role="tabpanel" hidden>
+                <div class="ws-tab-toolbar"><span class="ws-muted">Discovery and sales calls with their result, notes and drafted follow-up.</span><span class="ws-spacer"></span>@if ($canEdit)<a class="ws-btn is-sm is-primary" target="_top" href="{{ route('admin.workspace.conversations.index', ['channel' => 'sales']) }}">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 13]) Log a sales call</a>@endif</div>
+                @forelse ($salesCalls as $call)
+                    @include('workspace::leads._call', ['call' => $call, 'variant' => 'list'])
+                @empty
+                    <div class="ws-empty" style="padding: 40px 0;"><div class="ws-empty-icon">@include('workspace::partials.icon', ['name' => 'trophy', 'size' => 24])</div><p>No sales calls logged yet. Log one from Conversations › Sales calls with its result, notes and follow-up.</p></div>
+                @endforelse
             </section>
             <section data-ws-tab-panel="files" role="tabpanel" hidden>@include('workspace::leads._files')</section>
             <section data-ws-tab-panel="activity" role="tabpanel">
@@ -388,6 +398,27 @@
 @push('scripts')
 @include('workspace::leads._call-scripts')
 <script>
+(() => {
+    // Left column: each section folds open or shut from its header; the choice is remembered per section.
+    const store = (() => { try { return JSON.parse(localStorage.getItem('ws.leadFolds') || '{}'); } catch { return {}; } })();
+    document.querySelectorAll('.ws-record-side > section').forEach(section => {
+        const head = section.querySelector(':scope > header');
+        if (!head) return;
+        const key = head.textContent.replace(/\d+/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'ws-side-fold'; button.setAttribute('aria-label', 'Show or hide ' + key);
+        button.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>';
+        head.append(button);
+        const set = folded => { section.classList.toggle('is-folded', folded); button.setAttribute('aria-expanded', folded ? 'false' : 'true'); };
+        set(!!store[key]);
+        head.addEventListener('click', e => {
+            if (e.target.closest('a, input, select, textarea, button:not(.ws-side-fold)')) return;
+            set(!section.classList.contains('is-folded'));
+            store[key] = section.classList.contains('is-folded') ? 1 : 0;
+            try { localStorage.setItem('ws.leadFolds', JSON.stringify(store)); } catch {}
+        });
+    });
+})();
 (() => {
     const tabs = [...document.querySelectorAll('[data-ws-tab]')];
     const show = (name, scroll) => {

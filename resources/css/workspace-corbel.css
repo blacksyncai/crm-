@@ -648,3 +648,24 @@ html[data-jarvis-brief] .cw-agent-head::after{content:'';position:absolute;top:6
 .ws-facts dt{color:var(--cb-muted)}.ws-facts dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
 .ws-facts-next{margin:12px 0 0;font-size:13px}
 .ws-facts-edit{border:1px solid var(--cb-line);border-radius:12px;padding:8px 10px;margin:0 0 10px}.ws-facts-edit legend{font-size:12px;font-weight:600;padding:0 4px}
+/* Lead drawer: slides in to ~90% of the screen (Close-style), animated open/close toggle */
+.ws-lead-overlay .ws-lead-shade{opacity:0;transition:opacity .28s ease}
+.ws-lead-overlay .ws-lead-panel{width:min(90vw,1600px);transform:translateX(104%);transition:transform .32s cubic-bezier(.22,.8,.24,1)}
+.ws-lead-overlay.is-open .ws-lead-shade{opacity:1}.ws-lead-overlay.is-open .ws-lead-panel{transform:none}
+@media(prefers-reduced-motion:reduce){.ws-lead-overlay .ws-lead-panel,.ws-lead-overlay .ws-lead-shade{transition:none}}
+@media(max-width:900px){.ws-lead-overlay .ws-lead-panel{width:100vw;border-radius:0}}
+.ws-lead-panel>header{gap:10px;padding:10px 16px}.ws-lead-panel>header strong{margin-right:0;font-size:15px;max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-lead-jump{display:flex;gap:2px;margin-right:auto;margin-left:8px;padding:3px;border-radius:999px;background:var(--cb-well,#0000000d)}
+.ws-lead-jump button{border:0;background:none;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;color:var(--cb-muted,#666);cursor:pointer}.ws-lead-jump button:hover{background:var(--cb-glass,#fff);color:inherit}
+@media(max-width:760px){.ws-lead-jump{display:none}.ws-lead-panel>header strong{margin-right:auto}}
+.ws-lead-toggle{position:relative;width:34px;height:34px;border-radius:999px;border:1px solid var(--cb-line,#ddd);background:var(--cb-glass,#fff);cursor:pointer;flex-shrink:0}
+.ws-lead-toggle span{position:absolute;left:10px;width:13px;height:1.6px;border-radius:2px;background:currentColor;transition:transform .32s cubic-bezier(.22,.8,.24,1),opacity .2s}
+.ws-lead-toggle span:nth-child(1){top:11px}.ws-lead-toggle span:nth-child(2){top:16px}.ws-lead-toggle span:nth-child(3){top:21px}
+.ws-lead-overlay.is-open .ws-lead-toggle span:nth-child(1){transform:translateY(5px) rotate(45deg)}.ws-lead-overlay.is-open .ws-lead-toggle span:nth-child(2){opacity:0;transform:scaleX(.2)}.ws-lead-overlay.is-open .ws-lead-toggle span:nth-child(3){transform:translateY(-5px) rotate(-45deg)}
+/* Inside the drawer: wider info column, clear foldable sections */
+body.ws.cb-workspace.ws-embedded .ws-record{grid-template-columns:330px minmax(0,1fr);gap:18px}
+body.ws.cb-workspace.ws-embedded .ws-profile-back{display:none}
+.ws-record-side>section>.ws-card-box-head,.ws-record-side>.ws-ai-card>header{cursor:pointer;user-select:none}
+.ws-side-fold{margin-left:auto;border:0;background:none;color:var(--cb-muted,#888);display:inline-flex;padding:2px;cursor:pointer;transition:transform .2s}
+.ws-record-side>section.is-folded>:not(header){display:none}.ws-record-side>section.is-folded>header{border-bottom:0}.ws-record-side>section.is-folded .ws-side-fold{transform:rotate(-90deg)}
+.ws-record-side>section>.ws-card-box-head{text-transform:uppercase;font-size:11px;letter-spacing:.06em;color:var(--cb-muted,#777)}

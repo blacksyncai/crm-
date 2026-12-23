@@ -43,7 +43,12 @@
 <div class="ws-lead-overlay" id="ws-lead-overlay" hidden>
     <div class="ws-lead-shade" data-ws-panel-close></div>
     <aside class="ws-lead-panel" role="dialog" aria-modal="true" aria-label="Lead details">
-        <header><strong>Lead workspace</strong><a class="ws-btn is-sm" data-ws-panel-full href="#">Open full page</a><button type="button" class="ws-btn is-icon" data-ws-panel-close aria-label="Close lead details">×</button></header>
+        <header>
+            <button type="button" class="ws-lead-toggle" data-ws-panel-close aria-label="Close lead" title="Close (Esc)"><span></span><span></span><span></span></button>
+            <strong data-ws-panel-title>Lead</strong>
+            <nav class="ws-lead-jump" aria-label="Lead sections">@foreach (['activity' => 'Activity', 'calls' => 'Calls', 'sales' => 'Sales calls', 'emails' => 'Emails', 'files' => 'Files'] as $tab => $label)<button type="button" data-ws-panel-tab="{{ $tab }}">{{ $label }}</button>@endforeach</nav>
+            <a class="ws-btn is-sm" data-ws-panel-full href="#">Open full page</a>
+        </header>
         <iframe title="Lead details" id="ws-lead-frame"></iframe>
     </aside>
 </div>

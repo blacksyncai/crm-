@@ -115,3 +115,11 @@ it('lists sales calls whatever way their JSON was written and hides the email su
     expect(app(SalesCalls::class)->suggestions(DB::table('emails'))->pluck('who')->all())->not->toContain('Lenny Fixture');
     $this->putJson(route('admin.workspace.sales_calls.update', $id), ['result' => 'closed'])->assertOk();
 });
+
+it('gives the lead a sales calls tab and the drawer section shortcuts', function () {
+    [$org, $person] = scLead();
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $this->post(route('admin.workspace.sales_calls.store'), ['person_id' => $person->id, 'title' => 'Pilot pitch to Lenny', 'result' => 'closed'])->assertRedirect();
+    $this->get(route('admin.workspace.leads.view', $org->id))->assertOk()
+        ->assertSee('data-ws-tab="sales"', false)->assertSee('data-ws-panel-tab="sales"', false)->assertSee('Pilot pitch to Lenny');
+});
