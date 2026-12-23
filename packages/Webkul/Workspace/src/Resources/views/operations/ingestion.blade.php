@@ -6,12 +6,12 @@
 <section class="ws-section ws-forms" style="margin:12px 0 20px">
 <header>Website leads (Web3Forms)</header>
 <div class="ws-section-body">
-<p class="ws-muted" style="margin:0 0 10px">Each website form submission Web3Forms emails to a synced mailbox becomes a lead with its contact, a "Website" source and a follow-up task. New ones are added on their own within a few minutes. Older ones wait here: tick the ones you want and add them. Job applications and your own test sends are left out.</p>
+<p class="ws-muted" style="margin:0 0 10px">Each website form submission Web3Forms emails to a synced mailbox becomes a lead with its contact, a "Website" source and a follow-up task. New ones are added on their own within a few minutes. Older ones wait here, unticked: tick the real ones and add them (your own test sends can stay unticked). Job applications and your own test sends are left out.</p>
 @if(empty($websiteForms))<p class="ws-muted">No Web3Forms emails in the synced mailboxes yet.</p>@else
 <form method="POST" action="{{ route('admin.workspace.operations.ingestion.website') }}">@csrf
 <div class="ws-table-wrap"><table class="ws-table"><thead><tr><th></th><th>Submitted</th><th>Who</th><th>Company / use case</th><th>Status</th></tr></thead><tbody>
 @foreach($websiteForms as $form)@php $f = $form['fields']; @endphp
-<tr><td>@if(! $form['status'] && empty($f['skip']))<input type="checkbox" name="email_ids[]" value="{{ $form['id'] }}" checked>@endif</td>
+<tr><td>@if(! $form['status'] && empty($f['skip']))<input type="checkbox" name="email_ids[]" value="{{ $form['id'] }}" aria-label="Add {{ $f['name'] ?? 'this submission' }}">@endif</td>
 <td>{{ \Illuminate\Support\Carbon::parse($form['at'])->format('M j, Y') }}</td>
 <td><strong>{{ $f['name'] ?? '—' }}</strong><br><small>{{ $f['email'] ?? '' }}@if(!empty($f['email']) && !empty($f['phone'])) · @endif{{ $f['phone'] ?? '' }}</small></td>
 <td>{{ $f['company'] ?? '' }}@if(!empty($f['product_interest']))<br><small>{{ $f['product_interest'] }}</small>@endif</td>

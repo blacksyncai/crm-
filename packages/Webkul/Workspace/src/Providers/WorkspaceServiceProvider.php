@@ -179,7 +179,7 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
 
             // Website-form emails become leads; each lead's email memory, channel and stage suggestions stay fresh.
-            $schedule->command('workspace:lead-insights')->everyFiveMinutes()->withoutOverlapping();
+            $schedule->command('workspace:lead-insights --limit=100')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:blacksync-scan')->hourly()->withoutOverlapping();
 

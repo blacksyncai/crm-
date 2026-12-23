@@ -18,7 +18,7 @@
     @if (session('success'))<p class="ws-sugg-flash" role="status">{{ session('success') }}</p>@endif
 
     @if ($checked < $total)
-        <p class="ws-muted ws-sugg-progress">Read {{ number_format($checked) }} of {{ number_format($total) }} leads so far. More suggestions appear as the rest are read (a few dozen every five minutes).</p>
+        <p class="ws-muted ws-sugg-progress">Read {{ number_format($checked) }} of {{ number_format($total) }} leads so far. More suggestions appear as the rest are read (about a hundred every five minutes).</p>
     @endif
 
     @if (! $suggestions)
