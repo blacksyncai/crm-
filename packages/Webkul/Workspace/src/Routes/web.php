@@ -35,6 +35,7 @@ use Webkul\Workspace\Http\Controllers\PreferencesController;
 use Webkul\Workspace\Http\Controllers\RealEstateController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
+use Webkul\Workspace\Http\Controllers\Settings\ApiKeysController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
 use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\PhoneNumberController;
@@ -437,3 +438,8 @@ Route::post('owner/leave', [OwnerController::class, 'leave'])->name('admin.works
 
 // Workspace colour palette: set by an admin for everyone.
 Route::post('appearance', [Appearance::class, 'update'])->name('admin.workspace.appearance');
+
+// Settings → API: keys, base URLs and docs.
+Route::get('settings/api', [ApiKeysController::class, 'index'])->name('admin.workspace.api.index');
+Route::post('settings/api', [ApiKeysController::class, 'store'])->name('admin.workspace.api.store');
+Route::delete('settings/api/{keyKind}/{id}', [ApiKeysController::class, 'destroy'])->whereIn('keyKind', ['rest', 'blacksync'])->whereNumber('id')->name('admin.workspace.api.delete');

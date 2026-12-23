@@ -125,7 +125,7 @@ class McpController extends Controller
         return redirect()->away(request('redirect_uri').(str_contains(request('redirect_uri'), '?') ? '&' : '?').http_build_query($query));
     }
 
-    protected function issue(int $userId, array $scopes, string $name, $existing = null, int $lifetime = 3600, ?string $clientId = null): array
+    public function issue(int $userId, array $scopes, string $name, $existing = null, int $lifetime = 3600, ?string $clientId = null): array
     {
         $id = $existing?->address ?? Str::lower(Str::random(20));
         $secret = Str::random(64);

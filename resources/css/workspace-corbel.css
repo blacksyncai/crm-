@@ -816,3 +816,13 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-owner-invite form{display:grid;gap:6px;margin-top:6px;min-width:220px}
 .ws-owner-link{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ws-owner-link .ws-input{flex:1;min-width:280px}
+
+/* Settings → API */
+.ws-api-urls>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.ws-api-urls span{min-width:220px;font-weight:600}
+.ws-api-urls code,.ws-api-docs code{font-size:12.5px;word-break:break-all}
+.ws-api-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.ws-api-form .ws-input{min-width:240px;flex:1}
+.ws-api-steps{margin:0 0 8px 18px;line-height:1.7}
+.ws-api-keys{margin-top:10px}
+.ws-api-pre{background:#0b0d12;color:#e7e9ee;padding:12px 14px;border-radius:10px;overflow:auto;font-size:12.5px;line-height:1.5;white-space:pre}

@@ -13,6 +13,7 @@
             @if ($canSettings)
                 <a href="{{ route('admin.workspace.blacksync_ai.index') }}" class="ws-settings-feature {{ $link('admin.workspace.blacksync_ai.*') }}">@include('workspace::partials.icon', ['name' => 'phone']) BlackSync AI</a>
             @endif
+            <a href="{{ route('admin.workspace.api.index') }}" class="ws-settings-feature {{ $link('admin.workspace.api.*') }}">@include('workspace::partials.icon', ['name' => 'key']) API</a>
 
             <h2>Workspace</h2>
             <a href="{{ route('admin.workspace.onboarding.show') }}" class="{{ $link('admin.workspace.onboarding.*') }}">Business setup</a>
