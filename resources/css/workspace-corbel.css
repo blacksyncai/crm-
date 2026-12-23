@@ -738,3 +738,10 @@ body.ws.cb-workspace.ws-embedded .ws-profile-back{display:none}
 :where(*):has(> .ws-cc.has-side){container-type:inline-size}
 @container (min-width:760px){.ws-cc.has-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,42%);column-gap:18px;align-items:start}
 .ws-cc.has-side>*{grid-column:1}.ws-cc.has-side>.ws-cc-side{grid-column:2;grid-row:1/span 30;margin:0;max-height:520px;overflow:auto}}
+
+/* Real estate: owner phone & email (skip tracing) */
+.re-skip-res p{margin:6px 0}.re-src{font-size:11.5px;color:var(--cb-muted);background:var(--cb-well);border-radius:999px;padding:2px 8px;margin-left:6px}
+.re-phones{list-style:none;margin:6px 0;padding:0;display:grid;gap:4px}.re-phones li{display:flex;align-items:center;gap:8px;font-size:13.5px}
+.re-phones li small{color:var(--cb-muted)}.re-phones li.is-dnc a{color:var(--cb-muted);text-decoration:line-through}
+.re-dnc{font-size:11px;color:#b42318;background:#fee4e2;border-radius:999px;padding:2px 8px}
+.re-skip-paid{margin-top:10px}

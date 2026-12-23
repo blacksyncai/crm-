@@ -375,6 +375,8 @@ Route::controller(RealEstateController::class)->prefix('real-estate')->group(fun
     Route::post('properties/{id}/refresh', 'refresh')->whereNumber('id')->name('admin.workspace.real_estate.refresh');
     Route::patch('properties/{id}', 'correct')->whereNumber('id')->name('admin.workspace.real_estate.correct');
     Route::post('properties/{id}/crm', 'saveToCrm')->whereNumber('id')->name('admin.workspace.real_estate.save');
+    Route::post('properties/{id}/skip-trace', 'skipTrace')->whereNumber('id')->name('admin.workspace.real_estate.skip');
+    Route::post('lists/{list}/skip-trace', 'skipTraceList')->whereNumber('list')->name('admin.workspace.real_estate.lists.skip');
     Route::post('properties/{id}/task', 'task')->whereNumber('id')->name('admin.workspace.real_estate.task');
     Route::post('properties/{id}/consent', 'consent')->whereNumber('id')->name('admin.workspace.real_estate.consent');
     Route::post('properties/{id}/summary', 'summary')->whereNumber('id')->name('admin.workspace.real_estate.summary');

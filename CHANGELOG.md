@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Real Estate skip tracing: a property's Owner phone & email section checks free data first (the linked CRM contact, contacts with the owner's name, earlier lookups) and only then offers a paid DataSkip lookup (4¢ per match, misses free), which runs after the passcode is entered. Do-not-call numbers are flagged and added to the contact with that mark; a whole list can be skip traced at once, skipping properties that already have numbers. Five wrong passcodes lock lookups for 10 minutes. The key and passcode hash live in the server settings, and only the BlackSync workspace can use them.
+
 * [feature] Sales calls: rebuilt as cards with a 0-100 call score from six buying signals (interest, need, budget, timeline, decision maker, next step), each with the words from the notes or transcript that show it. The AI model scores calls when it is set up, with an instant keyword read until then. Sort by highest score, see hot calls not closed yet, and open a call for the score breakdown, recording, notes, follow-up and transcript side by side.
 
 * [fix] Call recordings play inside the CRM: an audio link plays in the call card with the transcript beside it, a recording that is a web page says so instead of pretending to play, and BlackSync AI calls no longer send you to BlackSync to listen. Their audio plays in place as soon as BlackSync includes it with the call.

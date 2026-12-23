@@ -5,6 +5,7 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Mcp\Context;
@@ -26,6 +27,7 @@ use Webkul\Workspace\RealEstate\Providers\ProviderException;
 use Webkul\Workspace\RealEstate\Providers\Registry;
 use Webkul\Workspace\RealEstate\Providers\RentCast;
 use Webkul\Workspace\RealEstate\SampleData;
+use Webkul\Workspace\RealEstate\SkipTrace;
 use Webkul\Workspace\RealEstate\Underwriting;
 use Webkul\Workspace\RealEstate\Wholesaling;
 
@@ -53,7 +55,7 @@ class RealEstateController extends Controller
     {
         return view('workspace::real-estate.explore', [
             'config' => [
-                'routes' => $this->routes(),
+                'routes' => $this->routes(), 'skipTrace' => SkipTrace::available(),
                 'keys' => Registry::browserKeys(),
                 'providers' => collect(Registry::status())->map(fn ($p) => Arr::only($p, ['key', 'name', 'configured', 'capabilities', 'used_this_month', 'monthly_limit', 'planned']))->values(),
                 'lists' => $this->listRows(),
@@ -397,6 +399,67 @@ class RealEstateController extends Controller
         });
 
         return response()->json($result + ['property' => $this->profile($this->property($id))]);
+    }
+
+    /** Owner phones and emails: free data first; a paid DataSkip pull only with paid=1 and the passcode. */
+    public function skipTrace(int $id, SkipTrace $skip)
+    {
+        abort_unless($this->can()['owners'], 403, 'You do not have access to owner data.');
+        $property = $this->property($id);
+        $free = $skip->free($property);
+        if (! request()->boolean('paid')) {
+            return response()->json(['result' => $free, 'paid_available' => SkipTrace::available()]);
+        }
+        abort_unless($this->can()['edit'], 403);
+        abort_if($property->is_demo, 422, 'Sample properties are not skip traced.');
+        abort_unless(SkipTrace::available(), 422, 'Paid skip tracing is not set up for this workspace.');
+        $this->checkPasscode();
+        try {
+            $result = $skip->paid($property, auth()->guard('user')->id());
+        } catch (\RuntimeException $e) {
+            abort(502, $e->getMessage());
+        }
+        if ($result['found'] && $property->person_id) {
+            $skip->attach((int) $property->person_id, $result);
+        }
+
+        return response()->json(['result' => $result, 'paid_available' => true]);
+    }
+
+    /** The skip-trace passcode, with a lockout after 5 wrong tries in 10 minutes. */
+    protected function checkPasscode(): void
+    {
+        $key = 'skip-passcode:'.auth()->guard('user')->id();
+        abort_if(RateLimiter::tooManyAttempts($key, 5), 429, 'Too many wrong passcodes. Try again in 10 minutes.');
+        if (! SkipTrace::passcodeOk(request('passcode'))) {
+            RateLimiter::hit($key, 600);
+            abort(423, 'That passcode is not right.');
+        }
+        RateLimiter::clear($key);
+    }
+
+    /** Skip trace every property on a list that has no free owner data yet. Needs the passcode. */
+    public function skipTraceList(int $list, SkipTrace $skip)
+    {
+        abort_unless($this->can()['owners'] && $this->can()['edit'], 403);
+        abort_unless(DB::table('re_lists')->where('id', $list)->exists(), 404);
+        abort_unless(SkipTrace::available(), 422, 'Paid skip tracing is not set up for this workspace.');
+        $this->checkPasscode();
+        $ids = DB::table('re_list_members')->where('list_id', $list)->pluck('property_id')->all();
+        abort_if(count($ids) > 1000, 422, 'Skip trace up to 1,000 properties at a time.');
+        try {
+            $out = $skip->bulk($ids, auth()->guard('user')->id());
+        } catch (\RuntimeException $e) {
+            abort(502, $e->getMessage());
+        }
+        foreach (DB::table('re_properties')->whereIn('id', $ids)->whereNotNull('person_id')->get(['id', 'person_id']) as $p) {
+            $row = DB::table('re_skip_traces')->where('property_id', $p->id)->where('found', true)->latest('id')->first();
+            if ($row && $row->created_at >= now()->subMinutes(10)) {
+                $skip->attach((int) $p->person_id, ['phones' => json_decode($row->phones, true) ?: [], 'emails' => json_decode($row->emails, true) ?: []]);
+            }
+        }
+
+        return response()->json($out);
     }
 
     public function task(int $id)
@@ -863,7 +926,7 @@ class RealEstateController extends Controller
             'search' => route('admin.workspace.real_estate.search'), 'rows' => route('admin.workspace.real_estate.rows'), 'area' => route('admin.workspace.real_estate.area'),
             'show' => route('admin.workspace.real_estate.show', '__ID__'), 'rent_benchmark' => route('admin.workspace.real_estate.rent_benchmark', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'listings' => route('admin.workspace.real_estate.listings'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
             'correct' => route('admin.workspace.real_estate.correct', '__ID__'), 'save' => route('admin.workspace.real_estate.save', '__ID__'), 'task' => route('admin.workspace.real_estate.task', '__ID__'),
-            'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
+            'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'skip' => route('admin.workspace.real_estate.skip', '__ID__'), 'skipList' => route('admin.workspace.real_estate.lists.skip', '__LIST__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
             'comp' => route('admin.workspace.real_estate.comp', ['__ID__', '__COMP__']), 'analyze' => route('admin.workspace.real_estate.analyze', '__ID__'),
             'calculate' => route('admin.workspace.real_estate.calculate'), 'saveAnalysis' => route('admin.workspace.real_estate.analysis.store', '__ID__'),
             'analysisStatus' => route('admin.workspace.real_estate.analysis.status', ['__ID__', '__ANALYSIS__']),

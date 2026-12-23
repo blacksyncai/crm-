@@ -153,7 +153,7 @@ return [
     [
         'key' => 'workspace.real_estate.edit', 'name' => 'Real Estate: save, look up and analyze properties', 'sort' => 1,
         'route' => ['admin.workspace.real_estate.lookup', 'admin.workspace.real_estate.listings', 'admin.workspace.real_estate.refresh', 'admin.workspace.real_estate.correct', 'admin.workspace.real_estate.save',
-            'admin.workspace.real_estate.task', 'admin.workspace.real_estate.consent', 'admin.workspace.real_estate.summary', 'admin.workspace.real_estate.comp',
+            'admin.workspace.real_estate.task', 'admin.workspace.real_estate.skip', 'admin.workspace.real_estate.lists.skip', 'admin.workspace.real_estate.consent', 'admin.workspace.real_estate.summary', 'admin.workspace.real_estate.comp',
             'admin.workspace.real_estate.analysis.store', 'admin.workspace.real_estate.analysis.status', 'admin.workspace.real_estate.lists.store', 'admin.workspace.real_estate.lists.add',
             'admin.workspace.real_estate.lists.remove', 'admin.workspace.real_estate.lists.delete', 'admin.workspace.real_estate.outreach.preview', 'admin.workspace.real_estate.outreach.draft',
             'admin.workspace.real_estate.sample.load', 'admin.workspace.real_estate.wholesale.terms', 'admin.workspace.real_estate.wholesale.buyer_status',

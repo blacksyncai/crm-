@@ -462,6 +462,9 @@ function boot() {
       ${cfg.wholesaling && p.motivation ? `<section class="re-sec"><h3>Seller motivation <strong class="re-band ${p.motivation.score >= 40 ? 'is-high' : p.motivation.score >= 15 ? 'is-medium' : 'is-low'}">${p.motivation.score}</strong></h3>
         ${p.motivation.reasons.length ? `<ul class="re-motivation">${p.motivation.reasons.map((r: any) => `<li>+${r.points} ${esc(r.text)}</li>`).join('')}</ul>` : '<p class="re-muted-line">No distress markers yet. Tick what you know; lists it is on count too (3 or more lists = stacked).</p>'}
         ${cfg.can.edit ? `<div class="re-distress">${cfg.wholesaling.markers.map((m: any) => `<label class="${p.motivation.markers.includes(m.key) ? 'is-on' : ''}"><input type="checkbox" data-distress="${m.key}" ${p.motivation.markers.includes(m.key) ? 'checked' : ''}>${esc(m.label)}</label>`).join('')}</div>` : ''}</section>` : ''}
+      ${cfg.can.owners && !p.sample ? `<section class="re-sec re-skip" data-re-skip><h3>Owner phone & email</h3>
+        <p class="re-muted-line">Checks what you already have first (free). A paid DataSkip lookup only runs if you choose it.</p>
+        <button type="button" class="ws-btn is-sm" data-skip-free>Find owner phone</button><div data-skip-out></div></section>` : ''}
       <div data-panel></div>
       ${crm.saved ? `<section class="re-sec"><h3>In the CRM</h3><p>${crm.company_url ? `<a href="${crm.company_url}">Lead</a>` : ''}${crm.contact ? ` · Contact: ${esc(crm.contact)}` : ''}${crm.opportunity_url ? ` · <a href="${crm.opportunity_url}">Opportunity</a>` : ''}</p>
         <p>Call consent: ${crm.consent && crm.consent.status === 'active' ? `recorded (${esc(crm.consent.scope === 'calls_ai_voice' ? 'calls incl. AI voice' : 'calls')}, ${esc(crm.consent.source)}, ${esc(crm.consent.obtained_at)})` : 'none recorded'} ${cfg.can.edit ? '<button type="button" class="ws-btn is-ghost is-sm" data-act="consent">Update</button>' : ''}</p></section>` : ''}
@@ -485,6 +488,40 @@ function boot() {
     inspector.querySelectorAll<HTMLInputElement>('[data-comp]').forEach((cb) => cb.addEventListener('change', async () => { await api('POST', url('comp', { id: p.id, comp: cb.dataset.comp! })); focus(p.id, false); }));
     const panel = inspector.querySelector<HTMLElement>('[data-panel]')!;
     inspector.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => b.addEventListener('click', () => action(b.dataset.act!, p, panel, ownerName)));
+    const skip = inspector.querySelector<HTMLElement>('[data-re-skip]');
+    if (skip) wireSkip(skip, p);
+  }
+
+  function skipHtml(r: any) {
+    if (!r || !r.found) return '<p class="re-muted-line">No phone or email found.</p>';
+    const phones = (r.phones || []).map((ph: any) => `<li class="${ph.dnc ? 'is-dnc' : ''}"><a href="tel:${esc(ph.number)}">${esc(String(ph.number).replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3'))}</a> <small>${ph.type === 'landline' ? 'Landline' : 'Mobile'}</small>${ph.dnc ? ' <strong class="re-dnc" title="On the Do Not Call registry">Do not call</strong>' : ''}</li>`).join('');
+    const mail = r.mailing && r.mailing.address ? `<p><small>Mailing address: ${esc([r.mailing.address, r.mailing.city, r.mailing.state, r.mailing.zip].filter(Boolean).join(', '))}</small></p>` : '';
+    return `<div class="re-skip-res"><p><strong>${esc(r.owner_name || 'Owner')}</strong> <span class="re-src">${esc(r.source_label)}</span></p>
+      ${phones ? `<ul class="re-phones">${phones}</ul>` : '<p class="re-muted-line">No phone numbers.</p>'}
+      ${(r.emails || []).length ? `<p>${r.emails.map((e: string) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join(' · ')}</p>` : ''}${mail}</div>`;
+  }
+  function wireSkip(box: HTMLElement, p: any) {
+    const out = box.querySelector<HTMLElement>('[data-skip-out]')!;
+    const paidForm = (avail: boolean, had: boolean) => avail && cfg.can.edit ? `<form class="re-form re-skip-paid" data-skip-paid>
+        <p><small>${had ? 'Want more numbers?' : 'Nothing on file.'} DataSkip costs 4¢ if it finds the owner; misses are free. Enter the passcode to run it.</small></p>
+        <div class="re-pair"><label>Passcode<input name="passcode" type="password" inputmode="numeric" autocomplete="off" required></label><button class="ws-btn is-primary is-sm">Skip trace (4¢)</button></div></form>` : '';
+    const wirePaid = () => out.querySelector<HTMLFormElement>('[data-skip-paid]')?.addEventListener('submit', async (e) => {
+      e.preventDefault(); const f = e.target as HTMLFormElement; const btn = f.querySelector('button')!; btn.disabled = true; btn.textContent = 'Looking up…';
+      try {
+        const d = await api('POST', url('skip', { id: p.id }), { paid: true, passcode: new FormData(f).get('passcode') });
+        out.innerHTML = skipHtml(d.result) + (p.crm.person_id && d.result.found ? '<p class="re-muted-line">Added to the CRM contact. Do-not-call numbers are marked.</p>' : '');
+        toast(d.result.found ? 'Owner found.' : 'No match. Nothing was charged.');
+      } catch (err: any) { toast(err.message, true); btn.disabled = false; btn.textContent = 'Skip trace (4¢)'; }
+    });
+    box.querySelector('[data-skip-free]')!.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget as HTMLButtonElement; b.disabled = true;
+      try {
+        const d = await api('POST', url('skip', { id: p.id }), {});
+        b.hidden = true;
+        out.innerHTML = (d.result ? skipHtml(d.result) : '') + paidForm(d.paid_available, !!d.result); wirePaid();
+        if (!d.result && !d.paid_available) out.innerHTML = '<p class="re-muted-line">Nothing on file, and paid skip tracing isn\'t set up here.</p>';
+      } catch (err: any) { toast(err.message, true); b.disabled = false; }
+    });
   }
 
   async function action(act: string, p: any, panel: HTMLElement, ownerName: string) {
@@ -629,6 +666,25 @@ function boot() {
       const div = document.createElement('div');
       div.className = 're-list-links'; div.dataset.reListExport = '';
       div.innerHTML = 'Export: ' + lists.map((l) => `<a href="${url('listExport', { list: l.id })}">${esc(l.name)}</a>`).join(', ') + (lists.some((l) => l.sample) ? ' <small>(sample rows are left out)</small>' : '');
+      filtersForm.append(div);
+    }
+    const oldSkip = $('[data-re-list-skip]');
+    if (oldSkip) oldSkip.outerHTML = '';
+    if (cfg.skipTrace && cfg.can.owners && cfg.can.edit && lists.some((l) => !l.sample && l.members)) {
+      const div = document.createElement('div');
+      div.className = 're-list-links'; div.dataset.reListSkip = '';
+      div.innerHTML = 'Skip trace: ' + lists.filter((l) => !l.sample && l.members).map((l) => `<a href="#" data-skip-list="${l.id}" data-n="${l.members}">${esc(l.name)}</a>`).join(', ');
+      div.querySelectorAll<HTMLElement>('[data-skip-list]').forEach((a) => a.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const n = Number(a.dataset.n);
+        const f = await formDialog('Skip trace this list?', `<p>${n.toLocaleString()} propert${n === 1 ? 'y' : 'ies'}. Properties with owner phones already on file are skipped (free). DataSkip charges 4¢ per owner found, so at most $${(n * 0.04).toFixed(2)}; misses are free.</p>
+          <label>Passcode<input name="passcode" type="password" inputmode="numeric" autocomplete="off" required></label>`, 'Skip trace');
+        if (!f) return;
+        try {
+          const d = await api('POST', url('skipList', { list: a.dataset.skipList! }), { passcode: f.get('passcode') });
+          toast(`Found ${d.found} of ${d.looked_up} looked up · $${(d.charged_cents / 100).toFixed(2)} charged · ${d.skipped_free} already had numbers.`);
+        } catch (err: any) { toast(err.message, true); }
+      }));
       filtersForm.append(div);
     }
   }

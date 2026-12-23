@@ -1,6 +1,13 @@
 <?php
 
 return [
+    // Skip tracing (owner phones and emails) through DataSkip. Only the BlackSync workspace uses this key; each paid pull
+    // needs the passcode, kept here only as a hash.
+    'dataskip' => [
+        'key' => env('DATASKIP_API_KEY'),
+        'passcode_hash' => env('SKIPTRACE_PASSCODE_HASH'),
+    ],
+
     'clerk' => [
         'publishable_key' => env('CLERK_PUBLISHABLE_KEY'),
         'secret_key' => env('CLERK_SECRET_KEY'),
