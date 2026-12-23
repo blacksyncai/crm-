@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Cal.com: Settings › Email & calling › Cal.com bookings. Each person pastes their own Cal.com API key; their bookings show on the CRM calendar and add or update the lead and contact with a deal at the stage they pick (Discovery Booked by default) and a prep task. Reschedules and cancellations follow every few minutes. Booking stays on Cal.com's own page.
+
+* [fix] Google Calendar reads every calendar the person owns or can edit (not only the primary one) until they choose calendars, and a calendar that lost access is skipped instead of stopping the sync.
+
 * [feature] Jarvis: hands-free conversation (tap once and talk; after each reply he listens again until you say "that's all", tap End, press Esc or go quiet). He stays open as you move between pages, can open pages and leads for you ("open Linwood's sales calls", "show my calendar"), and changes still wait for Confirm. The particle figure is back as his face, reacting to your voice.
 
 * [feature] More menu: pages in groups (Customers & sales, AI & automation, Records, Settings) with a "Find a page" box; pages already in the sidebar are left out on desktop.

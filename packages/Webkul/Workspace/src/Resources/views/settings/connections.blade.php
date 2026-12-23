@@ -18,6 +18,21 @@
 @empty<p class="ws-muted">No personal email accounts connected.</p>@endforelse
 </div></section>
 @if(bouncer()->hasPermission('workspace.settings'))
+@php $calcom = \Webkul\Workspace\Http\Controllers\CalComController::mine(auth()->guard('user')->id()); $calStage = $calcom?->data['stage_id'] ?? null ? DB::table('lead_pipeline_stages')->find($calcom->data['stage_id']) : null; $calStages = DB::table('lead_pipeline_stages')->join('lead_pipelines', 'lead_pipelines.id', '=', 'lead_pipeline_stages.lead_pipeline_id')->orderBy('lead_pipelines.id')->orderBy('lead_pipeline_stages.sort_order')->get(['lead_pipeline_stages.id', 'lead_pipeline_stages.name', 'lead_pipelines.name as pipeline']); $calDefault = \Webkul\Workspace\Platform\CalCom::defaultStage(); @endphp
+<section class="ws-section" id="cal-com"><header><h2>Cal.com bookings</h2>@if($calcom && $calcom->status !== 'disconnected')<span class="ws-badge {{ $calcom->status === 'connected' ? 'is-ok' : '' }}">{{ $calcom->status === 'connected' ? 'Connected' : ucfirst(str_replace('_', ' ', $calcom->status)) }}</span>@endif</header><div class="ws-section-body">
+<p class="ws-muted">People keep booking on your own Cal.com page. Each booking shows on the CRM calendar and adds or updates the lead and contact, with a deal at the stage you pick and a task to prepare. Reschedules and cancellations follow. Each teammate connects their own Cal.com.</p>
+@if($calcom && $calcom->status !== 'disconnected')
+<p><strong>{{ $calcom->data['label'] ?? 'Cal.com' }}</strong> · new bookings land in <strong>{{ $calStage?->name ?? 'the first stage' }}</strong> · last checked {{ $calcom->synced_at?->diffForHumans() ?? 'not yet' }}</p>
+@if(!empty($calcom->data['last_error']))<p role="alert">{{ $calcom->data['last_error'] }}</p>@endif
+<div style="display:flex;gap:8px;flex-wrap:wrap"><form method="POST" action="{{ route('admin.workspace.calcom.sync') }}">@csrf<button class="ws-btn is-sm">Check for bookings now</button></form><form method="POST" action="{{ route('admin.workspace.calcom.disconnect') }}" onsubmit="return confirm('Disconnect Cal.com? Bookings already in the CRM stay.')">@csrf @method('DELETE')<button class="ws-btn is-sm is-ghost">Disconnect</button></form></div>
+<details style="margin-top:10px"><summary>Change the key or stage</summary>@endif
+<form method="POST" action="{{ route('admin.workspace.calcom.connect') }}" style="display:grid;gap:10px;max-width:560px;margin-top:10px">@csrf
+<label class="ws-field">Cal.com API key<input class="ws-input" type="password" name="api_key" required autocomplete="off" placeholder="cal_live_…"><small class="ws-muted">In Cal.com: Settings › Developer › API keys › New. It's stored encrypted and only used to read your bookings.</small></label>
+<label class="ws-field">New bookings go to<select class="ws-select" name="stage_id">@foreach($calStages as $st)<option value="{{ $st->id }}" @selected(($calStage?->id ?? $calDefault?->id) === $st->id)>{{ $st->pipeline }} · {{ $st->name }}</option>@endforeach</select></label>
+<div><button class="ws-btn is-primary" type="submit">{{ $calcom && $calcom->status !== 'disconnected' ? 'Save' : 'Connect Cal.com' }}</button></div>
+</form>@if($calcom && $calcom->status !== 'disconnected')</details>@endif
+@error('api_key')<p role="alert">{{ $message }}</p>@enderror
+</div></section>
 <section class="ws-section"><header><h2>Provider applications</h2><span class="ws-tag">Administrator</span></header><div class="ws-section-body"><p class="ws-muted">Save provider credentials here once. Team members then use Connect account. Secrets are encrypted and are never displayed again; leave a secret blank to keep its current value.</p>
 @foreach(['google'=>'Google Workspace / Gmail','microsoft'=>'Microsoft 365 / Outlook'] as $provider=>$label)
 <details class="ws-provider-setup"><summary>{{ $label }} · {{ $configured[$provider] ? 'Configured' : 'Needs setup' }}</summary>

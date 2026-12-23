@@ -7,6 +7,7 @@ use Webkul\Workspace\Http\Controllers\AiController;
 use Webkul\Workspace\Http\Controllers\AssetController;
 use Webkul\Workspace\Http\Controllers\BlacksyncTokenController;
 use Webkul\Workspace\Http\Controllers\BulkLeadController;
+use Webkul\Workspace\Http\Controllers\CalComController;
 use Webkul\Workspace\Http\Controllers\CalendarController;
 use Webkul\Workspace\Http\Controllers\CallOutcomeController;
 use Webkul\Workspace\Http\Controllers\ClerkController;
@@ -228,6 +229,9 @@ Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->n
 Route::post('settings/phone-numbers/select', [PhoneNumberController::class, 'select'])->name('admin.workspace.phone_numbers.select');
 Route::post('settings/phone-numbers/buy', [PhoneNumberController::class, 'buy'])->middleware('throttle:10,1')->name('admin.workspace.phone_numbers.buy');
 Route::get('settings/connections', [MailboxController::class, 'index'])->name('admin.workspace.mailboxes.index');
+Route::post('settings/cal-com', [CalComController::class, 'connect'])->name('admin.workspace.calcom.connect');
+Route::post('settings/cal-com/sync', [CalComController::class, 'sync'])->name('admin.workspace.calcom.sync');
+Route::delete('settings/cal-com', [CalComController::class, 'disconnect'])->name('admin.workspace.calcom.disconnect');
 Route::put('settings/providers/{provider}', [MailboxController::class, 'settings'])->name('admin.workspace.providers.update');
 Route::get('mailboxes/{provider}/connect', [MailboxController::class, 'connect'])->name('admin.workspace.mailboxes.connect');
 Route::get('mailboxes/{provider}/callback', [MailboxController::class, 'callback'])->name('admin.workspace.mailboxes.callback');

@@ -56,16 +56,20 @@ class GoogleCalendar
         $state = $account->data ?? [];
         $calendars = $this->calendars($account);
         $state['calendars'] = $calendars;
-        $selected = $state['selected_calendar_ids'] ?? array_column(array_filter($calendars, fn ($c) => $c['primary'] ?? false), 'id');
+        // Until the person picks calendars, read every calendar they own or can edit (not read-only ones like holidays).
+        $ids = array_column($calendars, 'id');
+        $selected = ! empty($state['calendars_chosen']) ? array_values(array_intersect($state['selected_calendar_ids'] ?? [], $ids))
+            : array_column(array_filter($calendars, fn ($c) => ($c['primary'] ?? false) || in_array($c['accessRole'] ?? '', ['owner', 'writer'], true)), 'id');
         if (! $selected) {
-            $selected = array_slice(array_column($calendars, 'id'), 0, 1);
-        }$state['selected_calendar_ids'] = $selected;
+            $selected = array_slice($ids, 0, 1);
+        }
+        $state['selected_calendar_ids'] = $selected;
         if (! $selected) {
             throw new IntegrationException('No authorized Google calendars are available.');
         }
         foreach ($selected as $calendarId) {
-            if (! in_array($calendarId, array_column($calendars, 'id'), true)) {
-                throw new IntegrationException('A selected calendar is no longer authorized.');
+            if (! in_array($calendarId, $ids, true)) {
+                continue;
             }
             $cursor = $state['sync'][$calendarId] ?? [];
             $query = ['maxResults' => 100, 'singleEvents' => 'true', 'showDeleted' => 'true'];

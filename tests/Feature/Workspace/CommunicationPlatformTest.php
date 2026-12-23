@@ -86,3 +86,22 @@ it('returns a safe actionable error when Gmail modify permission is missing', fu
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.mail.modify', $link->id), ['action' => 'read'])->assertStatus(422)->assertJsonPath('message', 'Gmail did not confirm the change. Reconnect if modify permission is missing.')->assertDontSee('provider-internal-detail-must-not-render');
     test()->post(route('admin.workspace.mail.modify', $link->id), ['action' => 'read'])->assertStatus(422)->assertSee('Connection needs attention')->assertDontSee('provider-internal-detail-must-not-render');
 });
+
+it('reads every Google calendar the person owns or edits until they pick, then only their pick', function () {
+    $account = communicationAccount('calendar');
+    $account->update(['data' => ['selected_calendar_ids' => ['primary']]]);
+    Http::fake([
+        'https://www.googleapis.com/calendar/v3/users/me/calendarList*' => Http::response(['items' => [
+            ['id' => 'primary', 'summary' => 'Work', 'primary' => true, 'accessRole' => 'owner'],
+            ['id' => 'sales@group.calendar.google.com', 'summary' => 'Sales calls', 'accessRole' => 'writer'],
+            ['id' => 'en.usa#holiday@group.v.calendar.google.com', 'summary' => 'Holidays', 'accessRole' => 'reader'],
+        ]]),
+        'https://www.googleapis.com/calendar/v3/calendars/*' => Http::response(['items' => [], 'nextSyncToken' => 't']),
+    ]);
+    app(GoogleCalendar::class)->sync($account);
+    expect($account->fresh()->data['selected_calendar_ids'])->toBe(['primary', 'sales@group.calendar.google.com']);
+
+    $account->update(['data' => array_merge($account->fresh()->data, ['selected_calendar_ids' => ['sales@group.calendar.google.com', 'gone@x'], 'calendars_chosen' => true])]);
+    app(GoogleCalendar::class)->sync($account);
+    expect($account->fresh()->data['selected_calendar_ids'])->toBe(['sales@group.calendar.google.com'])->and($account->fresh()->status)->toBe('connected');
+});

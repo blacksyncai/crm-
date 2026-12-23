@@ -53,7 +53,7 @@ class CalendarController extends Controller
         $data = request()->validate(['calendar_ids' => 'required|array|min:1|max:8', 'calendar_ids.*' => 'required|string|max:255']);
         $allowed = array_column($a->data['calendars'] ?? [], 'id');
         abort_unless(collect($data['calendar_ids'])->every(fn ($v) => in_array($v, $allowed, true)), 403);
-        $a->data = array_merge($a->data ?? [], ['selected_calendar_ids' => $data['calendar_ids']]);
+        $a->data = array_merge($a->data ?? [], ['selected_calendar_ids' => $data['calendar_ids'], 'calendars_chosen' => true]);
         $a->save();
         SyncCalendar::dispatch($a->id)->afterCommit();
 
