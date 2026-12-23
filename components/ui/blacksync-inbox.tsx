@@ -84,7 +84,9 @@ import {
 
 /* ---------- Types: the shapes CommunicationCenterController returns ---------- */
 
-export type MailView = 'all' | 'needs_reply' | 'waiting' | 'unread' | 'drafts' | 'archived'
+export type MailView = 'all' | 'needs_reply' | 'jarvis' | 'waiting' | 'unread' | 'drafts' | 'archived'
+
+export type JarvisDraft = { id: number; to: string; toName: string; lead: string; leadUrl: string | null; subject: string; body: string; why: string; date: string | null }
 
 export type ThreadSummary = {
   id: number
@@ -111,6 +113,7 @@ export type ThreadMessage = {
   cc: string[]
   date: string | null
   body: string
+  html?: string
   isFromMe: boolean
   attachments: { name: string; size: number | null; url: string }[]
 }
@@ -148,6 +151,8 @@ export type InboxData = {
   page: number
   hasMore: boolean
   total: number
+  jarvisDrafts?: JarvisDraft[]
+  openDraft?: number | null
   view: MailView
   filters: Partial<Record<'organization' | 'account' | 'q' | 'industry' | 'pipeline' | 'stage' | 'source', string | number>>
   selected: Thread | null
@@ -162,7 +167,7 @@ export type InboxData = {
   }
   can: { edit: boolean; ai: boolean }
   urls: Record<
-    'inbox' | 'thread' | 'compose' | 'modify' | 'analyze' | 'draft' | 'suggestion' | 'connectGoogle' | 'accounts' | 'followUps' | 'calls' | 'calendar' | 'tasks' | 'ai' | 'support',
+    'inbox' | 'thread' | 'compose' | 'modify' | 'analyze' | 'draft' | 'suggestion' | 'jarvisDraft' | 'jarvisDismiss' | 'connectGoogle' | 'accounts' | 'followUps' | 'calls' | 'calendar' | 'tasks' | 'ai' | 'support',
     string
   >
 }
@@ -174,6 +179,7 @@ type Intent = 'new' | 'reply' | 'reply_all' | 'forward' | 'edit_draft'
 const VIEWS: { id: MailView; label: string; icon: typeof InboxIcon; hint: string }[] = [
   { id: 'all', label: 'All mail', icon: InboxIcon, hint: 'Every conversation, newest first' },
   { id: 'needs_reply', label: 'Needs reply', icon: MessageSquareReplyIcon, hint: 'Contacts waiting on you' },
+  { id: 'jarvis', label: 'Jarvis drafts', icon: SparklesIcon, hint: 'Emails Jarvis wrote, waiting for your OK. Nothing sends until you approve it.' },
   { id: 'waiting', label: 'Awaiting response', icon: ClockIcon, hint: 'You wrote last' },
   { id: 'unread', label: 'Unread', icon: MailIcon, hint: 'Not opened yet' },
   { id: 'drafts', label: 'Drafts', icon: FileIcon, hint: 'Saved to Gmail Drafts' },
@@ -182,7 +188,7 @@ const VIEWS: { id: MailView; label: string; icon: typeof InboxIcon; hint: string
 
 const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? ''
 
-async function api<T>(method: 'GET' | 'POST', url: string, body?: Record<string, unknown>): Promise<T> {
+async function api<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: Record<string, unknown>): Promise<T> {
   const response = await fetch(url, {
     method,
     credentials: 'same-origin',
@@ -259,7 +265,7 @@ function IconAction({ label, onClick, disabled, children, className }: { label: 
 
 /* ---------- Composer ---------- */
 
-type Draft = { intent: Intent; accountId: number; to: string; cc: string; subject: string; body: string; showCc: boolean }
+type Draft = { intent: Intent; accountId: number; to: string; cc: string; subject: string; body: string; showCc: boolean; jarvis?: JarvisDraft }
 
 function draftFor(intent: Intent, thread: Thread | null, accounts: MailAccount[], signature: (id: number) => string): Draft {
   const accountId = thread?.accountId ?? accounts.find(a => a.provider === 'google')?.id ?? accounts[0]?.id ?? 0
@@ -319,7 +325,8 @@ function Composer({
         action,
         intent: draft.intent,
         reply_link_id: thread && draft.intent !== 'new' && draft.intent !== 'forward' ? thread.id : undefined,
-        confirmed: action === 'send' ? 1 : undefined
+        confirmed: action === 'send' ? 1 : undefined,
+        jarvis_draft_id: draft.jarvis?.id
       })
       requestId.current = uuid()
       onDone(result.message, action)
@@ -457,6 +464,52 @@ function Composer({
 
 /* ---------- Reader ---------- */
 
+const FRAME_CSS = `html,body{margin:0;padding:0;background:#fff;color:#1f2328}
+body{font:14px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;overflow-wrap:anywhere;padding:2px 2px 6px}
+a{color:#0b57d0}img{max-width:100%;height:auto}table{max-width:100%!important}pre{white-space:pre-wrap}
+blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #d0d7de;color:#57606a}
+body.fold .gmail_quote,body.fold blockquote[type=cite],body.fold .yahoo_quoted,body.fold #divRplyFwdMsg,body.fold #divRplyFwdMsg~*{display:none!important}`
+
+/** One email as the sender wrote it: sandboxed (no scripts), links open in a new tab. */
+function EmailFrame({ html }: { html: string }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(60)
+  const [fold, setFold] = useState(true)
+  const [quoted, setQuoted] = useState(false)
+  const doc = useMemo(
+    () => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>${FRAME_CSS}</style></head><body>${html}</body></html>`,
+    [html]
+  )
+  const measure = useCallback(() => {
+    const body = ref.current?.contentDocument?.body
+    if (body) setHeight(Math.min(Math.max(body.scrollHeight + 4, 40), 20000))
+  }, [])
+  const onLoad = () => {
+    const d = ref.current?.contentDocument
+    if (!d) return
+    d.body.classList.toggle('fold', fold)
+    setQuoted(!!d.querySelector('.gmail_quote,blockquote[type=cite],.yahoo_quoted,#divRplyFwdMsg'))
+    d.querySelectorAll('img').forEach(img => img.addEventListener('load', measure))
+    measure()
+  }
+  useEffect(() => {
+    const d = ref.current?.contentDocument
+    if (d?.body) { d.body.classList.toggle('fold', fold); measure() }
+  }, [fold, measure])
+  return (
+    <div>
+      <div className='overflow-hidden rounded-lg bg-white'>
+        <iframe ref={ref} title='Email' srcDoc={doc} onLoad={onLoad} sandbox='allow-same-origin allow-popups allow-popups-to-escape-sandbox' className='block w-full border-0' style={{ height }} />
+      </div>
+      {quoted && (
+        <button type='button' onClick={() => setFold(!fold)} className='text-muted-foreground hover:bg-muted mt-1 rounded-md border border-border px-2 py-0.5 text-xs' aria-label={fold ? 'Show quoted text' : 'Hide quoted text'}>
+          {fold ? '··· Show quoted text' : 'Hide quoted text'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 function MessageCard({ message, expanded, onToggle }: { message: ThreadMessage; expanded: boolean; onToggle: () => void }) {
   return (
     <article className={cn('rounded-xl border border-border transition-colors', expanded ? 'bg-background' : 'bg-muted/40 hover:bg-muted/70')}>
@@ -480,7 +533,7 @@ function MessageCard({ message, expanded, onToggle }: { message: ThreadMessage; 
       </button>
       {expanded && (
         <div className='px-3 pb-4 sm:pl-15'>
-          <div className='text-foreground/90 text-sm leading-relaxed break-words whitespace-pre-wrap'>{message.body || <span className='text-muted-foreground italic'>No text content.</span>}</div>
+          {message.html ? <EmailFrame html={message.html} /> : <div className='text-foreground/90 text-sm leading-relaxed break-words whitespace-pre-wrap'>{message.body || <span className='text-muted-foreground italic'>No text content.</span>}</div>}
           {message.attachments.length > 0 && (
             <div className='mt-3 flex flex-wrap gap-2'>
               {message.attachments.map(file => (
@@ -850,8 +903,10 @@ function MailNav({
   onAccount,
   onCompose,
   onSync,
-  syncing
+  syncing,
+  jarvisCount = 0
 }: {
+  jarvisCount?: number
   data: InboxData
   view: MailView
   account: number | null
@@ -889,6 +944,7 @@ function MailNav({
                 <v.icon className='size-4 opacity-80' />
                 {v.label}
                 {v.id === 'unread' && data.unread > 0 && <span className='ml-auto text-xs tabular-nums opacity-80'>{data.unread > 999 ? '999+' : data.unread}</span>}
+                {v.id === 'jarvis' && jarvisCount > 0 && <span className='bg-primary text-primary-foreground ml-auto rounded-full px-1.5 text-[11px] font-semibold tabular-nums'>{jarvisCount}</span>}
               </Button>
             ))}
           </nav>
@@ -947,6 +1003,7 @@ function MailNav({
 export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
   const [data] = useState(initial)
   const [threads, setThreads] = useState(initial.threads)
+  const [jarvisDrafts, setJarvisDrafts] = useState<JarvisDraft[]>(initial.jarvisDrafts ?? [])
   const [page, setPage] = useState(initial.page)
   const [hasMore, setHasMore] = useState(initial.hasMore)
   const [view, setView] = useState<MailView>(initial.view)
@@ -974,6 +1031,44 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
     window.setTimeout(() => setToast(current => (current?.message === message ? null : current)), 4500)
   }, [])
 
+  const reviewDraft = useCallback(
+    (d: JarvisDraft) => {
+      const accountId = data.accounts.find(a => a.provider === 'google')?.id ?? data.accounts[0]?.id ?? 0
+      const sig = signature(accountId)
+      setComposer({ intent: 'new', accountId, to: d.to, cc: '', subject: d.subject, body: d.body + (sig && !d.body.includes(sig) ? `\n\n${sig}` : ''), showCc: false, jarvis: d })
+    },
+    [data.accounts, signature]
+  )
+
+  useEffect(() => {
+    const open = initial.openDraft ? (initial.jarvisDrafts ?? []).find(d => d.id === Number(initial.openDraft)) : null
+    if (open) reviewDraft(open)
+  }, [initial, reviewDraft])
+
+  /** Closing the review keeps any edits on the draft; nothing is sent. */
+  const closeComposer = useCallback(() => {
+    const d = composer
+    setComposer(null)
+    const j = d?.jarvis
+    if (!d || !j || (d.subject === j.subject && d.body.trim() === j.body.trim() && d.to === j.to) || !d.subject.trim() || !d.body.trim()) return
+    setJarvisDrafts(list => list.map(x => (x.id === j.id ? { ...x, to: d.to, subject: d.subject, body: d.body } : x)))
+    api('PUT', withId(data.urls.jarvisDraft, j.id), { to: d.to, subject: d.subject, body: d.body }).catch(() => undefined)
+  }, [composer, data.urls.jarvisDraft])
+
+  const dismissDraft = useCallback(
+    async (d: JarvisDraft) => {
+      try {
+        const r = await api<{ message: string }>('POST', withId(data.urls.jarvisDismiss, d.id))
+        setJarvisDrafts(list => list.filter(x => x.id !== d.id))
+        setComposer(c => (c?.jarvis?.id === d.id ? null : c))
+        notify(r.message)
+      } catch (e) {
+        notify((e as Error).message, true)
+      }
+    },
+    [data.urls.jarvisDismiss, notify]
+  )
+
   useEffect(() => {
     if (initial.compose === 'new' || initial.compose === 'forward') setComposer(draftFor(initial.compose, initial.selected, initial.accounts, signature))
   }, [initial, signature])
@@ -1000,8 +1095,9 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
       const id = ++listRequest.current
       setListLoading(true)
       try {
-        const result = await api<{ threads: ThreadSummary[]; page: number; hasMore: boolean }>('GET', `${data.urls.inbox}?${params({ page: nextPage }).toString()}`)
+        const result = await api<{ threads: ThreadSummary[]; page: number; hasMore: boolean; jarvisDrafts?: JarvisDraft[] }>('GET', `${data.urls.inbox}?${params({ page: nextPage }).toString()}`)
         if (id !== listRequest.current) return
+        if (result.jarvisDrafts) setJarvisDrafts(result.jarvisDrafts)
         setThreads(current => (nextPage === 1 ? result.threads : [...current, ...result.threads.filter(t => !current.some(c => c.id === t.id))]))
         setPage(result.page)
         setHasMore(result.hasMore)
@@ -1193,7 +1289,38 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
       <Separator />
       <ScrollArea className='min-h-0 flex-1'>
         <div className='flex flex-col gap-0.5 p-2'>
-          {visible.length === 0 && !listLoading ? (
+          {view === 'jarvis' ? (
+            jarvisDrafts.length === 0 ? (
+              <div className='flex flex-col items-center gap-2 px-6 py-16 text-center'>
+                <div className='bg-muted grid size-12 place-items-center rounded-2xl'>
+                  <SparklesIcon className='text-muted-foreground size-5' />
+                </div>
+                <p className='text-sm font-semibold'>No drafts waiting</p>
+                <p className='text-muted-foreground text-xs'>Ask Jarvis to write a follow-up and it lands here for your OK. Nothing sends until you approve it.</p>
+              </div>
+            ) : (
+              jarvisDrafts.map(d => (
+                <div key={d.id} className={cn('group flex items-start gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted/70', composer?.jarvis?.id === d.id && 'bg-muted')}>
+                  <button type='button' className='flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left' onClick={() => reviewDraft(d)}>
+                    <PersonAvatar name={d.toName || d.lead || d.to} email={d.to} className='size-9' />
+                    <span className='min-w-0 flex-1'>
+                      <span className='flex items-baseline justify-between gap-2'>
+                        <span className='truncate text-sm font-semibold'>{d.toName || d.to || 'No email on file'}</span>
+                        <span className='text-muted-foreground shrink-0 text-xs'>{listDate(d.date)}</span>
+                      </span>
+                      <span className='text-muted-foreground block truncate text-xs'>{d.lead}</span>
+                      <span className='block truncate text-sm'>{d.subject}</span>
+                      <span className='text-muted-foreground line-clamp-2 text-xs'>{d.body.replace(/\s+/g, ' ')}</span>
+                    </span>
+                  </button>
+                  <div className='flex shrink-0 flex-col gap-1'>
+                    <Button size='xs' onClick={() => reviewDraft(d)}>Review</Button>
+                    <Button size='xs' variant='ghost' onClick={() => dismissDraft(d)}>Discard</Button>
+                  </div>
+                </div>
+              ))
+            )
+          ) : visible.length === 0 && !listLoading ? (
             <div className='flex flex-col items-center gap-2 px-6 py-16 text-center'>
               <div className='bg-muted grid size-12 place-items-center rounded-2xl'>
                 <InboxIcon className='text-muted-foreground size-5' />
@@ -1256,6 +1383,7 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
       }}
       onSync={sync}
       syncing={syncing}
+      jarvisCount={jarvisDrafts.length}
     />
   )
 
@@ -1288,22 +1416,34 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
           </SheetContent>
         </Sheet>
 
-        <Sheet open={!!composer} onOpenChange={open => !open && setComposer(null)}>
+        <Sheet open={!!composer} onOpenChange={open => !open && closeComposer()}>
           <SheetContent side='right' className='gap-0 p-0'>
             <div className='flex items-center gap-2 border-b border-border px-4 py-3 pr-12'>
-              <SheetTitle>{composer?.intent === 'forward' ? 'Forward' : 'New email'}</SheetTitle>
+              <SheetTitle>{composer?.jarvis ? 'Review Jarvis\'s draft' : composer?.intent === 'forward' ? 'Forward' : 'New email'}</SheetTitle>
               <SheetDescription className='sr-only'>Write an email from your connected Gmail account.</SheetDescription>
             </div>
             <div className='flex min-h-0 flex-1 flex-col p-4'>
+              {composer?.jarvis && (
+                <div className='mb-3 flex items-start gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs'>
+                  <SparklesIcon className='mt-0.5 size-3.5 shrink-0' />
+                  <span className='min-w-0 flex-1'>
+                    Jarvis wrote this{composer.jarvis.lead ? <> for {composer.jarvis.leadUrl ? <a className='font-medium underline' href={composer.jarvis.leadUrl}>{composer.jarvis.lead}</a> : composer.jarvis.lead}</> : null}
+                    {composer.jarvis.why ? <> · “{composer.jarvis.why}”</> : null}. Edit anything; it only sends when you press Send and confirm.
+                  </span>
+                  <button type='button' className='text-muted-foreground hover:text-foreground shrink-0 underline' onClick={() => composer.jarvis && dismissDraft(composer.jarvis)}>Discard</button>
+                </div>
+              )}
               {composer && (
                 <Composer
                   draft={composer}
                   setDraft={setComposer}
                   thread={composer.intent === 'forward' ? thread : null}
                   data={data}
-                  onCancel={() => setComposer(null)}
+                  onCancel={closeComposer}
                   onDone={(message, action) => {
                     notify(message)
+                    const sentId = composer.jarvis?.id
+                    if (sentId) setJarvisDrafts(list => list.filter(x => x.id !== sentId))
                     setComposer(null)
                     if (action === 'send') loadList(1)
                   }}

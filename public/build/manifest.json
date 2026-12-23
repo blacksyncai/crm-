@@ -85,7 +85,7 @@
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-MD8J5ybI.css",
+    "file": "assets/dashboard-B2WcwZAx.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -95,7 +95,7 @@
     "isEntry": true
   },
   "resources/js/agent-dock.tsx": {
-    "file": "assets/agent-dock-BDYrJTuZ.js",
+    "file": "assets/agent-dock-GmoJOva9.js",
     "name": "agent-dock",
     "src": "resources/js/agent-dock.tsx",
     "isEntry": true,
@@ -128,7 +128,7 @@
     ]
   },
   "resources/js/inbox.tsx": {
-    "file": "assets/inbox-D1PceQS4.js",
+    "file": "assets/inbox-E7jOUbtS.js",
     "name": "inbox",
     "src": "resources/js/inbox.tsx",
     "isEntry": true,

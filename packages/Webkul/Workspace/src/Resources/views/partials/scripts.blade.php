@@ -779,6 +779,7 @@
 
         const previousProbability = probability?.textContent;
         if (probability) probability.textContent = (probability.dataset.probabilityOverride || toColumn.dataset.probability) + '%';
+        if (probability) card.style.setProperty('--ws-prob', (probability.dataset.probabilityOverride || toColumn.dataset.probability) + '%');
 
         try {
             const data = await ws.request('PUT', card.dataset.url, { lead_pipeline_stage_id: toColumn.dataset.stage });

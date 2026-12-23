@@ -7,6 +7,7 @@ use Webkul\Workspace\Jobs\SyncMailbox;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Services\Mailboxes;
+use Webkul\Workspace\Services\MailHtml;
 
 class Gmail
 {
@@ -34,6 +35,64 @@ class Gmail
         return $items;
     }
 
+    /** The message as written: its HTML part when there is one (cleaned), otherwise its text. */
+    public function rich(array $part): array
+    {
+        $html = $this->part($part, 'text/html');
+        $text = $this->body($part);
+
+        return ['html' => $html !== '' ? app(MailHtml::class)->render($html) : null, 'text' => $text];
+    }
+
+    protected function part(array $part, string $mime): string
+    {
+        if (($part['mimeType'] ?? '') === $mime && ! empty($part['body']['data']) && empty($part['filename'])) {
+            return base64_decode(strtr($part['body']['data'], '-_', '+/')) ?: '';
+        }
+        foreach ($part['parts'] ?? [] as $child) {
+            if (($value = $this->part($child, $mime)) !== '') {
+                return $value;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Re-read older messages from Gmail so they keep their formatting and links
+     * (mail synced before formatting was kept). A few per run, newest first.
+     */
+    public function upgradeBodies(Connection $account, int $limit = 20): int
+    {
+        $state = $account->data ?? [];
+        if (! empty($state['bodies_done'])) {
+            return 0;
+        }
+        $links = app(MailLinkRepository::class)->getModel()->newQuery()->where('connection_id', $account->id)
+            ->when(! empty($state['bodies_before']), fn ($q) => $q->where('id', '<', $state['bodies_before']))
+            ->orderByDesc('id')->limit($limit)->get();
+        $done = 0;
+        foreach ($links as $link) {
+            $response = $this->request($account)->get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'.rawurlencode($link->remote_id), ['format' => 'full']);
+            if ($response->successful()) {
+                $rich = $this->rich($response->json('payload') ?? []);
+                if ($rich['html']) {
+                    DB::table('emails')->where('id', $link->email_id)->update(['reply' => $rich['html']]);
+                    $done++;
+                }
+            } elseif (in_array($response->status(), [401, 403, 429], true)) {
+                break;
+            }
+            $state['bodies_before'] = $link->id;
+        }
+        if ($links->count() < $limit) {
+            $state['bodies_done'] = now()->toIso8601String();
+        }
+        $account->forceFill(['data' => array_merge($account->fresh()->data ?? [], array_intersect_key($state, array_flip(['bodies_before', 'bodies_done'])))])->save();
+
+        return $done;
+    }
+
     public function body(array $part): string
     {
         if (($part['mimeType'] ?? '') === 'text/plain' && ! empty($part['body']['data'])) {
@@ -55,7 +114,7 @@ class Gmail
         $from = $addresses($headers['from'] ?? '')[0] ?? '';
         $labels = $message['labelIds'] ?? [];
         $folder = in_array('DRAFT', $labels) ? 'draft' : (in_array('SENT', $labels) ? 'sent' : (in_array('INBOX', $labels) ? 'inbox' : 'archived'));
-        app(Mailboxes::class)->persist($account, $message['id'], ['subject' => $headers['subject'] ?? '(No subject)', 'from' => $from, 'name' => trim(str_replace(['<'.$from.'>', '"'], '', $headers['from'] ?? $from)), 'to' => $addresses($headers['to'] ?? ''), 'cc' => $addresses($headers['cc'] ?? ''), 'body' => $this->body($message['payload'] ?? []), 'read' => ! in_array('UNREAD', $labels), 'folder' => $folder, 'at' => date('Y-m-d H:i:s', (int) (($message['internalDate'] ?? time() * 1000) / 1000)), 'thread_id' => $message['threadId'] ?? null, 'metadata' => array_merge(['labels' => $labels, 'rfc_message_id' => $headers['message-id'] ?? null, 'references' => $headers['references'] ?? null, 'list_unsubscribe' => ! empty($headers['list-unsubscribe']) ? 'present' : null, 'attachments' => $this->attachments($message['payload'] ?? [])], $extra)]);
+        app(Mailboxes::class)->persist($account, $message['id'], ['subject' => $headers['subject'] ?? '(No subject)', 'from' => $from, 'name' => trim(str_replace(['<'.$from.'>', '"'], '', $headers['from'] ?? $from)), 'to' => $addresses($headers['to'] ?? ''), 'cc' => $addresses($headers['cc'] ?? ''), 'body' => $this->body($message['payload'] ?? []), 'html' => $this->rich($message['payload'] ?? [])['html'], 'read' => ! in_array('UNREAD', $labels), 'folder' => $folder, 'at' => date('Y-m-d H:i:s', (int) (($message['internalDate'] ?? time() * 1000) / 1000)), 'thread_id' => $message['threadId'] ?? null, 'metadata' => array_merge(['labels' => $labels, 'rfc_message_id' => $headers['message-id'] ?? null, 'references' => $headers['references'] ?? null, 'list_unsubscribe' => ! empty($headers['list-unsubscribe']) ? 'present' : null, 'attachments' => $this->attachments($message['payload'] ?? [])], $extra)]);
     }
 
     public function history(Connection $account): int

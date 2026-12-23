@@ -99,7 +99,8 @@ it('keeps an earlier matching conversation visible when its latest message is in
     $new['internalDate'] = (string) (time() * 1000);
     $new['payload']['headers'][1]['value'] = 'internal@company.test';
     app(Gmail::class)->persist($account, $new);
-    test()->get(route('admin.workspace.inbox.index', ['organization' => $org->id]))->assertOk()->assertSee('Matching older message');
+    // The internal reply belongs to the same conversation, so the thread stays filed under the buyer (shown by its latest message).
+    test()->get(route('admin.workspace.inbox.index', ['organization' => $org->id]))->assertOk()->assertSee('Internal latest message');
     $link = MailLink::where('connection_id', $account->id)->where('remote_id', $old['id'])->first();
     test()->get(route('admin.workspace.inbox.index', ['organization' => $org->id, 'message' => $link->id, 'panel' => 1]))->assertOk()->assertSee('Internal latest message')->assertSee('ws-embedded');
 });

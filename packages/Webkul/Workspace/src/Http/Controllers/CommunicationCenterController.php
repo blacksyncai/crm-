@@ -2,6 +2,7 @@
 
 namespace Webkul\Workspace\Http\Controllers;
 
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -20,6 +21,8 @@ use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\FileResponse;
 use Webkul\Workspace\Services\LeadMail;
+use Webkul\Workspace\Services\MailHtml;
+use Webkul\Workspace\Services\NeedsReply;
 
 class CommunicationCenterController extends Controller
 {
@@ -42,10 +45,19 @@ class CommunicationCenterController extends Controller
         if (request()->hasAny(['bucket', 'due', 'owner']) || in_array(request('tab'), ['primary', 'calls', 'meetings', 'tasks', 'emails'])) {
             return app(InboxController::class)->index();
         }
-        $filters = request()->validate(['organization' => 'nullable|integer', 'view' => 'nullable|in:all,needs_reply,waiting,unread,drafts,archived', 'account' => 'nullable|integer', 'q' => 'nullable|string|max:200', 'message' => 'nullable|integer', 'compose' => 'nullable|in:new,reply,reply_all,forward,edit_draft', 'industry' => 'nullable|string|max:30', 'pipeline' => 'nullable|integer', 'stage' => 'nullable|integer', 'source' => 'nullable|integer', 'page' => 'nullable|integer|min:1']);
+        $filters = request()->validate(['organization' => 'nullable|integer', 'view' => 'nullable|in:all,needs_reply,waiting,unread,drafts,archived,jarvis', 'draft' => 'nullable|integer', 'account' => 'nullable|integer', 'q' => 'nullable|string|max:200', 'message' => 'nullable|integer', 'compose' => 'nullable|in:new,reply,reply_all,forward,edit_draft', 'industry' => 'nullable|string|max:30', 'pipeline' => 'nullable|integer', 'stage' => 'nullable|integer', 'source' => 'nullable|integer', 'page' => 'nullable|integer|min:1']);
         $accounts = $this->accounts()->get();
+        if (($filters['view'] ?? '') === 'jarvis') {
+            $filters['view'] = 'all';
+            $jarvisView = true;
+        }
         [$threads, $organizationMailIds, $organization] = $this->listing($filters, $accounts->pluck('id'));
         $list = ['threads' => $threads->getCollection()->map(fn ($thread) => $this->threadSummary($thread))->values(), 'page' => $threads->currentPage(), 'hasMore' => $threads->hasMorePages(), 'total' => $threads->total()];
+        $list['jarvisDrafts'] = $this->jarvisDrafts();
+        if (! empty($jarvisView)) {
+            $filters['view'] = 'jarvis';
+            $list = ['threads' => [], 'page' => 1, 'hasMore' => false, 'total' => 0, 'jarvisDrafts' => $list['jarvisDrafts']];
+        }
         if (request()->wantsJson()) {
             return response()->json($list);
         }
@@ -54,6 +66,7 @@ class CommunicationCenterController extends Controller
 
         return view('workspace::operations.inbox', ['data' => $list + [
             'view' => $filters['view'] ?? 'all',
+            'openDraft' => $filters['draft'] ?? null,
             'filters' => array_intersect_key($filters, array_flip(['organization', 'account', 'q', 'industry', 'pipeline', 'stage', 'source'])),
             'selected' => $selected,
             'compose' => $filters['compose'] ?? null,
@@ -78,12 +91,47 @@ class CommunicationCenterController extends Controller
                 'compose' => route('admin.workspace.mail.compose'), 'modify' => route('admin.workspace.mail.modify', '__ID__'),
                 'analyze' => route('admin.workspace.mail.analyze', '__ID__'), 'draft' => route('admin.workspace.mail.draft', '__ID__'),
                 'suggestion' => route('admin.workspace.mail.action', '__ID__'),
+                'jarvisDraft' => route('admin.workspace.mail.jarvis.update', '__ID__'), 'jarvisDismiss' => route('admin.workspace.mail.jarvis.dismiss', '__ID__'),
                 'connectGoogle' => route('admin.workspace.mailboxes.connect', 'google'), 'accounts' => route('admin.workspace.mailboxes.index'),
                 'followUps' => route('admin.workspace.inbox.index', ['tab' => 'primary']), 'calls' => route('admin.workspace.inbox.index', ['tab' => 'calls']),
                 'calendar' => route('admin.workspace.calendar.index'), 'tasks' => route('admin.workspace.tasks.index'),
                 'ai' => route('admin.workspace.native.index'), 'support' => route('admin.workspace.platform.index', 'ticket'),
             ],
         ]]);
+    }
+
+    /** Emails Jarvis wrote that wait for the person's review (newest first). */
+    protected function jarvisDrafts(): array
+    {
+        return app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'jarvis_draft')->where('user_id', $this->currentUser()->id)
+            ->where('status', 'pending')->latest('id')->limit(100)->get()
+            ->map(fn ($r) => ['id' => $r->id, 'to' => (string) ($r->data['to'] ?? ''), 'toName' => (string) ($r->data['to_name'] ?? ''), 'lead' => (string) ($r->data['lead'] ?? ''), 'leadUrl' => $r->data['lead_url'] ?? null,
+                'subject' => (string) ($r->data['subject'] ?? ''), 'body' => (string) ($r->data['body'] ?? ''), 'why' => (string) ($r->data['instruction'] ?? ''), 'date' => $r->created_at?->toIso8601String()])->values()->all();
+    }
+
+    protected function jarvisDraft(int $id)
+    {
+        return app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'jarvis_draft')->where('user_id', $this->currentUser()->id)->findOrFail($id);
+    }
+
+    /** Save edits to a Jarvis draft without sending it. */
+    public function updateJarvisDraft(int $id)
+    {
+        $data = request()->validate(['to' => 'nullable|string|max:255', 'subject' => 'required|string|max:255', 'body' => 'required|string|max:50000']);
+        $record = $this->jarvisDraft($id);
+        abort_unless($record->status === 'pending', 422, 'This draft was already handled.');
+        $record->update(['title' => Str::limit($data['subject'], 250, ''), 'data' => array_merge($record->data ?? [], array_filter($data, fn ($v) => $v !== null))]);
+
+        return response()->json(['message' => 'Draft saved.']);
+    }
+
+    /** Set a Jarvis draft aside (kept, not sent). */
+    public function dismissJarvisDraft(int $id)
+    {
+        $record = $this->jarvisDraft($id);
+        $record->update(['status' => 'dismissed']);
+
+        return response()->json(['message' => 'Draft discarded. Nothing was sent.']);
     }
 
     /** One conversation, with CRM context and reply defaults, as JSON. */
@@ -102,6 +150,7 @@ class CommunicationCenterController extends Controller
     /** The newest message of each conversation that matches the filters. */
     protected function listing(array $filters, $accountIds): array
     {
+        $needsReply = app(NeedsReply::class);
         $view = $filters['view'] ?? 'all';
         $query = app(EmailRepository::class)->getModel()->newQuery()->join('workspace_mail_links as ml', 'ml.email_id', '=', 'emails.id')->whereIn('ml.connection_id', $accountIds)->select('emails.*', 'ml.id as link_id', 'ml.connection_id', 'ml.remote_thread_id', 'ml.metadata as link_metadata')->with('person.organization');
         $organizationMailIds = null;
@@ -154,7 +203,12 @@ class CommunicationCenterController extends Controller
             $query->whereJsonDoesntContain('emails.folders', 'draft');
         }
         if ($view === 'needs_reply') {
-            $query->whereJsonContains('emails.folders', 'inbox')->whereNotNull('emails.person_id')->whereRaw("COALESCE(ml.metadata,'{}') NOT LIKE '%CATEGORY_PROMOTIONS%'")->whereRaw("COALESCE(ml.metadata,'{}') NOT LIKE '%list_unsubscribe%'");
+            $needsReply->scope($query, $this->accounts()->whereIn('id', $accountIds)->pluck('address'));
+            // Sign-offs ("Thanks!", "Sounds good") need no answer: checked on the text itself.
+            $rows = $query->orderByDesc('emails.created_at')->orderByDesc('emails.id')->limit(400)->get()->reject(fn ($email) => $needsReply->isCloser($email->reply))->values();
+            $page = max(1, (int) ($filters['page'] ?? 1));
+
+            return [(new LengthAwarePaginator($rows->forPage($page, 40)->values(), $rows->count(), 40, $page, ['path' => request()->url(), 'query' => request()->query()])), $organizationMailIds, $organization];
         } elseif ($view === 'waiting') {
             $query->whereJsonContains('emails.folders', 'sent')->whereNotNull('emails.person_id');
         }
@@ -241,7 +295,7 @@ class CommunicationCenterController extends Controller
                 return [
                     'id' => $message->link_id, 'from' => $this->senderName($message, $address), 'fromEmail' => $address,
                     'to' => collect($message->reply_to ?? [])->values(), 'cc' => collect($message->cc ?? [])->values(),
-                    'date' => $message->created_at?->toIso8601String(), 'body' => self::plain($message->reply), 'isFromMe' => strtolower($address) === $mine,
+                    'date' => $message->created_at?->toIso8601String(), 'body' => self::plain($message->reply), 'html' => app(MailHtml::class)->render($message->reply), 'isFromMe' => strtolower($address) === $mine,
                     'attachments' => collect($meta['attachments'] ?? [])->map(fn ($file) => ['name' => $file['name'], 'size' => $file['size'] ?? null, 'url' => route('admin.workspace.mail.attachment', [$message->link_id, $file['id']])])->values(),
                 ];
             }),
@@ -297,7 +351,7 @@ class CommunicationCenterController extends Controller
 
     public function compose(Gmail $gmail, NativeClient $store)
     {
-        $data = request()->validate(['account_id' => 'required|integer', 'request_id' => 'required|uuid', 'to' => 'required|email|max:255', 'cc' => 'nullable|string|max:1500', 'subject' => 'required|string|max:255', 'body' => 'required|string|max:50000', 'format' => 'required|in:plain,html', 'action' => 'required|in:draft,send', 'reply_link_id' => 'nullable|integer', 'intent' => 'nullable|in:new,reply,reply_all,forward,edit_draft', 'confirmed' => 'exclude_unless:action,send|required|accepted']);
+        $data = request()->validate(['account_id' => 'required|integer', 'request_id' => 'required|uuid', 'to' => 'required|email|max:255', 'cc' => 'nullable|string|max:1500', 'subject' => 'required|string|max:255', 'body' => 'required|string|max:50000', 'format' => 'required|in:plain,html', 'action' => 'required|in:draft,send', 'reply_link_id' => 'nullable|integer', 'intent' => 'nullable|in:new,reply,reply_all,forward,edit_draft', 'jarvis_draft_id' => 'nullable|integer', 'confirmed' => 'exclude_unless:action,send|required|accepted']);
         abort_if($data['action'] === 'send' && ! request()->boolean('confirmed'), 422, 'Review and confirm sending this email.');
         $account = $this->accounts()->findOrFail($data['account_id']);
         $cc = collect(explode(',', $data['cc'] ?? ''))->map(fn ($v) => trim($v))->filter();
@@ -327,6 +381,10 @@ class CommunicationCenterController extends Controller
             $result = $gmail->compose($account, $data, $reply);
             $store->store($account, 'mail_action', $key, $result);
             AttributionService::audit('mail.'.$data['action'], 'connection', $account->id, ['remote_id' => $result['message_id']]);
+            if (! empty($data['jarvis_draft_id'])) {
+                app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'jarvis_draft')->where('user_id', $this->currentUser()->id)->whereKey($data['jarvis_draft_id'])
+                    ->update(['status' => $data['action'] === 'send' ? 'sent' : 'saved_to_gmail', 'updated_at' => now()]);
+            }
         } catch (\Throwable $e) {
             $store->store($account, 'mail_action', $key, ['status' => 'unknown', 'action' => $data['action'], 'error' => 'Provider did not confirm the outcome. Review Drafts and Sent before sending again.']);
             throw ValidationException::withMessages(['mailbox' => 'Gmail did not confirm the result. Check Drafts and Sent; this request will not be automatically resent.']);

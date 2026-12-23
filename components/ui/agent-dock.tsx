@@ -16,7 +16,7 @@ export interface AgentDockConfig { briefUrl: string; askUrl: string; streamUrl?:
 
 interface Item { title: string; detail: string; url: string | null; lead_id?: number; prompt?: string; prompt_label?: string; external?: boolean }
 interface Section { key: string; title: string; items: Item[]; actions?: { label: string; prompt: string }[] }
-interface Draft { to: string | null; to_name: string | null; subject: string; body: string; lead: string; lead_url: string }
+interface Draft { id?: number; review_url?: string; to: string | null; to_name: string | null; subject: string; body: string; lead: string; lead_url: string }
 interface Field { name: string; label: string; type: string; value: string; required?: boolean; options?: { value: string | number; label: string }[] }
 interface Proposal { action: string; title: string; lead: string | null; lead_url: string | null; organization_id: number | null; fields: Field[] }
 interface TaskProposal { title: string; due: string | null; organization_id: number | null; lead: string | null }
@@ -745,13 +745,16 @@ function AgentReply({ message, liveText = false, onDraft, onOpenDraft, onAddTask
     return (
       <div className="ws-agent-draft">
         {message.text && <p>{message.text}</p>}
+        {d.review_url && <p className="ws-agent-note">Saved to Jarvis drafts in your inbox. Nothing sends until you approve it.</p>}
         <div className="ws-agent-mail">
           <div><span>To</span>{d.to ? <b>{d.to_name ? `${d.to_name} <${d.to}>` : d.to}</b> : <em>No email on file for {d.lead}</em>}</div>
           <label><span>Subject</span><input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={255} /></label>
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={8} aria-label="Email body" />
         </div>
         <div className="ws-agent-actions">
-          <button type="button" className="is-primary" onClick={() => onOpenDraft({ ...d, subject, body })}>Review &amp; send from lead<ArrowRight size={14} /></button>
+          {d.review_url && subject === d.subject && body === d.body
+            ? <a className="is-primary" href={d.review_url}>Review &amp; send<ArrowRight size={14} /></a>
+            : <button type="button" className="is-primary" onClick={() => onOpenDraft({ ...d, subject, body })}>Review &amp; send from lead<ArrowRight size={14} /></button>}
           <button type="button" onClick={() => { void navigator.clipboard?.writeText(`Subject: ${subject}\n\n${body}`); setCopied(true); setTimeout(() => setCopied(false), 1600); }}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy'}</button>
         </div>
       </div>

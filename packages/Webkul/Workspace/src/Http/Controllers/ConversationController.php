@@ -6,9 +6,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Webkul\Activity\Models\Activity;
 use Webkul\Admin\Traits\ScopesMailAccess;
+use Webkul\Contact\Models\PersonProxy;
 use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Models\Communication;
+use Webkul\Workspace\Services\CallRecords;
 
 class ConversationController extends Controller
 {
@@ -56,6 +59,23 @@ class ConversationController extends Controller
 
         $items = $calls->map(fn ($c) => ['type' => $c->kind === 'sms' ? 'text' : 'call', 'at' => $c->created_at, 'record' => $c]);
 
+        // Calls BlackSync's AI agents made or took (synced in as call activities), with recording, summary and transcript.
+        if (in_array($channel, ['all', 'calls'], true)) {
+            $aiCalls = $this->aiCalls($ids)
+                ->when($direction, fn ($q) => $direction === 'in'
+                    ? $q->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(activities.additional, '$.direction')) = 'inbound'")
+                    : $q->whereRaw("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(activities.additional, '$.direction')), 'outbound') <> 'inbound'"))
+                ->when($before, fn ($q) => $q->where('activities.schedule_from', '<', $before))
+                ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('activities.comment', 'like', "%{$search}%")
+                    ->orWhereHas('persons', fn ($p) => $p->where('name', 'like', "%{$search}%")->orWhereHas('organization', fn ($o) => $o->where('name', 'like', "%{$search}%")))))
+                ->with('user')->orderByDesc('activities.schedule_from')->limit($per)->get();
+            // Each call's contacts (with their company), attached by hand: one query, no pivot surprises.
+            $links = DB::table('person_activities')->whereIn('activity_id', $aiCalls->pluck('id'))->get(['activity_id', 'person_id']);
+            $persons = PersonProxy::modelClass()::query()->with('organization')->whereIn('id', $links->pluck('person_id')->unique())->get()->keyBy('id');
+            $aiCalls->each(fn ($a) => $a->setRelation('persons', $links->where('activity_id', $a->id)->map(fn ($l) => $persons->get($l->person_id))->filter()->values()));
+            $items = $items->concat($aiCalls->map(fn ($a) => ['type' => 'aicall', 'at' => $a->schedule_from ?? $a->created_at, 'record' => $a, 'call' => CallRecords::fromActivity($a)]));
+        }
+
         if ($channel === 'all' && ! $direction) {
             $emails = $this->emailQuery(['inbox', 'sent'])
                 ->when($before, fn ($q) => $q->where('updated_at', '<', $before))
@@ -80,6 +100,15 @@ class ConversationController extends Controller
             ],
             'canEdit' => bouncer()->hasPermission('workspace.edit'),
         ]);
+    }
+
+    /** BlackSync AI calls the viewer may see: their team's, or with a contact at a company they may see. */
+    protected function aiCalls(?array $ids)
+    {
+        return Activity::query()->where('activities.type', 'call')->where('activities.is_done', 1)
+            ->where(fn ($q) => $q->where('activities.additional', 'like', '%"external_id":"blacksync-call-%')->orWhere('activities.additional', 'like', '%"outcome_label"%')->orWhere('activities.comment', 'like', 'BlackSync AI call:%'))
+            ->when($ids !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('activities.user_id', $ids)
+                ->orWhereHas('persons', fn ($p) => $p->whereIn('organization_id', DB::table('organizations')->whereIn('user_id', $ids)->select('id')))));
     }
 
     /**

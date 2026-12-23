@@ -113,7 +113,10 @@ class Mailboxes
         $count = 0;
         if ($account->provider === 'google') {
             if (! empty($state['history_id']) && empty($state['cursor'])) {
-                return app(Gmail::class)->history($account);
+                $count = app(Gmail::class)->history($account);
+                app(Gmail::class)->upgradeBodies($account->fresh());
+
+                return $count;
             }
             if (! empty($state['history_id']) && ! empty($state['cursor'])) {
                 // Catch new mail while older pages continue importing.
@@ -156,7 +159,7 @@ class Mailboxes
                 $this->persist($account, $message['id'], [
                     'subject' => $headers['subject'] ?? '(No subject)', 'from' => $from, 'name' => trim(str_replace(['<'.$from.'>', '"'], '', $headers['from'] ?? $from)),
                     'to' => $this->addresses($headers['to'] ?? ''), 'cc' => $this->addresses($headers['cc'] ?? ''),
-                    'body' => $this->googleBody($value['payload'] ?? []), 'read' => ! in_array('UNREAD', $labels),
+                    'body' => $this->googleBody($value['payload'] ?? []), 'html' => app(Gmail::class)->rich($value['payload'] ?? [])['html'], 'read' => ! in_array('UNREAD', $labels),
                     'folder' => in_array('DRAFT', $labels) ? 'draft' : (in_array('SENT', $labels) ? 'sent' : (in_array('INBOX', $labels) ? 'inbox' : 'archived')),
                     'thread_id' => $value['threadId'] ?? null, 'metadata' => ['labels' => $labels, 'rfc_message_id' => $headers['message-id'] ?? null, 'references' => $headers['references'] ?? null, 'list_unsubscribe' => ! empty($headers['list-unsubscribe']) ? 'present' : null, 'attachments' => app(Gmail::class)->attachments($value['payload'] ?? [])], 'at' => date('Y-m-d H:i:s', (int) (($value['internalDate'] ?? time() * 1000) / 1000)),
                 ]);
@@ -225,14 +228,30 @@ class Mailboxes
     {
         DB::transaction(function () use ($account, $remote, $message) {
             $link = $this->links->getModel()->newQuery()->where('connection_id', $account->id)->where('remote_id', $remote)->first();
-            $address = $message['folder'] === 'sent' ? ($message['to'][0] ?? '') : $message['from'];
-            // Match the mailbox owner's contacts first, then unassigned ones (e.g. imported from another CRM).
-            $candidates = $address ? PersonProxy::modelClass()::query()
-                ->where(fn ($query) => $query->where('user_id', $account->user_id)->orWhereNull('user_id'))
-                ->whereRaw('LOWER(emails) like ?', ['%"'.addcslashes(strtolower($address), '%_\\').'"%'])->limit(3)->get() : collect();
-            $person = $candidates->count() === 1 ? $candidates->first() : null;
+            // Who the conversation is with: the sender of mail that came in; for mail you sent, each
+            // recipient in turn (To, then CC). Match the mailbox owner's contacts first, then unassigned
+            // ones (e.g. imported from another CRM).
+            $mine = strtolower($account->address);
+            $people = $message['folder'] === 'sent' || strtolower($message['from']) === $mine ? array_merge($message['to'] ?? [], $message['cc'] ?? []) : [$message['from']];
+            $candidates = collect();
+            $person = null;
+            foreach (array_unique(array_filter(array_map('strtolower', $people), fn ($a) => $a !== '' && $a !== $mine)) as $address) {
+                $candidates = PersonProxy::modelClass()::query()
+                    ->where(fn ($query) => $query->where('user_id', $account->user_id)->orWhereNull('user_id'))
+                    ->whereRaw('LOWER(emails) like ?', ['%"'.addcslashes($address, '%_\\').'"%'])->limit(3)->get();
+                if ($candidates->count() === 1) {
+                    $person = $candidates->first();
+                    break;
+                }
+            }
+            // A reply from an address we don't know still belongs to the conversation's contact.
+            if (! $person && $candidates->count() < 2 && ! empty($message['thread_id'])) {
+                $threadPerson = DB::table('workspace_mail_links as l')->join('emails as e', 'e.id', '=', 'l.email_id')
+                    ->where('l.connection_id', $account->id)->where('l.remote_thread_id', $message['thread_id'])->whereNotNull('e.person_id')->value('e.person_id');
+                $person = $threadPerson ? PersonProxy::modelClass()::query()->find($threadPerson) : null;
+            }
             $metadata = array_merge(array_filter($message['metadata'] ?? [], fn ($v) => $v !== null), ['association_status' => $candidates->count() > 1 ? 'ambiguous' : ($person ? 'matched' : 'unknown')]);
-            $values = ['subject' => mb_substr($message['subject'], 0, 255), 'name' => mb_substr($message['name'], 0, 255), 'from' => [$message['from']], 'sender' => [$message['from']], 'reply_to' => $message['to'], 'cc' => $message['cc'], 'folders' => [$message['folder']], 'is_read' => (int) $message['read'], 'reply' => nl2br(e($message['body'])), 'person_id' => $person?->id, 'source' => $account->provider, 'created_at' => $message['at']];
+            $values = ['subject' => mb_substr($message['subject'], 0, 255), 'name' => mb_substr($message['name'], 0, 255), 'from' => [$message['from']], 'sender' => [$message['from']], 'reply_to' => $message['to'], 'cc' => $message['cc'], 'folders' => [$message['folder']], 'is_read' => (int) $message['read'], 'reply' => ! empty($message['html']) ? $message['html'] : nl2br(e($message['body'])), 'person_id' => $person?->id, 'source' => $account->provider, 'created_at' => $message['at']];
             if ($link) {
                 $this->emails->update($values, $link->email_id);
                 $link->update(['remote_thread_id' => $message['thread_id'] ?? $link->remote_thread_id, 'metadata' => array_merge($link->metadata ?? [], $metadata)]);

@@ -8,6 +8,8 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Contact\Models\Organization;
 use Webkul\Workspace\Platform\SalesSchedule;
+use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Services\NeedsReply;
 use Webkul\Workspace\Services\TaskBoard;
 
 /**
@@ -115,12 +117,14 @@ class Agent
             ->selectRaw("he.id, ROW_NUMBER() OVER (PARTITION BY hl.connection_id, COALESCE(hl.remote_thread_id, CONCAT('#', hl.email_id)) ORDER BY he.created_at DESC, he.id DESC) AS thread_rank"), 'h')
             ->where('thread_rank', 1)->select('id');
 
-        return DB::table('emails as e')->join('persons as p', 'p.id', '=', 'e.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
-            ->leftJoin('workspace_mail_links as ml', 'ml.email_id', '=', 'e.id')
-            ->whereIn('e.id', $heads)->whereJsonContains('e.folders', 'inbox')
-            ->whereRaw("COALESCE(ml.metadata,'{}') NOT LIKE '%CATEGORY_PROMOTIONS%'")->whereRaw("COALESCE(ml.metadata,'{}') NOT LIKE '%list_unsubscribe%'")
-            ->when($ownerIds !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('o.user_id', $ownerIds)->orWhereNull('o.id')))
-            ->orderByDesc('e.created_at')->limit(5)->get(['e.id', 'e.subject', 'e.created_at', 'p.name as person', 'o.id as org_id', 'o.name as org'])
+        $needsReply = app(NeedsReply::class);
+        $query = DB::table('emails as e')->join('persons as p', 'p.id', '=', 'e.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
+            ->leftJoin('workspace_mail_links as ml', 'ml.email_id', '=', 'e.id')->whereIn('e.id', $heads);
+        $needsReply->scope($query, DB::table('workspace_connections')->whereIn('id', $accounts)->pluck('address'), 'e', 'ml');
+
+        return $query->when($ownerIds !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('o.user_id', $ownerIds)->orWhereNull('o.id')))
+            ->orderByDesc('e.created_at')->limit(12)->get(['e.id', 'e.subject', 'e.reply', 'e.created_at', 'p.name as person', 'o.id as org_id', 'o.name as org'])
+            ->reject(fn ($r) => $needsReply->isCloser($r->reply))->take(5)
             ->unique('person')->map(fn ($r) => ['title' => $r->person.($r->org ? ' · '.$r->org : ''), 'detail' => Str::limit($r->subject ?: '(No subject)', 70).' · '.Carbon::parse($r->created_at)->diffForHumans(), 'url' => route('admin.workspace.inbox.index', ['view' => 'needs_reply', 'message' => $r->id]), 'lead_id' => $r->org_id ? (int) $r->org_id : null, 'reply_to' => $r->org])->values()->all();
     }
 
@@ -370,14 +374,20 @@ class Agent
     {
         $organization->loadMissing('persons');
         $person = $organization->persons->first(fn ($p) => ! empty($p->emails[0]['value'] ?? null)) ?? $organization->persons->first();
-        $draft = $this->assistant->draftEmail($organization, $person, $instruction, $user->name);
-
-        return $draft + [
+        $draft = $this->assistant->draftEmail($organization, $person, $instruction, $user->name) + [
             'to' => $person?->emails[0]['value'] ?? null,
             'to_name' => $person?->name,
             'lead' => $organization->name,
             'lead_url' => route('admin.workspace.leads.view', $organization->id),
         ];
+        // Kept for review in the inbox ("Jarvis drafts"): nothing is sent until the person approves it there.
+        $record = app(RecordRepository::class)->getModel()->newQuery()->create([
+            'kind' => 'jarvis_draft', 'organization_id' => $organization->id, 'user_id' => $user->id, 'status' => 'pending',
+            'title' => Str::limit((string) ($draft['subject'] ?? ''), 250, ''),
+            'data' => array_intersect_key($draft, array_flip(['to', 'to_name', 'lead', 'lead_url', 'subject', 'body'])) + ['instruction' => Str::limit($instruction, 500, '')],
+        ]);
+
+        return $draft + ['id' => $record->id, 'review_url' => route('admin.workspace.inbox.index', ['view' => 'jarvis', 'draft' => $record->id])];
     }
 
     /** A short answer about using the CRM, grounded in what needs attention. */

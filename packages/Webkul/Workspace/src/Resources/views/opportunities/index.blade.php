@@ -61,30 +61,34 @@
                                 $rotten = $lead->rotten_days > 0 && ! in_array($stage->code, ['won', 'lost']);
                                 $closeOverdue = $lead->expected_close_date && $lead->expected_close_date->isPast() && ! in_array($stage->code, ['won', 'lost']);
                             @endphp
-                            <article class="ws-card" @if ($canEdit) draggable="true" @endif data-id="{{ $lead->id }}" data-value="{{ (float) $lead->lead_value }}" data-url="{{ route('admin.workspace.opportunities.stage', $lead->id) }}">
-                                <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}" draggable="false">
-                                    @include('workspace::partials.record-avatar',['avatarType'=>$organization?'organization':'person','avatarId'=>$organization?->id??$lead->person_id,'avatarName'=>$heading,'avatarFallbackType'=>'person','avatarFallbackId'=>$lead->person_id])
-                                    <span>{{ $heading }}</span>
-                                </a>
-                                @if($lead->person && $lead->person->name !== $heading)
-                                    <div class="ws-card-sub" title="{{ $lead->person->name }}">{{ $lead->person->name }}</div>
-                                @endif
-                                @include('workspace::industries.badge', ['lead'=>$lead])
-                                @if($organization)<div class="ws-labels">@foreach($tagsByOrganization->get($organization->id, collect()) as $tag)<span class="ws-label">{{ $tag->label }}</span>@endforeach</div>@endif
-                                <div class="ws-card-meta">
-                                    @if($lead->user?->image_url)<img class="ws-avatar is-sm is-outline" style="object-fit:cover" src="{{ $lead->user->image_url }}" alt="{{ $lead->user->name }}" loading="lazy">@else<span class="ws-avatar is-sm is-outline" title="{{ $lead->user?->name }}">{{ $presenter::initials($lead->user?->name) }}</span>@endif
-                                    <div>
-                                        <div class="ws-card-value">{{ $presenter::money($lead->lead_value) }}</div>
-                                        <div class="ws-card-prob">
-                                            @if ($lead->expected_close_date){{ $lead->expected_close_date->format('M j') }} · @endif<span data-ws-prob data-probability-override="{{ $lead->workspace_probability }}">{{ (int) ($lead->workspace_probability ?? $stage->probability) }}%</span>
-                                        </div>
-                                    </div>
-                                    @if ($closeOverdue)
-                                        <span class="ws-card-flag" title="@lang('workspace::app.opportunities.close.overdue')">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) @lang('workspace::app.opportunities.close.overdue')</span>
-                                    @elseif ($rotten)
-                                        <span class="ws-card-flag" style="color: var(--ws-warn);" title="@lang('workspace::app.opportunities.rotten', ['days' => (int) floor($lead->rotten_days)])">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]) {{ (int) floor($lead->rotten_days) }}d</span>
-                                    @endif
+                            @php
+                                $prob = (int) ($lead->workspace_probability ?? $stage->probability);
+                                $industryKey = $organization ? 'organization:'.$organization->id : ($lead->person_id ? 'person:'.$lead->person_id : 'lead:'.$lead->id);
+                                $industryName = $industryAssignments->get($industryKey)?->name;
+                                $subParts = array_values(array_filter([$lead->title !== $heading ? $lead->title : null, $lead->person && $lead->person->name !== $heading ? $lead->person->name : null]));
+                            @endphp
+                            <article class="ws-card ws-deal{{ $stage->code === 'won' ? ' is-won' : ($stage->code === 'lost' ? ' is-lost' : '') }}" style="--ws-prob: {{ $prob }}%" @if ($canEdit) draggable="true" @endif data-id="{{ $lead->id }}" data-value="{{ (float) $lead->lead_value }}" data-url="{{ route('admin.workspace.opportunities.stage', $lead->id) }}">
+                                <div class="ws-deal-top">
+                                    <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}" draggable="false">
+                                        @include('workspace::partials.record-avatar',['avatarType'=>$organization?'organization':'person','avatarId'=>$organization?->id??$lead->person_id,'avatarName'=>$heading,'avatarFallbackType'=>'person','avatarFallbackId'=>$lead->person_id])
+                                        <span>{{ $heading }}</span>
+                                    </a>
+                                    <div class="ws-card-value">{{ $presenter::money($lead->lead_value) }}</div>
                                 </div>
+                                @if($subParts)<div class="ws-card-sub" title="{{ implode(' · ', $subParts) }}">{{ implode(' · ', $subParts) }}</div>@endif
+                                @if($industryName || ($organization && $tagsByOrganization->get($organization->id, collect())->isNotEmpty()))
+                                    <div class="ws-labels">@if($industryName)<span class="ws-label is-industry">{{ $industryName }}</span>@endif @if($organization)@foreach($tagsByOrganization->get($organization->id, collect()) as $tag)<span class="ws-label">{{ $tag->label }}</span>@endforeach @endif</div>
+                                @endif
+                                <div class="ws-deal-meta">
+                                    @if ($lead->expected_close_date)
+                                        <span class="ws-deal-chip{{ $closeOverdue ? ' is-danger' : '' }}" title="{{ $closeOverdue ? trans('workspace::app.opportunities.close.overdue') : 'Expected close' }}">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 12]){{ $lead->expected_close_date->format('M j') }}@if($closeOverdue) · overdue @endif</span>
+                                    @endif
+                                    @if ($rotten && ! $closeOverdue)
+                                        <span class="ws-deal-chip is-warn" title="@lang('workspace::app.opportunities.rotten', ['days' => (int) floor($lead->rotten_days)])">@include('workspace::partials.icon', ['name' => 'clock', 'size' => 12]){{ (int) floor($lead->rotten_days) }}d quiet</span>
+                                    @endif
+                                    @if($lead->user?->image_url)<img class="ws-avatar is-sm is-outline ws-deal-owner" style="object-fit:cover" src="{{ $lead->user->image_url }}" alt="{{ $lead->user->name }}" title="Owner: {{ $lead->user->name }}" loading="lazy">@else<span class="ws-avatar is-sm is-outline ws-deal-owner" title="Owner: {{ $lead->user?->name }}">{{ $presenter::initials($lead->user?->name) }}</span>@endif
+                                </div>
+                                <div class="ws-deal-prob" title="Win probability"><i></i><span data-ws-prob data-probability-override="{{ $lead->workspace_probability }}">{{ $prob }}%</span></div>
                                 <div class="ws-card-actions" aria-label="Actions for {{ $heading }}">
                                     @if($canEdit && $organization)
                                     @php $phone=\Webkul\Workspace\Services\Presenter::first($lead->person?->contact_numbers); @endphp

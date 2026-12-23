@@ -82,7 +82,7 @@ return [
             'admin.workspace.activities.complete',
             'admin.workspace.activities.snooze',
             'admin.workspace.conversations.read',
-            'admin.workspace.leads.email', 'admin.workspace.mail.compose', 'admin.workspace.mail.modify', 'admin.workspace.mail.analyze', 'admin.workspace.mail.action', 'admin.workspace.mail.draft',
+            'admin.workspace.leads.email', 'admin.workspace.mail.compose', 'admin.workspace.mail.jarvis.update', 'admin.workspace.mail.jarvis.dismiss', 'admin.workspace.mail.modify', 'admin.workspace.mail.analyze', 'admin.workspace.mail.action', 'admin.workspace.mail.draft',
             'admin.workspace.ai.draft',
             'admin.workspace.agent.brief', 'admin.workspace.preferences.timezone', 'admin.workspace.agent.ask', 'admin.workspace.agent.speak', 'admin.workspace.agent.transcribe',
             'admin.workspace.ai.rewrite',

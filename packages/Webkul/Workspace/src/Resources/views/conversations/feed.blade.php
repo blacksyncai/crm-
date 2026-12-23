@@ -46,7 +46,19 @@
                 @php $lastDay = $day; @endphp
             @endif
 
-            @if ($item['type'] === 'email')
+            @if ($item['type'] === 'aicall')
+                @php
+                    $aiPerson = $record->persons->first();
+                    $aiOrg = $aiPerson?->organization;
+                @endphp
+                <div class="ws-convo-call">
+                    <div class="ws-convo-callfor">
+                        <span>{{ $aiPerson?->name ?? 'Unknown contact' }}@if($aiOrg) · {{ $aiOrg->name }}@endif</span>
+                        @if($aiOrg)<a class="ws-link" href="{{ route('admin.workspace.leads.view', $aiOrg->id) }}#calls">Open file</a>@endif
+                    </div>
+                    @include('workspace::leads._call', ['call' => $item['call'], 'variant' => 'list'])
+                </div>
+            @elseif ($item['type'] === 'email')
                 @php $organization = $record->person?->organization ?? $record->lead?->person?->organization; @endphp
                 <a class="ws-convo-row" href="{{ route('admin.mail.view', ['route' => in_array('sent', (array) $record->folders, true) ? 'sent' : 'inbox', 'id' => $record->id]) }}">
                     <span class="ws-convo-icon is-email">@include('workspace::partials.icon', ['name' => 'mail', 'size' => 15])</span>
@@ -112,3 +124,7 @@
         @endif
     </div>
 @endsection
+
+@push('scripts')
+@include('workspace::leads._call-scripts')
+@endpush

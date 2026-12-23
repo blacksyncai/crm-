@@ -186,3 +186,22 @@ it('asks to connect BlackSync before looking up history', function () {
     $this->actingAs($user, 'user')->get(route('admin.workspace.leads.view', $org))->assertOk()->assertSee('Settings → BlackSync voice platform')->assertDontSee('Check BlackSync');
     $this->postJson(route('admin.workspace.leads.blacksync_calls', $org))->assertStatus(422);
 });
+
+it('shows BlackSync AI calls in Conversations with their recording, summary, transcript and notes', function () {
+    [$user, $token] = cardToken();
+    $person = cardPerson($token);
+    blacksyncCall($token, $person['id'], ['additional' => ['recording_url' => 'https://recordings.example.com/call.mp3', 'notes' => 'Wants pricing first.']])->assertCreated();
+    blacksyncCall($token, $person['id'], ['id' => 'second', 'additional' => ['direction' => 'inbound']])->assertCreated();
+
+    $page = $this->actingAs($user, 'user')->get(route('admin.workspace.conversations.index'))->assertOk();
+    $page->assertSee('https://recordings.example.com/call.mp3', false)->assertSee('data-ws-player', false)
+        ->assertSee('Synthetic summary: the contact agreed to a walkthrough.')->assertSee('Ten thirty works.')->assertSee('Wants pricing first.')
+        ->assertSee('Test Contact')->assertSee('Meeting booked');
+
+    $calls = $this->get(route('admin.workspace.conversations.index', ['channel' => 'calls', 'direction' => 'in']))->assertOk();
+    expect(substr_count($calls->getContent(), 'data-ws-callcard'))->toBe(1);
+
+    // Someone without access to that contact's company sees none of it.
+    $other = cardUser('individual');
+    $this->actingAs($other, 'user')->get(route('admin.workspace.conversations.index'))->assertOk()->assertDontSee('Synthetic summary: the contact agreed');
+});
