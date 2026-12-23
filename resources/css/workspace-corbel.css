@@ -745,3 +745,6 @@ body.ws.cb-workspace.ws-embedded .ws-profile-back{display:none}
 .re-phones li small{color:var(--cb-muted)}.re-phones li.is-dnc a{color:var(--cb-muted);text-decoration:line-through}
 .re-dnc{font-size:11px;color:#b42318;background:#fee4e2;border-radius:999px;padding:2px 8px}
 .re-skip-paid{margin-top:10px}
+details.sc-suggest>summary{cursor:pointer;list-style:none}details.sc-suggest>summary::-webkit-details-marker{display:none}
+details.sc-suggest>summary h2{display:inline-flex;align-items:center;gap:8px;margin:0}details.sc-suggest>summary h2::after{content:"▾";font-size:12px;color:var(--cb-muted);transition:transform .15s}
+details.sc-suggest[open]>summary h2::after{transform:rotate(180deg)}details.sc-suggest[open]>summary{margin-bottom:8px}

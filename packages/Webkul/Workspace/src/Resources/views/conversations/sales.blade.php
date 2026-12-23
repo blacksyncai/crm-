@@ -42,8 +42,8 @@
     </dialog>
 
     @if ($suggestions->isNotEmpty())
-        <section class="ws-card sc-suggest">
-            <h2>From your email <span class="ws-muted">calls you had that aren't logged yet</span></h2>
+        <details class="ws-card sc-suggest" @if ($calls->isEmpty()) open @endif>
+            <summary><h2>From your email <span class="ws-muted">{{ $suggestions->count() }} {{ \Illuminate\Support\Str::plural('call', $suggestions->count()) }} you had that {{ $suggestions->count() === 1 ? "isn't" : "aren't" }} logged yet</span></h2></summary>
             <ul>
                 @foreach ($suggestions as $s)
                     @php
@@ -59,7 +59,7 @@
                     </li>
                 @endforeach
             </ul>
-        </section>
+        </details>
     @endif
 @endif
 
