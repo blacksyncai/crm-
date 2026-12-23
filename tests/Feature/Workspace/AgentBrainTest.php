@@ -240,3 +240,20 @@ it('streams the simple answer when the model fails', function () {
 
     expect($events->last()['t'])->toBe('done')->and($events->last()['type'])->not->toBe('agent');
 });
+
+it('opens pages and leads for the person with a navigate card', function () {
+    $lead = brainLead();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(toolTurn([['open_page', ['page' => 'lead', 'lead_id' => $lead->id, 'tab' => 'sales']]]))
+        ->push(textTurn('Opening the lead.'))
+        ->push(toolTurn([['open_page', ['page' => 'calendar']], ['open_page', ['page' => 'lead', 'lead_id' => 999999999]]]))
+        ->push(textTurn('Here is your calendar.')),
+    ]);
+
+    $first = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'open '.$lead->name.' sales calls'])->assertOk();
+    expect($first->json('cards'))->toBe([['type' => 'navigate', 'url' => route('admin.workspace.leads.view', $lead->id).'#sales', 'label' => $lead->name]]);
+
+    $second = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.ask'), ['message' => 'show my calendar'])->assertOk();
+    expect(collect($second->json('cards'))->where('type', 'navigate')->pluck('url')->all())->toBe([route('admin.workspace.calendar.index')])
+        ->and(collect(Http::recorded()[3][0]->data()['messages'])->where('role', 'tool')->last()['content'])->toContain('No lead with that id');
+});

@@ -678,3 +678,8 @@ body.ws.cb-workspace.ws-embedded .ws-profile-back{display:none}
 .cw-more-none{color:var(--cb-muted);font-size:12px;margin:14px 2px}
 @media(min-width:1024px){.cw-more-main{display:none}}
 .cw-more-nav.is-filtering .cw-more-main{display:block}
+/* Jarvis: the particle figure (Zee's design) fills the stage and is the talk button */
+.ws-agent-figure{position:absolute;inset:0;z-index:0;padding:0;border:0;background:#000;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ws-agent-figure:focus-visible{outline:2px solid #7dd3fc;outline-offset:-4px}
+.ws-agent-stage>.ws-agent-mentions,.ws-agent-stage>.ws-agent-head{z-index:2}
+.ws-agent-stage{background:#000}

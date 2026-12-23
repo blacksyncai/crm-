@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Contact\Models\Organization;
@@ -156,6 +157,7 @@ class AgentBrain
             '- For deals in the wrong stage ("what should move", "clean up the pipeline"), call stage_suggestions. You never move deals yourself: give the suggestions with their evidence and point to the approval page, where the person approves them in one go.',
             '- "Went quiet", "quietest" or "gone cold": one find_deals call with sort "quiet" (and no quiet_days) gives the open deals untouched the longest. Do not repeat a tool with small changes to its filters; when you have what you need, answer.',
             '- "Hottest" deals: rank by find_deals sort "hottest" (value weighted by stage probability and recent engagement), and say briefly why each is hot.',
+            '- When they ask to go to, open or see a page or a lead, call open_page (find the lead first). You can also open the page where a change you prepared will show, so they see it. You stay open on the new page.',
             '- To change anything (create or update leads, contacts, deals, notes, calls, tasks, follow-ups), call propose_change: it shows the person a card to check and Confirm. Nothing is saved until they press Confirm, so never say a change is done or saved; say it is ready to confirm.',
             '- To write an email, call draft_email: it shows a draft the person reviews and sends themselves. You never send email, texts or anything else, never delete records, and never spend money.',
             $canEdit ? null : '- This person\'s role can view but not change records: offer what you can read, and say an admin can grant edit access for changes.',
@@ -201,6 +203,50 @@ class AgentBrain
         return $title !== '' ? 'the '.$title.' page.' : null;
     }
 
+    /** Pages Jarvis can take someone to: [route, parameters, label]. */
+    public const PAGES = [
+        'home' => ['admin.dashboard.index', [], 'Home'],
+        'inbox' => ['admin.workspace.inbox.index', [], 'Inbox'],
+        'email_drafts' => ['admin.workspace.inbox.index', ['view' => 'jarvis'], 'Email drafts'],
+        'pipeline' => ['admin.workspace.opportunities.index', [], 'Leads pipeline'],
+        'stage_suggestions' => ['admin.workspace.opportunities.suggestions', [], 'Suggested stage moves'],
+        'conversations' => ['admin.workspace.conversations.index', [], 'Conversations'],
+        'sales_calls' => ['admin.workspace.conversations.index', ['channel' => 'sales'], 'Sales calls'],
+        'tasks' => ['admin.workspace.tasks.index', [], 'Tasks'],
+        'calendar' => ['admin.workspace.calendar.index', [], 'Calendar'],
+        'dialer' => ['admin.workspace.parallel.index', [], 'Dialer'],
+        'customers' => ['admin.workspace.customers.index', [], 'Customers'],
+        'contacts' => ['admin.workspace.contacts.index', [], 'Contacts'],
+        'reports' => ['admin.workspace.reports.index', [], 'Reports'],
+        'real_estate' => ['admin.workspace.real_estate.index', [], 'Real Estate'],
+        'settings' => ['admin.workspace.settings.index', [], 'Settings'],
+        'lead' => ['admin.workspace.leads.view', [], 'Lead'],
+    ];
+
+    protected function openPage(array $args): array
+    {
+        $page = (string) ($args['page'] ?? '');
+        if (! isset(self::PAGES[$page]) || ! Route::has(self::PAGES[$page][0])) {
+            return ['error' => 'That page isn\'t available. Pages: '.implode(', ', array_keys(self::PAGES))];
+        }
+        [$route, $params, $label] = self::PAGES[$page];
+        if ($page === 'lead') {
+            $lead = $this->lead((int) ($args['lead_id'] ?? 0));
+            if (! $lead) {
+                return ['error' => 'No lead with that id that this person can see. Find it with search_crm first.'];
+            }
+            $url = route($route, $lead->id).(in_array($args['tab'] ?? '', ['calls', 'sales', 'emails', 'files'], true) ? '#'.$args['tab'] : '');
+            $label = $lead->name;
+        } else {
+            $url = route($route, $params);
+        }
+        $this->cards = array_values(array_filter($this->cards, fn ($c) => ($c['type'] ?? '') !== 'navigate'));
+        $this->cards[] = ['type' => 'navigate', 'url' => $url, 'label' => $label];
+        $this->steps[] = 'Opening '.$label;
+
+        return ['ok' => true, 'opening' => $label, 'note' => 'They will be taken there when you finish. Say in a few words where you are taking them.'];
+    }
+
     protected function tools(): array
     {
         $fn = fn (string $name, string $description, array $properties, array $required = []) => ['type' => 'function', 'function' => [
@@ -239,6 +285,11 @@ class AgentBrain
             $fn('draft_email', 'Write an email draft for the person to review and send themselves (never sent by you). Uses the lead\'s history.', ['lead_id' => $int('Lead id'), 'instruction' => $str('What the email should say or achieve')], ['lead_id', 'instruction']),
             $fn('email_history', 'A lead\'s email memory: who emailed first and when, replies, meetings held or booked, proposals, the last email and how long it has been quiet, the recent emails, whether it came in inbound or outbound, and any stage the emails suggest.', ['lead_id' => $int('Lead id')], ['lead_id']),
             $fn('stage_suggestions', 'Deals whose emails and meetings show they belong further along the pipeline, with the evidence. Approving happens on a page the person opens; you never move deals.', ['limit' => $int('Default 10, max 30')]),
+            $fn('open_page', 'Take the person to a page in the CRM, when they ask to go somewhere or see something ("open Linwood\'s lead", "show my calendar", "take me to sales calls"). They go there once you finish speaking, and you stay open. For a lead give lead_id; tab opens one part of it.', [
+                'page' => $str('Where to go', array_keys(self::PAGES)),
+                'lead_id' => $int('With page lead: the lead to open'),
+                'tab' => $str('With page lead: which part', ['activity', 'calls', 'sales', 'emails', 'files']),
+            ], ['page']),
             $fn('remember', 'Save a lasting preference the person stated about how you should work for them.', ['note' => $str('The preference in one short sentence')], ['note']),
             $fn('forget', 'Remove saved preferences that contain these words, when the person asks you to forget them.', ['contains' => $str('Words in the preference')], ['contains']),
             config('workspace.ai.agent_web') ? $fn('web_search', 'Search the web to research a company or a person\'s professional role, for example before a call. Returns a short cited answer. Use specific queries with the company name and city or domain.', ['query' => $str('What to research')], ['query']) : null,
@@ -264,6 +315,7 @@ class AgentBrain
                 'draft_email' => $this->draft((int) ($args['lead_id'] ?? 0), (string) ($args['instruction'] ?? '')),
                 'email_history' => $this->emailHistory((int) ($args['lead_id'] ?? 0)),
                 'stage_suggestions' => $this->stageSuggestions((int) ($args['limit'] ?? 10)),
+                'open_page' => $this->openPage($args),
                 'remember' => $this->remember((string) ($args['note'] ?? '')),
                 'forget' => $this->forget((string) ($args['contains'] ?? '')),
                 'web_search' => config('workspace.ai.agent_web') ? $this->webSearch((string) ($args['query'] ?? '')) : ['error' => 'Web search is off.'],

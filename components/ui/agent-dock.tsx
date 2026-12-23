@@ -1,11 +1,15 @@
 import * as React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowRight, ArrowUp, Check, CheckSquare, Copy, Mail, Mic, MicOff, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react';
-import { JarvisOrb, type OrbState } from '@/components/ui/jarvis-orb';
+import { ParticleAgent } from '@/components/ui/particle-agent';
 import { JarvisVoice, plain, type Caption } from '@/components/ui/jarvis-voice';
 
 type ParticleAgentState = 'idle' | 'listening' | 'voice' | 'thinking' | 'analyse' | 'review' | 'speaking' | 'error';
-const ORB: Record<ParticleAgentState, OrbState> = { idle: 'idle', listening: 'listening', voice: 'listening', thinking: 'thinking', analyse: 'thinking', review: 'thinking', speaking: 'speaking', error: 'error' };
+const OPEN_KEY = 'ws-agent-open';
+const CONVO_KEY = 'ws-agent-convo';
+const NAV_KEY = 'ws-agent-nav';
+/** Said to end a hands-free conversation. */
+const GOODBYE = /^(ok(ay)?[, ]*)?(stop( listening)?|that'?s (all|it)|thanks?( you)?,? that'?s (all|it)|bye|goodbye|never ?mind|we'?re done)[.! ]*$/i;
 interface Mention { kind: string; name: string; label: string; detail: string | null; url: string }
 
 /**
@@ -73,7 +77,12 @@ const STATE_LABEL: Partial<Record<ParticleAgentState, string>> = {
 };
 
 export function AgentDock({ config }: { config: AgentDockConfig }) {
-  const [open, setOpen] = React.useState(false);
+  // Stays open from page to page in this tab, until it's closed.
+  const [open, setOpen] = React.useState(() => { try { return sessionStorage.getItem(OPEN_KEY) === '1'; } catch { return false; } });
+  // Hands-free: after each spoken reply he listens again, until stopped, closed, told "that's all" or met with silence.
+  const [convo, setConvo] = React.useState(() => { try { return sessionStorage.getItem(CONVO_KEY) === '1'; } catch { return false; } });
+  const convoRef = React.useRef(convo);
+  const navTo = React.useRef<string | null>(null);
   const [mounted, setMounted] = React.useState(false);
   const [input, setInput] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -151,11 +160,13 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const openDock = () => { voice.current?.unlock(); setOpen(true); };
 
   React.useEffect(() => { try { sessionStorage.setItem(STORE, JSON.stringify(thread.slice(-30))); } catch { /* full */ } }, [thread]);
+  React.useEffect(() => { try { sessionStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch { /* ignore */ } if (!open) setConvo(false); }, [open]);
+  React.useEffect(() => { convoRef.current = convo; try { sessionStorage.setItem(CONVO_KEY, convo ? '1' : '0'); } catch { /* ignore */ } }, [convo]);
   React.useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: reduced ? 'auto' : 'smooth' }); }, [thread, busy, reduced]);
   React.useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'j') { event.preventDefault(); voice.current?.unlock(); setOpen((v) => !v); }
-      else if (event.key === 'Escape' && open) { if (voice.current?.busy) hush(); else setOpen(false); }
+      else if (event.key === 'Escape' && open) { setConvo(false); if (voice.current?.busy) hush(); else if (recognition.current || recorder.current) stopMic(true); else setOpen(false); }
     };
     window.addEventListener('keydown', key);
     const openFromPage = () => { voice.current?.unlock(); setOpen(true); };
@@ -183,7 +194,14 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     else after(data.type === 'error' ? 'error' : 'speaking', data.type === 'error' ? 2600 : 2000);
   };
 
-  const cardsOf = (list: unknown, group: string): Message[] => (Array.isArray(list) ? list : []).map((c: { type: string; proposal?: Proposal; draft?: Draft; sections?: Section[] }) => (
+  /** open_page: go there once he has finished talking; the thread and the open dock come along. */
+  const follow = (list: unknown) => {
+    const nav = (Array.isArray(list) ? list : []).find((c: { type?: string }) => c?.type === 'navigate') as { url?: string; label?: string } | undefined;
+    if (!nav?.url) return;
+    try { const url = new URL(nav.url, location.origin); if (url.origin !== location.origin) return; navTo.current = url.href; } catch { return; }
+    setThread((t) => [...t, { id: uid(), from: 'agent', type: 'answer', text: 'Opening ' + (nav.label || 'that page') + '…' }]);
+  };
+  const cardsOf = (list: unknown, group: string): Message[] => (Array.isArray(list) ? list : []).filter((c: { type?: string }) => c?.type !== 'navigate').map((c: { type: string; proposal?: Proposal; draft?: Draft; sections?: Section[] }) => (
     c.type === 'action' && c.proposal ? { id: uid(), from: 'agent', type: 'action', text: '', proposal: c.proposal, group }
       : c.type === 'draft' && c.draft ? { id: uid(), from: 'agent', type: 'draft', text: '', draft: c.draft }
         : { id: uid(), from: 'agent', type: 'brief', text: '', sections: c.sections || [] }) as Message);
@@ -224,7 +242,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
         if (data.type === 'agent') {
           records.current = Array.isArray(data.records) ? data.records : [];
           const answerId = uid();
-          setThread((t) => [...t, { id: answerId, from: 'agent', type: 'answer', text: String(data.reply || ''), steps: data.steps || [] }, ...cardsOf(data.cards, answerId)]);
+          setThread((t) => [...t, { id: answerId, from: 'agent', type: 'answer', text: String(data.reply || ''), steps: data.steps || [] }, ...cardsOf(data.cards, answerId)]); follow(data.cards);
           if (talk && data.reply) { liveRef.current = answerId; speak(String(data.reply)); } else { notice(String(data.reply || '')); after('speaking', 2000); }
         } else deliver(data, talk);
         return;
@@ -301,7 +319,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       }
       records.current = (result.records as Mention[]) || records.current;
       const reply = String(result.reply || '');
-      setThread((t) => [...t.filter((m) => m.id !== answerId), { id: answerId, from: 'agent', type: 'answer', text: reply, steps: (result.steps as string[]) || steps }, ...cardsOf(result.cards, answerId)]);
+      setThread((t) => [...t.filter((m) => m.id !== answerId), { id: answerId, from: 'agent', type: 'answer', text: reply, steps: (result.steps as string[]) || steps }, ...cardsOf(result.cards, answerId)]); follow(result.cards);
       if (talking()) {
         if (!started) { liveRef.current = answerId; voice.current?.say(reply); } else voice.current?.finish();
       } else {
@@ -355,7 +373,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     if (recognition.current) { const rec = recognition.current; recognition.current = null; try { discard ? rec.abort() : rec.stop(); } catch { /* ignore */ } if (discard) { setMic('off'); setFace('idle'); } }
   };
 
-  const blocked = () => { stopMic(true); setMic('blocked'); say(isIOS ? BLOCKED_IOS : BLOCKED); after('error', 2600); setTimeout(() => setMic((m) => (m === 'blocked' ? 'off' : m)), 6000); };
+  const blocked = () => { setConvo(false); stopMic(true); setMic('blocked'); say(isIOS ? BLOCKED_IOS : BLOCKED); after('error', 2600); setTimeout(() => setMic((m) => (m === 'blocked' ? 'off' : m)), 6000); };
 
   const transcribe = async (blob: Blob) => {
     if (!blob.size) { setMic('off'); setFace('idle'); return; }
@@ -370,7 +388,8 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       setMic('off');
       if (!response.ok) { say(data.message || 'I couldn\'t make out the recording. Try again, or type it.'); after('error', 2600); return; }
       const text = String(data.text || '').trim();
-      if (!text) { say('I didn\'t catch anything. Tap the mic and try again, a little closer.', 'answer'); setFace('idle'); return; }
+      if (!text) { if (convoRef.current) { setConvo(false); setFace('idle'); return; } say('I didn\'t catch anything. Tap the mic and try again, a little closer.', 'answer'); setFace('idle'); return; }
+      if (GOODBYE.test(text)) { setConvo(false); setFace('idle'); return; }
       spokenBy.current = true; void run(text);
     } catch {
       setMic('off'); say('I couldn\'t reach the server to transcribe that. Check the connection and try again.'); after('error', 2600);
@@ -414,6 +433,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
         level.current = Math.min(1, peak / 50);
         const now = performance.now();
         if (peak > 18) { spoke = true; quietSince = now; } else if (spoke && now - quietSince > 1600) { level.current = 0; stopMic(); return; }
+        else if (!spoke && convoRef.current && now - quietSince > 8000) { level.current = 0; setConvo(false); stopMic(true); return; }
         timers.push(window.setTimeout(tick, 120));
       };
       quietSince = performance.now(); tick();
@@ -427,6 +447,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     if (hearing) { stopMic(); return; }
     voice.current?.unlock();
     hush();
+    setConvo(true);
     if (useRecorder) { void record(); return; }
     if (!Recognizer) return;
     const rec = new Recognizer();
@@ -450,17 +471,41 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       recognition.current = null;
       if (failed) return;
       setMic('off');
-      if (heard) { spokenBy.current = true; void run(heard); } else setFace('idle');
+      if (heard && GOODBYE.test(heard.trim())) { setConvo(false); setInput(''); setFace('idle'); return; }
+      if (heard) { spokenBy.current = true; void run(heard); } else { setConvo(false); setFace('idle'); }
     };
     recognition.current = rec;
     setMic('listening'); setFace('voice');
     // Some browsers start and then never answer: give up after 12 s without a word.
-    window.setTimeout(() => { if (recognition.current === rec && !heard) { failed = true; stopMic(true); say(config.transcribeUrl && canRecord ? 'I didn\'t hear anything. Tap the mic and try again.' : 'Voice input isn\'t responding in this browser. Type your message instead.', 'answer'); } }, 12000);
+    window.setTimeout(() => { if (recognition.current === rec && !heard) { failed = true; const wasConvo = convoRef.current; setConvo(false); stopMic(true); if (wasConvo) return; say(config.transcribeUrl && canRecord ? 'I didn\'t hear anything. Tap the mic and try again.' : 'Voice input isn\'t responding in this browser. Type your message instead.', 'answer'); } }, 12000);
     try { rec.start(); } catch { recognition.current = null; setMic('off'); setFace('idle'); }
   };
 
+  // When a reply is over: go where he was asked to go, or, in a hands-free conversation, listen again.
+  React.useEffect(() => {
+    if (!open || busy || speaking || mic !== 'off') return;
+    if (navTo.current) {
+      const url = navTo.current; navTo.current = null;
+      const t = window.setTimeout(() => { try { sessionStorage.setItem(OPEN_KEY, '1'); sessionStorage.setItem(NAV_KEY, '1'); } catch { /* ignore */ } location.href = url; }, 500);
+      return () => window.clearTimeout(t);
+    }
+    if (!convo || !micAvailable) return;
+    const t = window.setTimeout(() => { if (convoRef.current && !voice.current?.busy) listen(); }, 650);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, busy, speaking, mic, convo, thread.length]);
+
+  // Arrived on a page Jarvis opened: say so, and keep listening if this was a hands-free conversation.
+  React.useEffect(() => {
+    let arrived = false;
+    try { arrived = sessionStorage.getItem(NAV_KEY) === '1'; sessionStorage.removeItem(NAV_KEY); } catch { /* ignore */ }
+    if (arrived) setFace('listening');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const typing = (value: string) => {
     setInput(value);
+    if (convoRef.current) { setConvo(false); stopMic(true); }
     if (busy) return;
     if (settle.current) clearTimeout(settle.current);
     setFace(value.trim() ? 'listening' : 'idle');
@@ -558,12 +603,14 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
                 <div className="ws-agent-mentions is-left" aria-hidden={!mentions.length}>
                   {mentions.filter((_, i) => i % 2 === 0).map((m) => <MentionCard key={m.kind + m.name} mention={m} />)}
                 </div>
-                <JarvisOrb
-                  state={mic === 'blocked' ? 'error' : ORB[face]}
-                  level={level}
-                  label={speaking ? 'Stop talking' : hearing ? 'Stop listening' : micAvailable ? 'Talk to Jarvis' : 'Jarvis'}
-                  onPress={() => { if (voice.current?.busy) { hush(); return; } if (micAvailable && !busy) listen(); }}
-                />
+                <button
+                  type="button"
+                  className="ws-agent-figure"
+                  aria-label={speaking ? 'Stop talking' : hearing ? 'Stop listening' : micAvailable ? 'Talk to Jarvis' : 'Jarvis'}
+                  onClick={() => { if (voice.current?.busy) { hush(); if (micAvailable) listen(); return; } if (micAvailable && !busy) listen(); }}
+                >
+                  <ParticleAgent state={mic === 'blocked' ? 'error' : face} levelRef={level} density={16000} className="absolute inset-0" />
+                </button>
                 <div className="ws-agent-mentions is-right" aria-hidden={!mentions.length}>
                   {mentions.filter((_, i) => i % 2 === 1).map((m) => <MentionCard key={m.kind + m.name} mention={m} />)}
                 </div>
@@ -578,6 +625,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
                 <span aria-live="polite"><i className={'ws-agent-dot is-' + (mic === 'blocked' ? 'error' : face)} />{MIC_LABEL[mic] || (STATE_LABEL[face] ?? 'Working')}</span>
               </div>
               <div className="ws-agent-headbtns">
+                {convo && <button type="button" className="ws-agent-stop" onClick={() => { setConvo(false); hush(); stopMic(true); }} aria-label="End the conversation" title="Hands-free is on: I listen again after each reply. Tap to end.">End</button>}
                 {speaking && <button type="button" className="ws-agent-stop" onClick={hush} aria-label="Stop talking" title="Stop (Esc)"><Square size={11} fill="currentColor" />Stop</button>}
                 <button type="button" onClick={toggleVoice} aria-pressed={voiceOn} aria-label={voiceOn ? 'Stop reading replies aloud' : 'Read replies aloud'} title={voiceOn ? 'Voice on' : 'Voice off'}>{voiceOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
                 <button type="button" onClick={() => setOpen(false)} aria-label="Close Jarvis"><X size={16} /></button>
@@ -590,7 +638,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
               <div className="ws-agent-hello">
                 <p><b>Hi {config.userName.split(' ')[0]}, I'm Jarvis.</b> {config.aiReady ? 'Give me whole jobs: "find my 3 hottest quiet deals, draft follow-ups and set tasks for Friday." I look things up across your CRM, draft emails for you to review, and prepare changes you confirm. I know which page you\'re on, and I remember your preferences.' : 'I can tell you what needs attention, answer questions like "which deals went quiet this week?", summarize a lead\'s history, draft emails for you to review, and set up changes that you confirm.'}</p>
                 {!config.aiReady && <p className="ws-agent-note">Briefings, data questions and changes work now. Email drafts and smarter understanding need the AI model turned on in Settings → BlackSync AI.</p>}
-                {micAvailable && <p className="ws-agent-note">Tap the mic to talk to me; turn on the speaker to hear replies.</p>}
+                {micAvailable && <p className="ws-agent-note">Tap me once and just talk: I answer, then listen again until you say "that's all", tap End, or go quiet. I stay open as you move around the CRM, and I can open pages for you.</p>}
                 <p className="ws-agent-note">Nothing is saved until you press Confirm. I never send, delete or spend anything.</p>
               </div>
             )}

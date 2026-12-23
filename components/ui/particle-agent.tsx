@@ -1139,6 +1139,8 @@ const UNITS_PER_SLOT = 2.25;
 export interface ParticleAgentProps {
   state?: ParticleAgentState;
   level?: number;
+  /** Live loudness, 0 to 1, read every frame (the mic or the voice). Takes over from level in the voice state. */
+  levelRef?: { current: number };
   followCursor?: boolean;
   className?: string;
   /** Surface particles. Defaults to 70,000 (30,000 on small screens); a small dock needs far fewer. */
@@ -1148,6 +1150,7 @@ export interface ParticleAgentProps {
 export function ParticleAgent({
   state = "idle",
   level,
+  levelRef,
   followCursor = true,
   className,
   density,
@@ -1202,6 +1205,12 @@ export function ParticleAgent({
       loudness.current = 0;
       return;
     }
+    if (levelRef) {
+      let frame = 0;
+      const follow = () => { loudness.current = Math.max(0, Math.min(1, levelRef.current || 0)); frame = requestAnimationFrame(follow); };
+      frame = requestAnimationFrame(follow);
+      return () => cancelAnimationFrame(frame);
+    }
     if (level !== undefined) {
       loudness.current = level;
       return;
@@ -1217,7 +1226,7 @@ export function ParticleAgent({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [state, level]);
+  }, [state, level, levelRef]);
 
   const resting = followCursor && state === "idle";
   useEffect(() => {
