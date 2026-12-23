@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Jarvis voice on iPhone: the level meter's audio context is now made and resumed on the tap (Safari kept it paused, so it read silence and threw the recording away after 8 s); a flat meter switches to tap-to-stop, quiet speech isn't discarded (after 10 s it is still sent), lower thresholds for iPhone mic levels, and "I heard you but couldn't make out the words" instead of silently giving up. Transcription replies say which engine did it (engine / X-Transcriber), and a Deepgram answer is final.
 * [feature] Workspace colour palette (Mono, Pastel, Ocean, Sage) is set by an admin for the whole workspace and saved on the server; everyone in it, invited people included, sees that palette and can't change it. Light or dark stays each person's own.
 * [feature] Owner console invites: each workspace has "Invite", which makes a join link (admin or team member) to copy and send yourself; emailing it is an opt-in box. Someone who already has access gets the sign-in link.
 * [fix] Home's greeting in a client workspace names the workspace ("Here's how Blackridge Property Group is doing") instead of the signed-in user's first name.

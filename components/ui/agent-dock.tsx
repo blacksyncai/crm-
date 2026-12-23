@@ -188,6 +188,15 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
   const hearing = mic === 'listening' || mic === 'asking';
   const recognition = React.useRef<Recognition | null>(null);
   const recorder = React.useRef<{ rec: MediaRecorder; stream: MediaStream; timers: number[]; ctx?: AudioContext } | null>(null);
+  // One audio context for the level meter, made and resumed inside the tap: iPhone Safari keeps a context made later paused, which reads as silence.
+  const audioCtx = React.useRef<AudioContext | null>(null);
+  const wakeAudio = () => {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!audioCtx.current || audioCtx.current.state === 'closed') audioCtx.current = new Ctx();
+      if (audioCtx.current.state !== 'running') void audioCtx.current.resume().catch(() => undefined);
+    } catch { /* no meter: tap to stop */ }
+  };
   // On iPhone, Safari's speech recognition is unreliable: record and transcribe on the server instead.
   // With Deepgram on the server, every browser records and sends the clip: far more accurate than built-in recognition.
   const useRecorder = !!config.transcribeUrl && canRecord && (isIOS || !Recognizer || !!config.serverListen);
@@ -450,7 +459,6 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       if (discard) r.rec.ondataavailable = null;
       if (r.rec.state !== 'inactive') { try { r.rec.stop(); } catch { /* already stopped */ } }
       r.stream.getTracks().forEach((track) => track.stop());
-      void r.ctx?.close().catch(() => undefined);
       recorder.current = null;
       if (discard) { setMic('off'); setFace('idle'); }
     }
@@ -472,7 +480,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
       setMic('off');
       if (!response.ok) { say(data.message || 'I couldn\'t make out the recording. Try again, or type it.'); after('error', 2600); return; }
       const text = String(data.text || '').trim();
-      if (!text) { if (convoRef.current) { setConvo(false); setFace('idle'); return; } say('I didn\'t catch anything. Tap the mic and try again, a little closer.', 'answer'); setFace('idle'); return; }
+      if (!text) { const heard = blob.size > 24000; if (convoRef.current && !heard) { setConvo(false); setFace('idle'); return; } say(heard ? 'I heard you but couldn\'t make out the words. Say it again, a little closer to the mic.' : 'I didn\'t catch anything. Tap the mic and try again, a little closer.', 'answer'); setFace('idle'); return; }
       if (GOODBYE.test(text)) { setConvo(false); setFace('idle'); return; }
       spokenBy.current = true; void run(text);
     } catch {
@@ -504,26 +512,31 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     recorder.current = entry;
     // Stop by itself after 1.6 s of quiet once you've spoken.
     try {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new Ctx(); entry.ctx = ctx;
+      wakeAudio();
+      const ctx = audioCtx.current as AudioContext; entry.ctx = ctx;
       const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
-      ctx.createMediaStreamSource(stream).connect(analyser);
+      const source = ctx.createMediaStreamSource(stream); source.connect(analyser);
+      timers.push(window.setTimeout(() => { try { source.disconnect(); } catch { /* gone */ } }, 61000));
       const buf = new Uint8Array(analyser.fftSize);
       // End of speech: loudness against the room's own noise floor, so a quiet room or a noisy one both work,
       // and a thinking pause mid-sentence (under ~1.8 s) doesn't cut you off.
-      let spoke = false; let quietSince = 0; let floor = 6; let voiced = 0;
+      let spoke = false; let quietSince = 0; let floor = 3; let voiced = 0; let anySignal = false; const started = performance.now();
       const tick = () => {
         if (recorder.current !== entry) return;
         analyser.getByteTimeDomainData(buf);
         let sum = 0; let peak = 0; for (const v of buf) { const d = Math.abs(v - 128); sum += d * d; peak = Math.max(peak, d); }
         const rms = Math.sqrt(sum / buf.length);
-        level.current = Math.min(1, peak / 50);
+        if (peak > 0) anySignal = true;
+        level.current = Math.min(1, peak / 40);
         const now = performance.now();
-        const loud = rms > Math.max(4, floor * 2.2) || peak > Math.max(18, floor * 5);
+        // A meter that reads perfectly flat (a paused context) can't judge silence: then you tap to stop, up to 60 s.
+        if (!anySignal && now - started > 1500) { level.current = 0.3; return; }
+        const loud = rms > Math.max(2.5, floor * 2) || peak > Math.max(10, floor * 4);
         if (!loud) floor = floor * 0.95 + rms * 0.05;
         if (loud) { voiced += 1; if (voiced >= 2) spoke = true; quietSince = now; }
         else if (spoke && now - quietSince > (config.serverListen ? 1800 : 1600)) { level.current = 0; stopMic(); return; }
-        else if (!spoke && convoRef.current && now - quietSince > 8000) { level.current = 0; setConvo(false); stopMic(true); return; }
+        // Nothing heard for 10 s: stop and still send it, so quiet speech the meter missed isn't thrown away.
+        else if (!spoke && convoRef.current && now - quietSince > 10000) { level.current = 0; stopMic(); return; }
         timers.push(window.setTimeout(tick, 80));
       };
       quietSince = performance.now(); tick();
@@ -536,6 +549,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     if (mic === 'transcribing' || mic === 'asking') return;
     if (hearing) { stopMic(); return; }
     voice.current?.unlock();
+    if (useRecorder) wakeAudio();
     hush();
     setConvo(true);
     if (useRecorder) { void record(); return; }

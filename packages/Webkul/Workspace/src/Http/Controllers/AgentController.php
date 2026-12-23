@@ -75,6 +75,7 @@ class AgentController extends Controller
         $name = 'jarvis.'.$ext;
         $language = substr((string) request()->input('language', 'en'), 0, 2) ?: null;
         $text = null;
+        $engine = null;
         // Deepgram first (fast and accurate), then Mistral, then Cartesia.
         // BlackSync's own key: client workspaces never use it.
         if (! app(Tenancy::class)->current() && ($key = config('workspace.voice.deepgram_key'))) {
@@ -83,17 +84,19 @@ class AgentController extends Controller
                     ->withBody(file_get_contents($file->getRealPath()), $type ?: 'application/octet-stream')
                     ->post('https://api.deepgram.com/v1/listen?'.http_build_query(array_filter(['model' => config('workspace.voice.deepgram_model', 'nova-3'), 'smart_format' => 'true', 'language' => $language])).'&'.$this->keyterms());
                 $text = $response->successful() ? trim((string) $response->json('results.channels.0.alternatives.0.transcript')) : null;
-                if (! $response->successful()) {
-                    logger()->warning('Deepgram transcription failed', ['status' => $response->status()]);
+                if ($response->successful()) {
+                    // Deepgram heard the clip: its answer stands, even when it is "nothing said".
+                    return response()->json(['text' => Str::limit($text, 2000, ''), 'engine' => 'deepgram'])->header('X-Transcriber', 'deepgram');
                 }
+                logger()->warning('Deepgram transcription failed', ['status' => $response->status(), 'body' => Str::limit($response->body(), 300)]);
             } catch (Throwable $e) {
                 report($e);
             }
-            $text = $text === '' ? null : $text;
         }
         if ($text === null) {
             try {
                 $text = $mistral->transcribe($file->getRealPath(), $name, $language);
+                $engine = $text !== null ? 'mistral' : null;
             } catch (Throwable $e) {
                 report($e);
             }
@@ -104,6 +107,7 @@ class AgentController extends Controller
                     ->attach('file', fopen($file->getRealPath(), 'r'), $name)
                     ->post('https://api.cartesia.ai/stt', array_filter(['model' => 'ink-whisper', 'language' => $language]));
                 $text = $response->successful() ? trim((string) $response->json('text')) : null;
+                $engine = $text !== null ? 'cartesia' : null;
                 if (! $response->successful()) {
                     logger()->warning('Cartesia transcription failed', ['status' => $response->status()]);
                 }
@@ -115,7 +119,7 @@ class AgentController extends Controller
             return response()->json(['message' => 'I couldn\'t make out the recording just now. Try again, or type it.'], 503);
         }
 
-        return response()->json(['text' => Str::limit($text, 2000, '')]);
+        return response()->json(['text' => Str::limit($text, 2000, ''), 'engine' => $engine])->header('X-Transcriber', (string) $engine);
     }
 
     protected function askInput(): array
