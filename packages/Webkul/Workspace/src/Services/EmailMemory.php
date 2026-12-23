@@ -77,7 +77,7 @@ class EmailMemory
         $rows = $emails->map(fn ($e) => $this->row($e, $self))->map(fn ($r) => ['who' => $names[Str::lower($r['who'])] ?? $r['who']] + $r)->values();
         $meetings = $this->meetings($owners, array_merge($addresses, array_map(fn ($d) => '@'.$d, $domains)));
         $booked = DB::table('activities')->join('person_activities as pa', 'pa.activity_id', '=', 'activities.id')->whereIn('pa.person_id', $personIds ?: [0])
-            ->where('activities.type', 'call')->where('activities.additional', 'like', '%"outcome":"meeting_booked"%')->orderBy('activities.schedule_from')->value('activities.schedule_from');
+            ->where('activities.type', 'call')->where(fn ($q) => $q->where('activities.additional', 'like', '%"outcome":"meeting_booked"%')->orWhere('activities.additional', 'like', '%"outcome": "meeting_booked"%'))->orderBy('activities.schedule_from')->value('activities.schedule_from');
 
         $facts = $this->facts($rows, $meetings, $booked);
 

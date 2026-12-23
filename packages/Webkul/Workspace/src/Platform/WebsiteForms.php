@@ -116,7 +116,9 @@ class WebsiteForms
     public function connection(int $ownerId)
     {
         $connections = app(ConnectionRepository::class)->getModel()->newQuery();
-        $existing = (clone $connections)->where('kind', 'ingestion')->where('provider', 'website')->where('user_id', $ownerId)->where('data', 'like', '%"via":"mail"%')->first();
+        // data->via, not a text match: MySQL stores JSON as {"via": "mail"}, so '"via":"mail"' never matched there and a new
+        // connection was made on every look, hiding which submissions were already in the CRM.
+        $existing = (clone $connections)->where('kind', 'ingestion')->where('provider', 'website')->where('user_id', $ownerId)->where('data->via', 'mail')->orderBy('id')->first();
         if ($existing) {
             return $existing;
         }
@@ -133,7 +135,9 @@ class WebsiteForms
     /** The event a submission email already became, if any. */
     protected function eventFor($connection, $email)
     {
-        return app(ExternalEventRepository::class)->getModel()->newQuery()->where('connection_id', $connection->id)->where('external_id', $this->externalId($email))->first();
+        $ids = DB::table('workspace_connections')->where('kind', 'ingestion')->where('provider', 'website')->where('user_id', $connection->user_id)->where('data->via', 'mail')->pluck('id')->push($connection->id)->unique()->all();
+
+        return app(ExternalEventRepository::class)->getModel()->newQuery()->whereIn('connection_id', $ids)->where('external_id', $this->externalId($email))->orderByDesc('id')->first();
     }
 
     protected function externalId($email): string

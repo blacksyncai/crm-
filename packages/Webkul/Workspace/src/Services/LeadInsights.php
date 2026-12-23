@@ -121,10 +121,10 @@ class LeadInsights
             ->each(fn ($e) => $touches->push(['at' => Carbon::parse($e->occurred_at), 'channel' => in_array($e->code, self::INBOUND, true) ? 'inbound' : 'outbound', 'why' => $this->sourceLabel($e->code)]));
         $personIds = $organization->persons->pluck('id')->all();
         $call = DB::table('activities')->join('person_activities as pa', 'pa.activity_id', '=', 'activities.id')->whereIn('pa.person_id', $personIds ?: [0])
-            ->where('activities.type', 'call')->where(fn ($q) => $q->where('activities.additional', 'like', '%"external_id":"blacksync-call-%')->orWhere('activities.comment', 'like', 'BlackSync AI call:%'))
+            ->where('activities.type', 'call')->where(fn ($q) => $q->where('activities.additional', 'like', '%"external_id":"blacksync-call-%')->orWhere('activities.additional', 'like', '%"external_id": "blacksync-call-%')->orWhere('activities.comment', 'like', 'BlackSync AI call:%'))
             ->orderBy('activities.schedule_from')->first(['activities.schedule_from', 'activities.created_at', 'activities.additional']);
         if ($call) {
-            $inbound = str_contains((string) $call->additional, '"direction":"inbound"');
+            $inbound = (json_decode((string) $call->additional, true)['direction'] ?? null) === 'inbound';
             $touches->push(['at' => Carbon::parse($call->schedule_from ?? $call->created_at), 'channel' => $inbound ? 'inbound' : 'outbound', 'why' => $inbound ? 'They called the AI agent first' : 'First touch was a BlackSync AI call']);
         }
         $dial = DB::table('workspace_communications')->whereIn('kind', ['call', 'sms'])->where('organization_id', $organization->id)->orderBy('created_at')->first(['created_at', 'direction']);

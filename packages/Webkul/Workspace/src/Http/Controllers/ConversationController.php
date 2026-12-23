@@ -227,7 +227,7 @@ class ConversationController extends Controller
     protected function aiCalls(?array $ids)
     {
         return Activity::query()->where('activities.type', 'call')->where('activities.is_done', 1)
-            ->where(fn ($q) => $q->where('activities.additional', 'like', '%"external_id":"blacksync-call-%')->orWhere('activities.additional', 'like', '%"outcome_label"%')->orWhere('activities.comment', 'like', 'BlackSync AI call:%'))
+            ->where(fn ($q) => $q->where('activities.additional', 'like', '%"external_id":"blacksync-call-%')->orWhere('activities.additional', 'like', '%"external_id": "blacksync-call-%')->orWhere('activities.additional', 'like', '%"outcome_label"%')->orWhere('activities.comment', 'like', 'BlackSync AI call:%'))
             ->when($ids !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('activities.user_id', $ids)
                 ->orWhereHas('persons', fn ($p) => $p->whereIn('organization_id', DB::table('organizations')->whereIn('user_id', $ids)->select('id')))));
     }

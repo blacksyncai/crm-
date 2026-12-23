@@ -116,7 +116,7 @@ class Contacts extends Toolkit
         $query->when(! empty($a['company_id']), fn ($q) => $q->where('persons.organization_id', $a['company_id']))
             ->when(! empty($a['owner_id']), fn ($q) => $q->where('persons.user_id', $a['owner_id']))
             ->when(! empty($a['tag']), fn ($q) => $q->whereIn('persons.id', DB::table('person_tags')->join('tags', 'tags.id', '=', 'person_tags.tag_id')->select('person_id')->where('tags.name', $a['tag'])))
-            ->when(isset($a['has_email']), fn ($q) => $a['has_email'] ? $q->where('persons.emails', 'like', '%"value":"%@%') : $q->where(fn ($q) => $q->whereNull('persons.emails')->orWhere('persons.emails', 'not like', '%@%')))
+            ->when(isset($a['has_email']), fn ($q) => $a['has_email'] ? $q->where('persons.emails', 'like', '%"value":%"%@%') : $q->where(fn ($q) => $q->whereNull('persons.emails')->orWhere('persons.emails', 'not like', '%@%')))
             ->when(! empty($a['updated_after']), fn ($q) => $q->where('persons.updated_at', '>=', Carbon::parse($a['updated_after'])->startOfDay()));
 
         return $this->paginate($query, $a, ['name' => 'persons.name', 'created_at' => 'persons.created_at', 'updated_at' => 'persons.updated_at'], fn ($p) => $this->presentContact($p));

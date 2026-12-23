@@ -195,7 +195,7 @@
                         <select class="ws-select" name="lead_id" aria-label="@lang('workspace::app.leads.view.composer.opportunity')">
                             <option value="">@lang('workspace::app.leads.view.composer.opportunity'): @lang('workspace::app.leads.view.composer.none')</option>
                             @foreach ($opportunities as $opportunity)
-                                <option value="{{ $opportunity->id }}">{{ $opportunity->title }}</option>
+                                <option value="{{ $opportunity->id }}" @selected((int) request('opportunity') === (int) $opportunity->id)>{{ $opportunity->title }}</option>
                             @endforeach
                         </select>
                         <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.due') <input class="ws-input" type="datetime-local" name="schedule_from" value="{{ $defaultFrom }}" disabled></label>
@@ -240,8 +240,11 @@
                             <input id="ws-email-cc" name="cc" autocomplete="off">
                         </div>
                         <div class="ws-email-field">
+                            <label for="ws-email-from">From</label>
+                            <select class="ws-select" id="ws-email-from" name="mailbox_id"><option value="">Workspace sender</option>@foreach($mailboxes as $mailbox)<option value="{{ $mailbox->id }}">{{ $mailbox->address }}</option>@endforeach</select>
+                        </div>
+                        <div class="ws-email-field">
                             <label for="ws-email-subject">@lang('workspace::app.leads.view.composer.subject')</label>
-                            <select class="ws-select" name="mailbox_id" aria-label="Send from"><option value="">Workspace sender</option>@foreach($mailboxes as $mailbox)<option value="{{ $mailbox->id }}">{{ $mailbox->address }}</option>@endforeach</select>
                             <input id="ws-email-subject" name="subject" required maxlength="255">
                         </div>
                     </div>
@@ -252,7 +255,7 @@
                         <select class="ws-select" name="lead_id" aria-label="@lang('workspace::app.leads.view.composer.opportunity')">
                             <option value="">@lang('workspace::app.leads.view.composer.opportunity'): @lang('workspace::app.leads.view.composer.none')</option>
                             @foreach ($opportunities as $opportunity)
-                                <option value="{{ $opportunity->id }}">{{ $opportunity->title }}</option>
+                                <option value="{{ $opportunity->id }}" @selected((int) request('opportunity') === (int) $opportunity->id)>{{ $opportunity->title }}</option>
                             @endforeach
                         </select>
                         @if ($emailOptions->isEmpty())
@@ -367,7 +370,12 @@
                                 </div>
                                 @if($canEdit)<form method="POST" action="{{ route('admin.workspace.leads.important',$organization->id) }}" data-ws-ajax>@csrf<input type="hidden" name="activity_id" value="{{ $activity->id }}"><button class="ws-btn is-ghost is-sm" type="submit">{{ $isImportant ? '★ Important' : '☆ Mark important' }}</button></form>@endif
                                 @if ($activity->comment)
-                                    <div class="ws-event-body">{{ strip_tags($activity->comment) }}</div>
+                                    @php $wsFields = str_starts_with(ltrim((string) $activity->comment), '{') ? json_decode($activity->comment, true) : null; @endphp
+                                    @if (is_array($wsFields) && $wsFields)
+                                        <dl class="ws-event-fields">@foreach (\Illuminate\Support\Arr::except($wsFields, ['email_id', 'form_name', 'skip']) as $wsKey => $wsValue)@if (is_scalar($wsValue) && (string) $wsValue !== '')<dt>{{ \Illuminate\Support\Str::headline($wsKey) }}</dt><dd>{!! nl2br(e(str_replace('\\n', "\n", (string) $wsValue))) !!}</dd>@endif @endforeach</dl>
+                                    @else
+                                        <div class="ws-event-body">{{ strip_tags($activity->comment) }}</div>
+                                    @endif
                                 @endif
                                 @php($extra = is_string($activity->additional) ? (json_decode($activity->additional, true) ?: []) : (array) $activity->additional)
                                 @if (is_string($extra['transcript'] ?? null) && $extra['transcript'] !== '')
