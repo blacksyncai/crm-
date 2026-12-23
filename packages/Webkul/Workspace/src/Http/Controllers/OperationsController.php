@@ -9,6 +9,7 @@ use Webkul\Workspace\Jobs\ProcessExternalEvent;
 use Webkul\Workspace\Platform\AssetSync;
 use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Platform\LeadFacts;
+use Webkul\Workspace\Platform\SyncHealth;
 use Webkul\Workspace\Platform\WebsiteForms;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\ConnectionRepository;
@@ -105,5 +106,13 @@ class OperationsController extends Controller
         AttributionService::audit('event.retried', 'external_event', $id);
 
         return back()->with('success', 'Retry queued.');
+    }
+
+    /** One-glance status of every sync. Read-only. */
+    public function status(SyncHealth $health)
+    {
+        $rows = $health->rows();
+
+        return view('workspace::operations.status', ['rows' => collect($rows)->groupBy('group'), 'summary' => $health->summary($rows)]);
     }
 }

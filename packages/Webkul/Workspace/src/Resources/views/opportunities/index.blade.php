@@ -53,12 +53,23 @@
     </div>
 
     <div class="ws-page-body" style="border-top: 1px solid var(--ws-border);">
-        <p class="ws-board-help">Swipe sideways for stages. Scroll inside a stage for more opportunities.</p>
+        <div class="ws-board-bar">
+            <p class="ws-board-help">Swipe sideways for stages. Scroll inside a stage for more opportunities.</p>
+            <span class="ws-board-hidden" data-ws-hidden-note></span>
+            <button type="button" class="ws-btn is-ghost is-sm" data-ws-expand-all>Show all stages</button>
+            <button type="button" class="ws-btn is-ghost is-sm" data-ws-compact aria-pressed="false">Compact cards</button>
+        </div>
         <div class="ws-board" tabindex="0" aria-label="Sales pipeline stages">
             @foreach ($columns as $column)
                 @php $stage = $column['stage']; @endphp
-                <section class="ws-col" data-stage="{{ $stage->id }}" data-probability="{{ (int) $stage->probability }}" data-count="{{ $column['count'] }}" data-value="{{ (float) $column['value'] }}">
+                @php
+                    // Collapsed by default: empty stages and the closed ones (won, lost, churned, already has a solution).
+                    $closedStage = in_array($stage->code, ['won', 'lost']) || preg_match('/\b(won|lost|churn|already has)/i', $stage->name);
+                    $collapsed = $column['count'] === 0 || $closedStage;
+                @endphp
+                <section class="ws-col{{ $collapsed ? ' is-collapsed' : '' }}" data-default-collapsed="{{ $collapsed ? 1 : 0 }}" data-stage="{{ $stage->id }}" data-probability="{{ (int) $stage->probability }}" data-count="{{ $column['count'] }}" data-value="{{ (float) $column['value'] }}">
                     <header class="ws-col-head">
+                        <button type="button" class="ws-col-toggle" data-ws-col-toggle aria-expanded="{{ $collapsed ? 'false' : 'true' }}" title="Collapse or expand {{ $stage->name }}">{{ $stage->name }} · {{ $column['count'] }}</button>
                         <div class="ws-col-title">
                             <span class="ws-stage-label {{ $stage->code === 'won' ? 'is-won' : ($stage->code === 'lost' ? 'is-lost' : '') }}">{{ $stage->name }}</span>
                             <span class="ws-col-count" data-ws-col-count>{{ $column['count'] }}</span>
@@ -139,3 +150,42 @@
         </div>
     </div>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    const board = document.querySelector('.ws-board');
+    if (!board) return;
+    const key = 'ws-cols:{{ $pipeline->id }}';
+    const saved = JSON.parse(localStorage.getItem(key) || '{}');
+    const cols = [...board.querySelectorAll('.ws-col')];
+    const note = document.querySelector('[data-ws-hidden-note]');
+    function set(col, collapsed) {
+        col.classList.toggle('is-collapsed', collapsed);
+        col.querySelector('[data-ws-col-toggle]')?.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+    function summary() {
+        const n = cols.filter((c) => c.classList.contains('is-collapsed')).length;
+        if (note) note.textContent = n ? n + ' of ' + cols.length + ' stages folded' : '';
+    }
+    cols.forEach((col) => { if (col.dataset.stage in saved) set(col, saved[col.dataset.stage]); });
+    // Click a stage's name to fold it; click a folded stage to open it again. Remembered per pipeline.
+    board.addEventListener('click', (e) => {
+        const hit = e.target.closest('[data-ws-col-toggle], .ws-col-head .ws-stage-label');
+        const col = hit?.closest('.ws-col');
+        if (!col) return;
+        set(col, !col.classList.contains('is-collapsed'));
+        saved[col.dataset.stage] = col.classList.contains('is-collapsed');
+        localStorage.setItem(key, JSON.stringify(saved));
+        summary();
+    });
+    document.querySelector('[data-ws-expand-all]')?.addEventListener('click', () => { cols.forEach((c) => { set(c, false); saved[c.dataset.stage] = false; }); localStorage.setItem(key, JSON.stringify(saved)); summary(); });
+    const compact = document.querySelector('[data-ws-compact]');
+    const applyCompact = (on) => { board.classList.toggle('is-compact', on); compact?.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+    applyCompact(localStorage.getItem('ws-board-compact') === '1');
+    compact?.addEventListener('click', () => { const on = !board.classList.contains('is-compact'); localStorage.setItem('ws-board-compact', on ? '1' : '0'); applyCompact(on); });
+    summary();
+})();
+</script>
+@endpush
+

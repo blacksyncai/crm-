@@ -34,8 +34,13 @@ class OpportunityController extends Controller
     /**
      * The pipeline board: one column per stage.
      */
-    public function index(): View
+    public function index()
     {
+        // "Inbound" in the channel picker means the Inbound board (website leads), with its own short stages.
+        $board = InboundBoard::pipeline();
+        if (request('channel') === 'inbound' && $board && (int) request('pipeline') !== (int) $board->id) {
+            return redirect()->route('admin.workspace.opportunities.index', ['pipeline' => $board->id]);
+        }
         $pipeline = $this->pipeline();
 
         $stages = $pipeline->stages()->orderBy('sort_order')->get();
@@ -51,7 +56,9 @@ class OpportunityController extends Controller
                 'value' => $value,
                 'weighted' => (float) (clone $query)->sum(DB::raw('leads.lead_value * COALESCE(workspace_opportunity_profiles.probability, '.(int) $stage->probability.') / 100')),
                 'leads' => $query->with(['attribute_values', 'person.attribute_values', 'person.organization.attribute_values', 'user', 'stage', 'pipeline'])
-                    ->orderByDesc('lead_value')
+                    // Newest first: when the deal entered this stage, else when it was created.
+                    ->orderByRaw('COALESCE((SELECT MAX(h.entered_at) FROM workspace_stage_history h WHERE h.lead_id = leads.id AND h.new_stage_id = leads.lead_pipeline_stage_id), leads.created_at) DESC')
+                    ->orderByDesc('leads.id')
                     ->limit(self::COLUMN_LIMIT)
                     ->get(),
             ];

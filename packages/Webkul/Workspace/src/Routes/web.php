@@ -270,6 +270,7 @@ Route::controller(IndustryController::class)->prefix('industries')->group(functi
 Route::controller(OperationsController::class)->prefix('operations')->group(function () {
     Route::get('sources', 'sources')->name('admin.workspace.operations.sources');
     Route::post('sources', 'saveSource')->name('admin.workspace.operations.sources.save');
+    Route::get('status', 'status')->name('admin.workspace.operations.status');
     Route::get('ingestion', 'ingestion')->name('admin.workspace.operations.ingestion');
     Route::post('ingestion', 'saveIngestion')->name('admin.workspace.operations.ingestion.save');
     Route::post('ingestion/website-forms', 'importWebsiteForms')->name('admin.workspace.operations.ingestion.website');

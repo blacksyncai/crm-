@@ -41,6 +41,7 @@
                 @endif
                 <a href="{{ route('admin.workspace.mcp.index') }}" class="{{ $link('admin.workspace.mcp.*') }}">AI assistants (ChatGPT, Claude)</a>
                 @if ($canSettings)
+                    <a href="{{ route('admin.workspace.operations.status') }}" class="{{ $link('admin.workspace.operations.status') }}">Sync status</a>
                     <a href="{{ route('admin.workspace.operations.sources') }}" class="{{ $link('admin.workspace.operations.sources*') }}">Lead sources</a>
                     <a href="{{ route('admin.workspace.operations.ingestion') }}" class="{{ $link('admin.workspace.operations.ingestion*') }}">Forms & bookings</a>
                 @endif

@@ -1,6 +1,6 @@
 <form method="GET" class="ws-toolbar" data-ws-autosubmit>
 <select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
-<select class="ws-select" name="channel" aria-label="Inbound or outbound"><option value="">Inbound &amp; outbound</option><option value="inbound" @selected(request('channel')==='inbound')>Inbound</option><option value="outbound" @selected(request('channel')==='outbound')>Outbound</option><option value="unknown" @selected(request('channel')==='unknown')>Not known yet</option></select>
+<select class="ws-select" name="channel" aria-label="Inbound or outbound"><option value="">Inbound &amp; outbound</option><option value="inbound" @selected(request('channel')==='inbound')>Inbound board (website leads)</option><option value="outbound" @selected(request('channel')==='outbound')>Outbound</option><option value="unknown" @selected(request('channel')==='unknown')>Not known yet</option></select>
     @if (! empty($keep))
         @foreach ($keep as $key => $value)
             <input type="hidden" name="{{ $key }}" value="{{ $value }}">

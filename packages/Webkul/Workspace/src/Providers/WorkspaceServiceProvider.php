@@ -13,6 +13,7 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -58,6 +59,7 @@ use Webkul\Workspace\Http\Middleware\UserTimezone;
 use Webkul\Workspace\Models\InvitationProxy;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Platform\RecordObserver;
+use Webkul\Workspace\Platform\SyncHealth;
 use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
@@ -178,6 +180,8 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
+            // Heartbeat for Settings → Sync status: proves the scheduler itself is running.
+            $schedule->call(fn () => Cache::put(SyncHealth::BEAT, now()->toIso8601String(), 86400))->everyMinute()->name('workspace-heartbeat');
 
             // Website-form emails become leads; each lead's email memory, channel and stage suggestions stay fresh.
             $schedule->command('workspace:lead-insights --limit=100')->everyFiveMinutes()->withoutOverlapping();
