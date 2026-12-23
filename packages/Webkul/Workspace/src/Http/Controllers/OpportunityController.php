@@ -10,6 +10,7 @@ use Illuminate\View\View;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\User\Repositories\UserRepository;
+use Webkul\Workspace\Platform\InboundBoard;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Services\LeadInsights;
 use Webkul\Workspace\Services\Presenter;
@@ -135,6 +136,38 @@ class OpportunityController extends Controller
             'message' => trans('workspace::app.opportunities.moved', ['stage' => $stage->name]),
             'stage' => $stage->only(['id', 'name', 'code', 'probability']),
         ]);
+    }
+
+    /** Inbound board: send a website lead into the main pipeline, or close it. */
+    public function inbound(int $id)
+    {
+        $data = request()->validate(['to' => 'required|in:main,close']);
+        $lead = $this->leadRepository->findOrFail($id);
+        $this->ensureOwnerVisible($lead->user_id);
+        $stage = InboundBoard::graduate($id, $data['to']);
+        $message = $data['to'] === 'close' ? 'Closed.' : 'Moved to '.DB::table('lead_pipelines')->where('id', $stage->lead_pipeline_id)->value('name').' · '.$stage->name.'.';
+
+        return request()->expectsJson() ? response()->json(['message' => $message]) : back()->with('success', $message);
+    }
+
+    /** One time, on request: website leads still untouched in the main pipeline's first stage move onto the Inbound board. */
+    public function bringInbound()
+    {
+        $board = InboundBoard::pipeline() ?? abort(404);
+        $stage = InboundBoard::firstStage($board->id);
+        $moved = 0;
+        foreach (InboundBoard::strays() as $dealId) {
+            $lead = $this->leadRepository->find($dealId);
+            if (! $lead || (($ids = $this->authorizedUserIds()) !== null && ! in_array($lead->user_id, $ids))) {
+                continue;
+            }
+            Event::dispatch('lead.update.before', $dealId);
+            $lead = $this->leadRepository->update(['entity_type' => 'leads', 'lead_pipeline_id' => $board->id, 'lead_pipeline_stage_id' => $stage->id], $dealId, ['lead_pipeline_id', 'lead_pipeline_stage_id']);
+            Event::dispatch('lead.update.after', $lead);
+            $moved++;
+        }
+
+        return redirect()->route('admin.workspace.opportunities.index', ['pipeline' => $board->id])->with('success', $moved.' website '.($moved === 1 ? 'lead' : 'leads').' moved onto the Inbound board.');
     }
 
     /**

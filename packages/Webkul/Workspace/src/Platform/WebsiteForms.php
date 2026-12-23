@@ -122,7 +122,7 @@ class WebsiteForms
         if ($existing) {
             return $existing;
         }
-        $stage = DB::table('lead_pipeline_stages')->whereRaw('LOWER(name) = ?', ['new lead'])->orderBy('lead_pipeline_id')->first();
+        $stage = InboundBoard::firstStage(InboundBoard::install()->id);
 
         return $connections->create([
             'kind' => 'ingestion', 'provider' => 'website', 'user_id' => $ownerId, 'address' => (string) Str::uuid(), 'status' => 'connected',

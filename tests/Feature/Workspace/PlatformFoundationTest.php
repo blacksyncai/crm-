@@ -64,18 +64,20 @@ it('validates signatures and idempotently creates a real lead activity and follo
     platformSigned($connection, $payload)->assertConflict();
     expect(DB::table('workspace_external_events')->where('id', $event->id)->value('payload'))->not->toContain($payload['email']);
 });
-it('rolls back ingestion on ambiguous contacts instead of picking one or duplicating records', function () {
+it('lands a website form with ambiguous contacts on the newest matching contact without duplicating it', function () {
     $connection = platformIntake();
     $payload = platformFormPayload();
+    $people = [];
     foreach ([1, 2] as $i) {
-        Person::create(['name' => 'Ambiguous '.$i, 'user_id' => $connection->user_id, 'emails' => [['value' => $payload['email'], 'label' => 'work']]]);
+        $people[] = Person::create(['name' => 'Ambiguous '.$i, 'user_id' => $connection->user_id, 'emails' => [['value' => $payload['email'], 'label' => 'work']]]);
     }
+    DB::table('persons')->where('id', $people[1]->id)->update(['updated_at' => now()->addMinute()]);
     platformSigned($connection, $payload)->assertStatus(202);
     $event = app(ExternalEventRepository::class)->getModel()->newQuery()->where('connection_id', $connection->id)->first();
-    $before = DB::table('organizations')->count();
-    expect(fn () => app(EventInbox::class)->process($event->id))->toThrow(ValidationException::class);
-    expect(DB::table('organizations')->count())->toBe($before);
-    expect($event->fresh()->status)->toBe('queued');
+    $persons = DB::table('persons')->count();
+    app(EventInbox::class)->process($event->id);
+    expect($event->fresh()->status)->toBe('processed')->and(DB::table('persons')->count())->toBe($persons)
+        ->and(DB::table('persons')->where('id', $people[1]->id)->value('organization_id'))->not->toBeNull();
 });
 it('renders source routing and lead pages with source filters and scoped CSV export', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.operations.sources'))->assertOk()->assertSee('BlackSync AI Outbound');

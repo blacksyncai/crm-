@@ -46,7 +46,7 @@ it('runs a paid DataSkip lookup with the passcode, flags do-not-call numbers and
     DB::table('re_properties')->where('id', $id)->update(['person_id' => $person]);
 
     $this->postJson(route('admin.workspace.real_estate.skip', $id), ['paid' => true, 'passcode' => '9999'])->assertOk()
-        ->assertJsonPath('result.owner_name', 'Jane Fixture')->assertJsonPath('result.phones.0.number', '5085550182')->assertJsonPath('result.phones.1.dnc', true)
+        ->assertJsonPath('result.owner_name', 'Jane Fixture')->assertJsonPath('result.phones.0.number', '+15085550182')->assertJsonPath('result.phones.1.dnc', true)
         ->assertJsonPath('result.charged_cents', 4);
     Http::assertSent(fn (Request $r) => $r->hasHeader('Authorization', 'Bearer pc_test_key') && $r['address'] === '44 Pine St' && $r['zip'] === '02324');
     $numbers = json_decode(DB::table('persons')->where('id', $person)->value('contact_numbers'), true);

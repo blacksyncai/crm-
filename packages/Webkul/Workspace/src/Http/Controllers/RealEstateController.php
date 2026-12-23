@@ -7,6 +7,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Mcp\Context;
 use Webkul\Workspace\Mcp\Tools\Activities;
@@ -14,7 +15,9 @@ use Webkul\Workspace\Mcp\Tools\Companies;
 use Webkul\Workspace\Mcp\Tools\Contacts;
 use Webkul\Workspace\Mcp\Tools\Deals;
 use Webkul\Workspace\Models\Connection;
+use Webkul\Workspace\Platform\CampaignEnrollment;
 use Webkul\Workspace\Platform\ContactIdentity;
+use Webkul\Workspace\Platform\NativeClient;
 use Webkul\Workspace\RealEstate\Geo;
 use Webkul\Workspace\RealEstate\OpportunityScore;
 use Webkul\Workspace\RealEstate\Pipelines;
@@ -30,6 +33,7 @@ use Webkul\Workspace\RealEstate\SampleData;
 use Webkul\Workspace\RealEstate\SkipTrace;
 use Webkul\Workspace\RealEstate\Underwriting;
 use Webkul\Workspace\RealEstate\Wholesaling;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 /**
  * Real Estate workspace: map search, property profiles, lists, deal analysis and outreach drafts, all inside the CRM.
@@ -436,6 +440,134 @@ class RealEstateController extends Controller
             abort(423, 'That passcode is not right.');
         }
         RateLimiter::clear($key);
+    }
+
+    /**
+     * ARV and a suggested offer. ARV is the comps' value when 3+ comparables are kept, else the estimated value.
+     * Max offer is the 70% rule (ARV x 70%, before repairs); the opening offer starts 10% under that.
+     */
+    protected function offer(object $p, array $comps): ?array
+    {
+        $fromComps = ($comps['count'] ?? 0) >= 3 && ! empty($comps['implied_value']);
+        $arv = (int) ($fromComps ? $comps['implied_value'] : ($p->est_value ?: $p->list_price ?: 0));
+        if ($arv <= 0) {
+            return null;
+        }
+        $max = (int) (round($arv * 0.70 / 1000) * 1000);
+
+        return ['arv' => $arv, 'arv_basis' => $fromComps ? 'From '.$comps['count'].' comparable sales' : 'From the estimated value (add comps for a firmer number)',
+            'max_offer' => $max, 'opening_offer' => (int) (round($max * 0.9 / 1000) * 1000),
+            'note' => 'Max offer = 70% of ARV, before repairs. Take your repair estimate off the max offer, or run the full analysis.'];
+    }
+
+    /** One tap: save everything a quick list or distress filter finds as a named list. */
+    public function quickList()
+    {
+        abort_unless($this->can()['edit'], 403);
+        $data = request()->validate(['filters' => 'required|array']);
+        $filters = Arr::except(PropertySearch::filters($data['filters']), ['bbox']);
+        abort_unless(! empty($filters['distress']) || ! empty($filters['quick']), 422, 'Pick a quick list first.');
+        $ids = PropertySearch::query($filters)->limit(5000)->pluck('p.id')->all();
+        abort_if(! $ids, 422, 'Nothing matches this list yet.');
+        $name = (! empty($filters['distress']) ? Wholesaling::MARKERS[$filters['distress']]['label'] : PropertySearch::QUICK[$filters['quick']]).' · '.now()->format('M j');
+        $id = DB::table('re_lists')->insertGetId(['name' => $name, 'filters' => json_encode($filters), 'user_id' => auth()->guard('user')->id(), 'created_at' => now(), 'updated_at' => now()]);
+
+        return response()->json(['id' => $id, 'name' => $name, 'added' => $this->addMembers($id, $ids), 'lists' => $this->listRows()]);
+    }
+
+    /** The internal BlackSync account this CRM sends call lists to (BlackSync workspace only). */
+    protected function blacksync(): ?Connection
+    {
+        if (app(Tenancy::class)->current()) {
+            return null;
+        }
+
+        return Connection::query()->where('kind', 'native')->get()
+            ->first(fn ($c) => ($c->data['account_type'] ?? '') === 'internal' && $c->status !== 'disconnected');
+    }
+
+    /** Paused or draft outbound BlackSync campaigns a list can go into. */
+    public function campaigns(NativeClient $client)
+    {
+        abort_unless($this->can()['owners'], 403);
+        $connection = $this->blacksync();
+        if (! $connection) {
+            return response()->json(['connected' => false, 'campaigns' => []]);
+        }
+        try {
+            $result = $client->call($connection, 'list_campaigns', []);
+        } catch (\Throwable $e) {
+            abort(502, 'BlackSync didn\'t answer. Try again in a minute.');
+        }
+        $rows = collect($result['campaigns'] ?? (array_is_list($result) ? $result : []))
+            ->filter(fn ($c) => is_array($c) && in_array($c['status'] ?? '', ['draft', 'paused'], true) && ($c['direction'] ?? 'outbound') === 'outbound')
+            ->map(fn ($c) => ['id' => (string) $c['id'], 'name' => (string) ($c['name'] ?? 'Campaign'), 'status' => $c['status']])->values();
+
+        return response()->json(['connected' => true, 'campaigns' => $rows]);
+    }
+
+    /**
+     * Send a list's owners into a paused BlackSync campaign. Owners whose skip trace found a callable number become CRM
+     * contacts first; Do Not Call numbers are never the number dialed. Preview first (nothing written), then confirm.
+     * The campaign stays paused: nothing here starts calling.
+     */
+    public function listToCampaign(int $list, SkipTrace $skip, CampaignEnrollment $enrollment)
+    {
+        abort_unless($this->can()['owners'] && $this->can()['edit'], 403);
+        abort_unless(DB::table('re_lists')->where('id', $list)->exists(), 404);
+        $data = request()->validate(['campaign_id' => 'required|string|max:64', 'confirmed' => 'nullable|boolean']);
+        $connection = $this->blacksync() ?? abort(422, 'Connect the BlackSync account in Settings first.');
+        try {
+            $campaign = $enrollment->campaign($connection, $data['campaign_id']);
+        } catch (\Throwable $e) {
+            abort(422, $e->getMessage());
+        }
+        $properties = DB::table('re_properties as p')->join('re_list_members as m', 'm.property_id', '=', 'p.id')->where('m.list_id', $list)->where('p.is_demo', false)->limit(200)->get(['p.*']);
+        $plan = ['ready' => [], 'new_contact' => [], 'no_number' => 0];
+        foreach ($properties as $p) {
+            if ($p->person_id && DB::table('persons')->where('id', $p->person_id)->exists()) {
+                $plan['ready'][] = $p;
+
+                continue;
+            }
+            $found = $skip->free($p);
+            $callable = collect($found['phones'] ?? [])->first(fn ($ph) => ! $ph['dnc']);
+            $callable ? $plan['new_contact'][] = [$p, $found, $callable] : $plan['no_number']++;
+        }
+        $summary = ['campaign' => $campaign['name'] ?? 'Campaign', 'properties' => $properties->count(), 'in_crm' => count($plan['ready']),
+            'new_contacts' => count($plan['new_contact']), 'no_number' => $plan['no_number'], 'max' => 50];
+        if (! request()->boolean('confirmed')) {
+            return response()->json(['preview' => $summary]);
+        }
+        $c = $this->context();
+        $people = collect($plan['ready'])->pluck('person_id');
+        foreach ($plan['new_contact'] as [$p, $found, $callable]) {
+            if ($people->count() >= 50) {
+                break;
+            }
+            $name = $found['owner_name'] ?: (json_decode((string) $p->owner_names, true)[0] ?? 'Owner of '.$p->address_line);
+            $companyId = $p->organization_id && DB::table('organizations')->where('id', $p->organization_id)->exists() ? $p->organization_id
+                : app(Companies::class)->create(['name' => $this->fullAddress($p), 'address' => $this->fullAddress($p)], $c)['id'];
+            $person = app(Contacts::class)->create(array_filter(['name' => $name, 'phone' => $callable['number'], 'email' => $found['emails'][0] ?? null, 'company_id' => $companyId]), $c, false);
+            if (empty($person['id'])) {
+                continue;
+            }
+            $skip->attach((int) $person['id'], $found);
+            DB::table('re_properties')->where('id', $p->id)->update(['organization_id' => $companyId, 'person_id' => $person['id'], 'saved_at' => $p->saved_at ?? now(), 'updated_at' => now()]);
+            $people->push($person['id']);
+        }
+        $added = 0;
+        $skipped = [];
+        foreach (app(PersonRepository::class)->getModel()->newQuery()->with('organization')->whereIn('id', $people->unique()->take(50))->get() as $person) {
+            try {
+                $row = $enrollment->enroll($connection, $person, $data['campaign_id'], auth()->guard('user')->id());
+            } catch (\Throwable $e) {
+                $row = ['eligible' => false, 'reason' => 'BlackSync didn\'t confirm; check the campaign before trying again'];
+            }
+            $row['eligible'] ? $added++ : $skipped[$row['reason'] ?? 'Skipped'] = ($skipped[$row['reason'] ?? 'Skipped'] ?? 0) + 1;
+        }
+
+        return response()->json(['added' => $added, 'skipped' => $skipped, 'summary' => $summary, 'note' => 'The campaign stays paused. Start it in BlackSync when you\'re ready.']);
     }
 
     /** Skip trace every property on a list that has no free owner data yet. Needs the passcode. */
@@ -908,7 +1040,8 @@ class RealEstateController extends Controller
             'equity' => ['value' => null, 'note' => 'Unknown: no loan balance data is connected. The value change since the last sale is not equity.'],
             'score' => OpportunityScore::score($p),
             'motivation' => Wholesaling::enabled() ? Wholesaling::motivation(json_decode((string) ($p->distress ?? ''), true) ?: [], (int) ($p->list_count ?? 0)) : null,
-            'comps' => $this->comps($p->id),
+            'comps' => $comps = $this->comps($p->id),
+            'offer' => $this->offer($p, $comps['summary']),
             'crm' => ['saved' => (bool) $p->saved_at, 'company_id' => $p->organization_id, 'person_id' => $p->person_id, 'opportunity_id' => $p->opportunity_id,
                 'company_url' => $p->organization_id ? route('admin.workspace.leads.view', $p->organization_id) : null,
                 'opportunity_url' => $p->opportunity_id ? route('admin.leads.view', $p->opportunity_id) : null,
@@ -926,7 +1059,7 @@ class RealEstateController extends Controller
             'search' => route('admin.workspace.real_estate.search'), 'rows' => route('admin.workspace.real_estate.rows'), 'area' => route('admin.workspace.real_estate.area'),
             'show' => route('admin.workspace.real_estate.show', '__ID__'), 'rent_benchmark' => route('admin.workspace.real_estate.rent_benchmark', '__ID__'), 'lookup' => route('admin.workspace.real_estate.lookup'), 'listings' => route('admin.workspace.real_estate.listings'), 'refresh' => route('admin.workspace.real_estate.refresh', '__ID__'),
             'correct' => route('admin.workspace.real_estate.correct', '__ID__'), 'save' => route('admin.workspace.real_estate.save', '__ID__'), 'task' => route('admin.workspace.real_estate.task', '__ID__'),
-            'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'skip' => route('admin.workspace.real_estate.skip', '__ID__'), 'skipList' => route('admin.workspace.real_estate.lists.skip', '__LIST__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
+            'consent' => route('admin.workspace.real_estate.consent', '__ID__'), 'skip' => route('admin.workspace.real_estate.skip', '__ID__'), 'skipList' => route('admin.workspace.real_estate.lists.skip', '__LIST__'), 'quickList' => route('admin.workspace.real_estate.lists.quick'), 'campaigns' => route('admin.workspace.real_estate.campaigns'), 'listCampaign' => route('admin.workspace.real_estate.lists.campaign', '__LIST__'), 'summary' => route('admin.workspace.real_estate.summary', '__ID__'),
             'comp' => route('admin.workspace.real_estate.comp', ['__ID__', '__COMP__']), 'analyze' => route('admin.workspace.real_estate.analyze', '__ID__'),
             'calculate' => route('admin.workspace.real_estate.calculate'), 'saveAnalysis' => route('admin.workspace.real_estate.analysis.store', '__ID__'),
             'analysisStatus' => route('admin.workspace.real_estate.analysis.status', ['__ID__', '__ANALYSIS__']),

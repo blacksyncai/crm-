@@ -759,3 +759,18 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-agent-headbtns .ws-agent-hf{display:inline-flex;align-items:center;gap:6px;width:auto;white-space:nowrap;padding:0 12px;border-radius:999px;font-size:11.5px;font-weight:600;color:#fff;background:#ffffff1f;border:1px solid #ffffff33}
 .ws-agent-headbtns .ws-agent-hf[aria-pressed=true]{background:#16a34a;border-color:#22c55e}
 .ws-agent-hf i{width:7px;height:7px;border-radius:50%;background:#ffffff80}.ws-agent-hf[aria-pressed=true] i{background:#fff;box-shadow:0 0 0 3px #ffffff40}
+
+/* Real estate: one-tap lists and the offer box */
+.re-quick{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}
+.re-quick button{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--cb-line,#e5e7eb);background:var(--cb-glass,#fff);cursor:pointer}
+.re-quick button[aria-pressed=true]{background:#0b0d12;color:#fff;border-color:#0b0d12}
+.re-quick-note{width:100%;margin:4px 0 0;font-size:12px;color:var(--cb-muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.re-offer-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0}
+.re-offer-grid div{background:var(--cb-well,#f6f7f9);border-radius:10px;padding:8px 10px}.re-offer-grid small{display:block;color:var(--cb-muted);font-size:11px}.re-offer-grid b{font-size:15px}
+.re-plain{margin:6px 0;padding-left:18px}
+
+/* Inbound board */
+.ws-inbound-note{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:8px 0 12px;padding:10px 14px;border-radius:12px;background:var(--cb-well,#f6f7f9);font-size:13px}
+.ws-inbound-note p{margin:0}
+.ws-inline-form{display:inline-flex;margin:0}
+.ws-inline-form .ws-card-action{border:0;background:none;font:inherit;cursor:pointer}

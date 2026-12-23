@@ -36,6 +36,21 @@ class ContactIdentity
         })->limit(10)->get();
     }
 
+    /**
+     * For website forms, where a repeat submitter should always land: the email match first, then the most recently
+     * updated contact. Never crosses the owner boundary.
+     */
+    public function best(?string $email, ?string $phone, ?array $ownerIds = null)
+    {
+        $matches = $this->matches($email, $phone, $ownerIds);
+        if ($matches->count() <= 1) {
+            return $matches->first();
+        }
+        $byEmail = $email ? $matches->filter(fn ($p) => collect($p->emails ?? [])->contains(fn ($e) => self::email($e['value'] ?? null) === $email)) : collect();
+
+        return ($byEmail->isNotEmpty() ? $byEmail : $matches)->sortByDesc(fn ($p) => (string) $p->updated_at)->first();
+    }
+
     public function one(?string $email, ?string $phone, ?array $ownerIds = null)
     {
         $matches = $this->matches($email, $phone, $ownerIds);

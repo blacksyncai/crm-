@@ -28,7 +28,9 @@ class LeadIntake
         }
         // The configured owner is the explicit intake boundary; never attach another rep/customer's contact arbitrarily.
         $owner = (int) $connection->user_id;
-        $person = app(ContactIdentity::class)->one($email, $phone, [$owner]);
+        // Website forms: a repeat or duplicate submitter still lands on the Inbound board, matched to their best contact.
+        $website = ! $cal && ! $native && $connection->provider === 'website';
+        $person = $website ? app(ContactIdentity::class)->best($email, $phone, [$owner]) : app(ContactIdentity::class)->one($email, $phone, [$owner]);
         $organization = $person?->organization_id ? app(OrganizationRepository::class)->find($person->organization_id) : null;
         if ($organization && $organization->user_id !== $owner) {
             throw new \RuntimeException('Contact company belongs to another owner; review required.');
@@ -36,6 +38,9 @@ class LeadIntake
         if (! $organization) {
             $name = trim($data['company'] ?? $data['name'] ?? $email ?? $phone);
             // Company-name similarity is never an automatic match. Preserve existing named companies for human review.
+            if ($website && DB::table('organizations')->where('name', $name)->exists()) {
+                $name = mb_substr($name.' ('.($email ?? $phone).')', 0, 190);
+            }
             if (DB::table('organizations')->where('name', $name)->exists()) {
                 throw new \RuntimeException('Company name already exists but contact identity did not resolve uniquely.');
             }

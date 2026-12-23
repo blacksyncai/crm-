@@ -72,6 +72,8 @@ Route::controller(OpportunityController::class)->prefix('opportunities')->group(
     Route::get('list', 'list')->name('admin.workspace.opportunities.list');
 
     Route::put('{id}/stage', 'updateStage')->name('admin.workspace.opportunities.stage');
+    Route::post('{id}/inbound', 'inbound')->whereNumber('id')->name('admin.workspace.opportunities.inbound');
+    Route::post('inbound/bring', 'bringInbound')->name('admin.workspace.opportunities.inbound.bring');
 });
 
 Route::controller(LeadController::class)->prefix('leads')->group(function () {
@@ -376,6 +378,9 @@ Route::controller(RealEstateController::class)->prefix('real-estate')->group(fun
     Route::patch('properties/{id}', 'correct')->whereNumber('id')->name('admin.workspace.real_estate.correct');
     Route::post('properties/{id}/crm', 'saveToCrm')->whereNumber('id')->name('admin.workspace.real_estate.save');
     Route::post('properties/{id}/skip-trace', 'skipTrace')->whereNumber('id')->name('admin.workspace.real_estate.skip');
+    Route::post('lists/quick', 'quickList')->name('admin.workspace.real_estate.lists.quick');
+    Route::get('blacksync-campaigns', 'campaigns')->name('admin.workspace.real_estate.campaigns');
+    Route::post('lists/{list}/campaign', 'listToCampaign')->whereNumber('list')->name('admin.workspace.real_estate.lists.campaign');
     Route::post('lists/{list}/skip-trace', 'skipTraceList')->whereNumber('list')->name('admin.workspace.real_estate.lists.skip');
     Route::post('properties/{id}/task', 'task')->whereNumber('id')->name('admin.workspace.real_estate.task');
     Route::post('properties/{id}/consent', 'consent')->whereNumber('id')->name('admin.workspace.real_estate.consent');

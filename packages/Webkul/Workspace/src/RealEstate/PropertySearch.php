@@ -15,6 +15,19 @@ class PropertySearch
 
     public const LISTING = ['active', 'pending', 'sold', 'withdrawn', 'expired', 'canceled', 'off_market'];
 
+    /**
+     * One-tap lists that need no marking: worked out from what the property records already say.
+     * "Likely high equity" is an estimate: owned 10+ years and worth 1.5x what was paid. Mortgage balances aren't in the data.
+     */
+    public const QUICK = [
+        'absentee' => 'Absentee owners',
+        'high_equity' => 'Likely high equity',
+        'long_owned' => 'Owned 15+ years',
+        'stale' => 'Stale listings (90+ days)',
+        'expired' => 'Expired & withdrawn',
+        'company' => 'Owned by a company',
+    ];
+
     public static function filters(array $in): array
     {
         $num = fn ($key) => isset($in[$key]) && is_numeric($in[$key]) ? (float) $in[$key] : null;
@@ -33,6 +46,8 @@ class PropertySearch
             'list' => isset($in['list']) && is_numeric($in['list']) ? (int) $in['list'] : null,
             'unknown' => ! empty($in['unknown']) ?: null,
             'sample' => ! empty($in['sample']) ?: null,
+            'distress' => isset($in['distress']) && isset(Wholesaling::MARKERS[$in['distress']]) ? $in['distress'] : null,
+            'quick' => in_array($in['quick'] ?? null, array_keys(self::QUICK), true) ? $in['quick'] : null,
         ], fn ($v) => $v !== null && $v !== '');
     }
 
@@ -89,6 +104,19 @@ class PropertySearch
         } elseif (($f['crm'] ?? null) === 'unsaved') {
             $q->whereNull('p.saved_at');
         }
+        if (! empty($f['distress'])) {
+            $q->whereNotNull('p.distress->'.$f['distress']);
+        }
+        match ($f['quick'] ?? null) {
+            'absentee' => $q->where('p.owner_occupied', false),
+            'high_equity' => $q->where('p.last_sale_date', '<=', now()->subYears(10)->toDateString())->where('p.last_sale_price', '>', 0)
+                ->whereRaw('p.est_value >= p.last_sale_price * 1.5'),
+            'long_owned' => $q->where('p.last_sale_date', '<=', now()->subYears(15)->toDateString()),
+            'stale' => $q->where('p.listing_status', 'active')->where('p.listed_at', '<=', now()->subDays(90)->toDateString()),
+            'expired' => $q->whereIn('p.listing_status', ['expired', 'withdrawn', 'canceled']),
+            'company' => $q->where('p.owner_type', 'organization'),
+            default => null,
+        };
         if (! empty($f['list'])) {
             $q->whereExists(fn ($e) => $e->from('re_list_members')->whereColumn('re_list_members.property_id', 'p.id')->where('re_list_members.list_id', $f['list']));
         }

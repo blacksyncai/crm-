@@ -128,11 +128,24 @@ class SkipTrace
         DB::table('persons')->where('id', $personId)->update(['contact_numbers' => json_encode($numbers), 'emails' => json_encode($emails), 'updated_at' => now()]);
     }
 
+    /** US numbers come back as 10 digits; store them as +1… so calling and campaigns can use them. */
+    public static function e164(string $number): string
+    {
+        $digits = preg_replace('/\D/', '', $number);
+
+        return match (true) {
+            strlen($digits) === 10 => '+1'.$digits,
+            strlen($digits) === 11 && $digits[0] === '1' => '+'.$digits,
+            str_starts_with(trim($number), '+') => '+'.$digits,
+            default => $number,
+        };
+    }
+
     protected function store(int $propertyId, array $data, int $userId): array
     {
         $contact = is_array($data['contact'] ?? null) ? $data['contact'] : [];
         $phones = collect(is_array($data['phones'] ?? null) ? $data['phones'] : [])->filter(fn ($p) => is_array($p) && ! empty($p['number']))
-            ->map(fn ($p) => ['number' => (string) $p['number'], 'type' => ($p['type'] ?? '') === 'landline' ? 'landline' : 'mobile', 'dnc' => (bool) ($p['dnc'] ?? false)])
+            ->map(fn ($p) => ['number' => self::e164((string) $p['number']), 'type' => ($p['type'] ?? '') === 'landline' ? 'landline' : 'mobile', 'dnc' => (bool) ($p['dnc'] ?? false)])
             ->sortBy(fn ($p) => [$p['dnc'] ? 1 : 0, $p['type'] === 'mobile' ? 0 : 1])->values()->all();
         $mailing = array_filter(['address' => $contact['mailingAddress'] ?? null, 'city' => $contact['mailingCity'] ?? null, 'state' => $contact['mailingState'] ?? null, 'zip' => $contact['mailingZip'] ?? null]);
         $found = (bool) ($data['found'] ?? false);

@@ -238,6 +238,42 @@ function boot() {
     renderRows(true);
   }
   $('[data-re-more]').addEventListener('click', loadRows);
+  // One-tap lists: a chip filters the map and list; "Save as a list" keeps every match (not just this view).
+  const quickBox = $('[data-re-quick]');
+  const quickNote = $('[data-re-quick-note]');
+  const QUICK_HINT: Record<string, string> = {
+    high_equity: 'Estimate: owned 10+ years and now worth 1.5x the purchase price. Loan balances aren\'t in the data.',
+    pre_foreclosure: 'Only properties you marked or imported. Free sources don\'t publish pre-foreclosure notices.',
+    tax_delinquent: 'Only properties you marked or imported (county lists).', probate: 'Only properties you marked or imported.',
+    vacant: 'Only properties you marked or imported.', code_violation: 'Only properties you marked or imported.',
+    foreclosure: 'Marked automatically when you pull Foreclosures from Realtor.com.',
+  };
+  quickBox?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-quick],[data-distress]');
+    if (!btn) return;
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    quickBox.querySelectorAll('[aria-pressed]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    (filtersForm.elements.namedItem('quick') as HTMLInputElement).value = on && btn.dataset.quick ? btn.dataset.quick : '';
+    (filtersForm.elements.namedItem('distress') as HTMLInputElement).value = on && btn.dataset.distress ? btn.dataset.distress : '';
+    if (on) btn.setAttribute('aria-pressed', 'true');
+    const key = btn.dataset.quick || btn.dataset.distress || '';
+    quickNote.hidden = !on;
+    quickNote.innerHTML = on ? `${esc(QUICK_HINT[key] || 'From the property records you\'ve pulled.')}${cfg.can.edit ? ' <button type="button" class="ws-btn is-sm" data-re-quick-save>Save all as a list</button>' : ''}` : '';
+    search();
+  });
+  quickNote?.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-re-quick-save]');
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const p = Object.fromEntries(new FormData(filtersForm).entries());
+      const d = await api('POST', cfg.routes.quickList, { filters: { ...p, type: new FormData(filtersForm).getAll('type[]'), listing: new FormData(filtersForm).getAll('listing[]') } });
+      refreshListOptions(d.lists);
+      toast(`Saved "${d.name}": ${Number(d.added).toLocaleString()} properties. Skip trace it or send it to a BlackSync campaign below the filters.`);
+    } catch (err: any) { toast(err.message, true); }
+    btn.disabled = false;
+  });
+  filtersForm.addEventListener('reset', () => { quickBox?.querySelectorAll('[aria-pressed]').forEach((b) => b.setAttribute('aria-pressed', 'false')); if (quickNote) quickNote.hidden = true; });
   filtersForm.addEventListener('change', debounce(search, 200));
   filtersForm.addEventListener('input', debounce(search, 500));
   filtersForm.addEventListener('reset', () => setTimeout(search, 0));
@@ -462,6 +498,9 @@ function boot() {
       ${cfg.wholesaling && p.motivation ? `<section class="re-sec"><h3>Seller motivation <strong class="re-band ${p.motivation.score >= 40 ? 'is-high' : p.motivation.score >= 15 ? 'is-medium' : 'is-low'}">${p.motivation.score}</strong></h3>
         ${p.motivation.reasons.length ? `<ul class="re-motivation">${p.motivation.reasons.map((r: any) => `<li>+${r.points} ${esc(r.text)}</li>`).join('')}</ul>` : '<p class="re-muted-line">No distress markers yet. Tick what you know; lists it is on count too (3 or more lists = stacked).</p>'}
         ${cfg.can.edit ? `<div class="re-distress">${cfg.wholesaling.markers.map((m: any) => `<label class="${p.motivation.markers.includes(m.key) ? 'is-on' : ''}"><input type="checkbox" data-distress="${m.key}" ${p.motivation.markers.includes(m.key) ? 'checked' : ''}>${esc(m.label)}</label>`).join('')}</div>` : ''}</section>` : ''}
+      ${p.offer ? `<section class="re-sec re-offer"><h3>Offer</h3>
+        <div class="re-offer-grid"><div><small>ARV</small><b>${money(p.offer.arv)}</b></div><div><small>Max offer (70%)</small><b>${money(p.offer.max_offer)}</b></div><div><small>Open at</small><b>${money(p.offer.opening_offer)}</b></div></div>
+        <p class="re-muted-line">${esc(p.offer.arv_basis)}. ${esc(p.offer.note)}</p></section>` : ''}
       ${cfg.can.owners && !p.sample ? `<section class="re-sec re-skip" data-re-skip><h3>Owner phone & email</h3>
         <p class="re-muted-line">Checks what you already have first (free). A paid DataSkip lookup only runs if you choose it.</p>
         <button type="button" class="ws-btn is-sm" data-skip-free>Find owner phone</button><div data-skip-out></div></section>` : ''}
@@ -494,7 +533,7 @@ function boot() {
 
   function skipHtml(r: any) {
     if (!r || !r.found) return '<p class="re-muted-line">No phone or email found.</p>';
-    const phones = (r.phones || []).map((ph: any) => `<li class="${ph.dnc ? 'is-dnc' : ''}"><a href="tel:${esc(ph.number)}">${esc(String(ph.number).replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3'))}</a> <small>${ph.type === 'landline' ? 'Landline' : 'Mobile'}</small>${ph.dnc ? ' <strong class="re-dnc" title="On the Do Not Call registry">Do not call</strong>' : ''}</li>`).join('');
+    const phones = (r.phones || []).map((ph: any) => `<li class="${ph.dnc ? 'is-dnc' : ''}"><a href="tel:${esc(ph.number)}">${esc(String(ph.number).replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3').replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3'))}</a> <small>${ph.type === 'landline' ? 'Landline' : 'Mobile'}</small>${ph.dnc ? ' <strong class="re-dnc" title="On the Do Not Call registry">Do not call</strong>' : ''}</li>`).join('');
     const mail = r.mailing && r.mailing.address ? `<p><small>Mailing address: ${esc([r.mailing.address, r.mailing.city, r.mailing.state, r.mailing.zip].filter(Boolean).join(', '))}</small></p>` : '';
     return `<div class="re-skip-res"><p><strong>${esc(r.owner_name || 'Owner')}</strong> <span class="re-src">${esc(r.source_label)}</span></p>
       ${phones ? `<ul class="re-phones">${phones}</ul>` : '<p class="re-muted-line">No phone numbers.</p>'}
@@ -668,6 +707,14 @@ function boot() {
       div.innerHTML = 'Export: ' + lists.map((l) => `<a href="${url('listExport', { list: l.id })}">${esc(l.name)}</a>`).join(', ') + (lists.some((l) => l.sample) ? ' <small>(sample rows are left out)</small>' : '');
       filtersForm.append(div);
     }
+    $('[data-re-list-campaign]')?.replaceWith();
+    if (cfg.skipTrace && cfg.can.owners && cfg.can.edit && lists.some((l) => !l.sample && l.members)) {
+      const div = document.createElement('div');
+      div.className = 're-list-links'; div.dataset.reListCampaign = '';
+      div.innerHTML = 'Send to BlackSync campaign: ' + lists.filter((l) => !l.sample && l.members).map((l) => `<a href="#" data-campaign-list="${l.id}">${esc(l.name)}</a>`).join(', ');
+      div.querySelectorAll<HTMLElement>('[data-campaign-list]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); sendToCampaign(a.dataset.campaignList!); }));
+      filtersForm.append(div);
+    }
     const oldSkip = $('[data-re-list-skip]');
     if (oldSkip) oldSkip.outerHTML = '';
     if (cfg.skipTrace && cfg.can.owners && cfg.can.edit && lists.some((l) => !l.sample && l.members)) {
@@ -715,6 +762,29 @@ function boot() {
 
   // ── Dialogs ──
   const dialog = $<HTMLDialogElement>('[data-re-dialog]');
+  async function sendToCampaign(listId: string) {
+    let camps: any;
+    try { camps = await api('GET', cfg.routes.campaigns); } catch (err: any) { toast(err.message, true); return; }
+    if (!camps.connected) { toast('Connect the BlackSync account in Settings → Connections first.', true); return; }
+    if (!camps.campaigns.length) { toast('No paused or draft campaign in BlackSync. Create one there (leave it paused), then try again.', true); return; }
+    const pick = await formDialog('Send to a BlackSync campaign', `<p>The owners go into a <strong>paused</strong> campaign. Nothing calls until you start it in BlackSync.</p>
+      <label>Campaign<select name="campaign_id">${camps.campaigns.map((c: any) => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.status)})</option>`).join('')}</select></label>`, 'Check the list');
+    if (!pick) return;
+    const campaign_id = String(pick.get('campaign_id'));
+    let pre: any;
+    try { pre = (await api('POST', url('listCampaign', { list: listId }), { campaign_id })).preview; } catch (err: any) { toast(err.message, true); return; }
+    const go = await formDialog('Add these owners?', `<ul class="re-plain">
+        <li><strong>${pre.in_crm}</strong> already in the CRM</li>
+        <li><strong>${pre.new_contacts}</strong> skip-traced owners become CRM contacts first</li>
+        <li><strong>${pre.no_number}</strong> have no callable number yet (skip trace the list first)</li></ul>
+      <p>Up to ${pre.max} at a time go to <strong>${esc(pre.campaign)}</strong>. Do Not Call numbers are never dialed, and contacts BlackSync already called or suppressed are skipped. The campaign stays paused.</p>`, 'Add to campaign');
+    if (!go) return;
+    try {
+      const d = await api('POST', url('listCampaign', { list: listId }), { campaign_id, confirmed: true });
+      const skipped = Object.entries(d.skipped || {}).map(([why, n]) => `${n} ${why.toLowerCase()}`).join('; ');
+      toast(`${d.added} added to the paused campaign.${skipped ? ' Skipped: ' + skipped + '.' : ''}`);
+    } catch (err: any) { toast(err.message, true); }
+  }
   function formDialog(title: string, body: string, ok: string): Promise<FormData | null> {
     const form = $<HTMLFormElement>('[data-re-dialog-body]');
     form.innerHTML = `<h2>${esc(title)}</h2>${body}<menu><button value="cancel" class="ws-btn is-ghost is-sm" formnovalidate>Cancel</button><button value="ok" class="ws-btn is-primary is-sm">${esc(ok)}</button></menu>`;

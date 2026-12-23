@@ -21,11 +21,14 @@ class CampaignEnrollment
 
     public function preview(Connection $connection, $person, string $campaign): array
     {
-        $phone = ContactIdentity::phone(collect($person->contact_numbers ?? [])->pluck('value')->first());
+        // Numbers on the Do Not Call registry (labelled "dnc" by skip tracing) are never the number a campaign dials.
+        $numbers = collect($person->contact_numbers ?? []);
+        $callable = $numbers->reject(fn ($n) => str_contains(strtolower((string) ($n['label'] ?? '')), 'dnc'));
+        $phone = ContactIdentity::phone($callable->pluck('value')->first());
         $email = ContactIdentity::email(collect($person->emails ?? [])->pluck('value')->first());
         $row = ['person_id' => $person->id, 'name' => $person->name, 'phone' => $phone, 'email' => $email, 'company' => $person->organization?->name, 'eligible' => false, 'reason' => null, 'external_id' => null];
         if (! $phone) {
-            $row['reason'] = 'A verified E.164 phone number is required';
+            $row['reason'] = $numbers->isNotEmpty() && $callable->isEmpty() ? 'Only Do Not Call numbers on file' : 'A verified E.164 phone number is required';
 
             return $row;
         }

@@ -3,6 +3,9 @@
 
 @php
     $canEdit = bouncer()->hasPermission('workspace.edit');
+    $isInbound = (int) (\Webkul\Workspace\Platform\InboundBoard::pipeline()?->id) === (int) $pipeline->id;
+    $inboundMain = $isInbound ? \Webkul\Workspace\Platform\InboundBoard::main() : null;
+    $inboundStrays = $isInbound && $canEdit ? \Webkul\Workspace\Platform\InboundBoard::strays()->count() : 0;
 @endphp
 
 @section('title', trans('workspace::app.opportunities.title', ['pipeline' => $pipeline->name]))
@@ -33,6 +36,14 @@
     </div>
 
     @include('workspace::opportunities._filters')
+    @if($isInbound)
+        <div class="ws-inbound-note">
+            <p><strong>Website leads only.</strong> Every website form lands in New inbound lead. When a lead is ready, use <em>To pipeline</em> to move it into {{ $inboundMain?->name ?? 'the main pipeline' }}, or <em>Close</em> it.</p>
+            @if($inboundStrays)
+                <form method="POST" action="{{ route('admin.workspace.opportunities.inbound.bring') }}" onsubmit="return confirm('Move {{ $inboundStrays }} untouched website {{ $inboundStrays === 1 ? 'lead' : 'leads' }} from {{ $inboundMain?->name }} onto this board?')">@csrf<button type="submit" class="ws-btn is-sm">Bring in {{ $inboundStrays }} website {{ $inboundStrays === 1 ? 'lead' : 'leads' }} still in {{ $inboundMain?->name }}</button></form>
+            @endif
+        </div>
+    @endif
 
     <div class="ws-summary">
         <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.count')</span><strong>{{ number_format($totals['count']) }}</strong></div>
@@ -100,6 +111,10 @@
                                     @if($phone)<button type="button" class="ws-card-action is-call" data-ws-phone-dial="{{ $organization->id }}" data-number="{{ $phone }}" title="Call {{ $lead->person?->name }} at {{ $phone }}">@include('workspace::partials.icon',['name'=>'phone','size'=>15])<span>Call</span></button>@else<span class="ws-card-action is-disabled" title="Add a phone number to this contact">@include('workspace::partials.icon',['name'=>'phone','size'=>15])<span>Call</span></span>@endif
                                     @if(\Webkul\Workspace\Services\Presenter::first($lead->person?->emails))<a class="ws-card-action" title="Email {{ $lead->person?->name }}" href="{{ route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>'email']) }}">@include('workspace::partials.icon',['name'=>'mail','size'=>15])<span>Email</span></a>@endif
                                     @foreach(['meeting'=>['calendar','Schedule meeting'],'note'=>['note','Add note'],'lunch'=>['task','Create task']] as $action=>[$icon,$label])<a class="ws-card-action is-icon" aria-label="{{ $label }}" title="{{ $label }}" href="{{ $action==='meeting' ? route('admin.workspace.calendar.index',['organization_id'=>$organization->id]) : route('admin.workspace.leads.view',[$organization->id,'opportunity'=>$lead->id,'compose'=>$action]) }}">@include('workspace::partials.icon',['name'=>$icon,'size'=>15])</a>@endforeach
+                                    @endif
+                                    @if($canEdit && $isInbound && ! in_array($stage->code, ['won', 'lost']))
+                                    <form method="POST" action="{{ route('admin.workspace.opportunities.inbound', $lead->id) }}" class="ws-inline-form">@csrf<input type="hidden" name="to" value="main"><button type="submit" class="ws-card-action" title="Move into {{ $inboundMain?->name ?? 'the main pipeline' }}">@include('workspace::partials.icon',['name'=>'chevrons-right','size'=>15])<span>To pipeline</span></button></form>
+                                    <form method="POST" action="{{ route('admin.workspace.opportunities.inbound', $lead->id) }}" class="ws-inline-form" onsubmit="return confirm('Close this inbound lead?')">@csrf<input type="hidden" name="to" value="close"><button type="submit" class="ws-card-action" title="Close this lead"><span>Close</span></button></form>
                                     @endif
                                     @if($canEdit)
                                     <label class="ws-card-action is-icon ws-card-move" title="Move to another stage">@include('workspace::partials.icon',['name'=>'chevrons-right','size'=>15])<select data-ws-move aria-label="Move {{ $heading }} to stage">@foreach($columns as $option)<option value="{{ $option['stage']->id }}" @selected($option['stage']->id === $stage->id)>{{ $option['stage']->name }}</option>@endforeach</select></label>

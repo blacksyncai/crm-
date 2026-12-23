@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Webkul\Lead\Models\Lead;
 use Webkul\Workspace\Jobs\ProcessExternalEvent;
 use Webkul\Workspace\Platform\EventInbox;
+use Webkul\Workspace\Platform\InboundBoard;
 use Webkul\Workspace\Platform\WebsiteForms;
 
 uses(DatabaseTransactions::class);
@@ -39,15 +40,63 @@ it('adds a repeat submission from the same phone to the existing lead', function
     }
 });
 
-it('holds a submission whose phone matches several contacts, says why, and keeps the connection healthy', function () {
+it('lands a submission whose phone matches several contacts on the Inbound board, on the newest contact', function () {
     $connection = app(WebsiteForms::class)->connection(getDefaultAdmin()->id);
-    foreach (['One', 'Two'] as $n) {
-        DB::table('persons')->insert(['name' => 'Shared Phone '.$n, 'contact_numbers' => json_encode([['value' => '+15550008888', 'label' => 'work']]), 'emails' => json_encode([]), 'user_id' => getDefaultAdmin()->id, 'created_at' => now(), 'updated_at' => now()]);
+    $ids = [];
+    foreach (['One', 'Two'] as $i => $n) {
+        $ids[] = DB::table('persons')->insertGetId(['name' => 'Shared Phone '.$n, 'contact_numbers' => json_encode([['value' => '+15550008888', 'label' => 'work']]), 'emails' => json_encode([]), 'user_id' => getDefaultAdmin()->id, 'created_at' => now(), 'updated_at' => now()->addMinutes($i)]);
     }
     $event = app(EventInbox::class)->receive($connection, 'mail:shared-phone', 'website_form', ['name' => 'Someone', 'phone' => '+15550008888', 'email_id' => 991]);
     (new ProcessExternalEvent($event->id))->handle(app(EventInbox::class));
-    expect($event->refresh()->status)->toBe('retry')->and($event->error)->toContain('Multiple matching contacts')
+    expect($event->refresh()->status)->toBe('processed', (string) $event->error);
+    $board = InboundBoard::pipeline();
+    $deal = DB::table('leads')->where('person_id', $ids[1])->where('lead_pipeline_id', $board->id)->first();
+    expect($deal)->not->toBeNull()
+        ->and(DB::table('lead_pipeline_stages')->where('id', $deal->lead_pipeline_stage_id)->value('name'))->toBe('New inbound lead');
+});
+
+it('holds a submission with no usable contact, says why, and keeps the connection healthy', function () {
+    $connection = app(WebsiteForms::class)->connection(getDefaultAdmin()->id);
+    $event = app(EventInbox::class)->receive($connection, 'mail:no-contact', 'website_form', ['name' => 'Someone', 'phone' => 'call me', 'email_id' => 992]);
+    (new ProcessExternalEvent($event->id))->handle(app(EventInbox::class));
+    expect($event->refresh()->status)->toBe('retry')->and($event->error)->toContain('valid email or E.164 phone')
         ->and(DB::table('workspace_connections')->where('id', $connection->id)->value('status'))->toBe('connected');
+});
+
+it('puts a website lead that is already a contact in the main pipeline on the Inbound board too, then moves it on or closes it', function () {
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $connection = app(WebsiteForms::class)->connection(getDefaultAdmin()->id);
+    $inbox = app(EventInbox::class);
+    $email = uniqid('dup').'@example.test';
+    $first = $inbox->receive($connection, 'mail:dup-1', 'website_form', ['name' => 'Dup Lead', 'email' => $email, 'company' => 'Dup Co '.uniqid(), 'email_id' => 993]);
+    $inbox->process($first->id);
+    $board = InboundBoard::pipeline();
+    $deal = DB::table('leads')->where('lead_pipeline_id', $board->id)->where('title', 'like', 'Dup Co%')->first();
+    expect($deal)->not->toBeNull();
+
+    $this->get(route('admin.workspace.opportunities.index', ['pipeline' => $board->id]))->assertOk()->assertSee('Website leads only')->assertSee('To pipeline');
+    $this->post(route('admin.workspace.opportunities.inbound', $deal->id), ['to' => 'main'])->assertRedirect();
+    $main = InboundBoard::main();
+    expect((int) DB::table('leads')->where('id', $deal->id)->value('lead_pipeline_id'))->toBe((int) $main->id);
+    $this->post(route('admin.workspace.opportunities.inbound', $deal->id), ['to' => 'close'])->assertStatus(422);
+
+    // The same person fills the form again: they're in the main pipeline now, and still land on the board.
+    $second = $inbox->receive($connection, 'mail:dup-2', 'website_form', ['name' => 'Dup Lead', 'email' => $email, 'email_id' => 994]);
+    $inbox->process($second->id);
+    $again = DB::table('leads')->where('lead_pipeline_id', $board->id)->where('person_id', $deal->person_id)->first();
+    expect($again)->not->toBeNull();
+    $this->postJson(route('admin.workspace.opportunities.inbound', $again->id), ['to' => 'close'])->assertOk();
+    expect(DB::table('lead_pipeline_stages')->where('id', DB::table('leads')->where('id', $again->id)->value('lead_pipeline_stage_id'))->value('code'))->toBe('lost');
+});
+
+it('routes website connections to the Inbound board and keeps the earlier pipeline on record', function () {
+    $connection = app(WebsiteForms::class)->connection(getDefaultAdmin()->id);
+    $main = InboundBoard::main();
+    DB::table('workspace_connections')->where('id', $connection->id)->update(['data' => json_encode(['via' => 'mail', 'pipeline_id' => $main->id])]);
+    expect(InboundBoard::route())->toBeGreaterThanOrEqual(1);
+    $data = json_decode(DB::table('workspace_connections')->where('id', $connection->id)->value('data'), true);
+    expect($data['pipeline_id'])->toBe(InboundBoard::pipeline()->id)->and($data['previous_pipeline']['pipeline_id'])->toBe($main->id);
+    expect(DB::table('lead_pipelines')->where('id', InboundBoard::pipeline()->id)->value('is_default'))->toBe(0);
 });
 
 it('renders a page for the Jarvis shell without a second Jarvis', function () {

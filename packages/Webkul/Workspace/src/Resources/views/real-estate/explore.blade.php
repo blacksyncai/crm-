@@ -42,9 +42,15 @@
                     <label class="re-check"><input type="checkbox" name="absentee" value="1"> Absentee owner (reported)</label>
                     <label class="re-check"><input type="checkbox" name="unknown" value="1"> Include properties where a filtered value is unknown</label>
                     <label class="re-check" data-re-sample-toggle hidden><input type="checkbox" name="sample" value="1"> Show sample data instead of real data</label>
+                    <input type="hidden" name="quick"><input type="hidden" name="distress">
                     <div class="re-filter-actions"><button type="reset" class="ws-btn is-ghost is-sm">Clear</button></div>
                 </form>
             </details>
+            <div class="re-quick" data-re-quick role="group" aria-label="One-tap lists">
+                @foreach(\Webkul\Workspace\RealEstate\PropertySearch::QUICK as $key => $label)<button type="button" data-quick="{{ $key }}" aria-pressed="false">{{ $label }}</button>@endforeach
+                @if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())@foreach(\Webkul\Workspace\RealEstate\Wholesaling::MARKERS as $key => $marker)<button type="button" data-distress="{{ $key }}" aria-pressed="false">{{ $marker['label'] }}</button>@endforeach @endif
+                <p class="re-quick-note" data-re-quick-note hidden></p>
+            </div>
             <div class="re-list-head"><strong data-re-count>0</strong> <span>in view</span>
                 <select data-re-sort aria-label="Sort">@if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())<option value="motivation">Most motivated</option>@endif<option value="address">Address</option><option value="value">Price</option><option value="last_sale">Longest owned</option></select>
             </div>
