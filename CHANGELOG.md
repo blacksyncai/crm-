@@ -4,6 +4,12 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Wholesaling for real estate workspaces (hidden in every other workspace; Real Estate › Property data has the on/off switch):
+  - Cash buyers with buy boxes (zips, states, property types, price range, funding) and a reliability score that drops when a buyer backs out.
+  - Wholesale deals: a Wholesaling pipeline (New seller lead → Contacted → Appointment → Offer made → Under contract → Dispositions → Assigned → Closed), contract terms with the assignment fee, and a 48-hour due-diligence countdown that starts when a deal reaches Under contract.
+  - Deals in Dispositions list matched buyers, ranked by zip, property type, price and state. A deal blast puts one draft per buyer in Inbox › Jarvis drafts; nothing is sent.
+  - Seller motivation on the map: distress markers (pre-foreclosure, tax delinquent, probate, vacant, code violation) and list stacking (3+ lists), with a "Most motivated" sort.
+  - Matching and motivation follow InsulaCRM (MIT license).
 * [feature] Email memory on every lead, including leads moved over from an old CRM: the synced mailbox and calendar are searched by the contacts' addresses, their company domain and their names, and the lead file shows who reached out first, replies, meetings, proposals, the last email and how long it has been quiet. Jarvis reads it when he answers, briefs or drafts (new "email history" tool). Only your own mailbox counts; nothing is sent.
 * [feature] Suggested stage moves: from each lead's emails and meetings Jarvis suggests where its deal belongs (contacted, replied, meeting booked or held, proposal sent), shows the dated evidence, and moves nothing until you approve, one by one, from the lead file, or all at once under Pipeline › Suggested moves. Only forward, never into or out of won/lost, and "Not right" hides a suggestion until new mail arrives.
 * [feature] Inbound or outbound for every lead, worked out from its first touch (website form, booking, inbound or outbound call, who emailed first): tabs with counts on Leads, a filter on the pipeline board and a chip on the lead file.

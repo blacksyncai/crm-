@@ -27,6 +27,7 @@ use Webkul\Workspace\RealEstate\Providers\Registry;
 use Webkul\Workspace\RealEstate\Providers\RentCast;
 use Webkul\Workspace\RealEstate\SampleData;
 use Webkul\Workspace\RealEstate\Underwriting;
+use Webkul\Workspace\RealEstate\Wholesaling;
 
 /**
  * Real Estate workspace: map search, property profiles, lists, deal analysis and outreach drafts, all inside the CRM.
@@ -63,6 +64,7 @@ class RealEstateController extends Controller
                 'can' => $this->can(),
                 'types' => PropertySearch::TYPES,
                 'listing' => PropertySearch::LISTING,
+                'wholesaling' => Wholesaling::enabled() ? ['markers' => collect(Wholesaling::MARKERS)->map(fn ($m, $k) => ['key' => $k] + $m)->values(), 'stacked' => Wholesaling::STACKED, 'mark' => route('admin.workspace.real_estate.distress')] : null,
             ],
         ]);
     }
@@ -89,7 +91,8 @@ class RealEstateController extends Controller
 
     public function settings()
     {
-        return view('workspace::real-estate.settings', ['providers' => Registry::status(), 'presets' => Pipelines::PRESETS,
+        return view('workspace::real-estate.settings', ['providers' => Registry::status(), 'presets' => array_filter(Pipelines::PRESETS, fn ($p) => empty($p['wholesale']) || Wholesaling::enabled()),
+            'wholesaling' => Wholesaling::enabled(),
             'installed' => DB::table('lead_pipelines')->pluck('name')->map(fn ($n) => mb_strtolower($n))->all(),
             'usage' => DB::table('re_provider_usage')->where('created_at', '>=', now()->startOfMonth())->selectRaw('provider, status, SUM(units) as units, COUNT(*) as calls')->groupBy('provider', 'status')->get(),
             'sample' => DB::table('re_properties')->where('is_demo', true)->count()]);
@@ -515,13 +518,16 @@ class RealEstateController extends Controller
     {
         $data = request()->validate(['ids' => 'required|array|max:5000', 'ids.*' => 'integer']);
         $removed = DB::table('re_list_members')->where('list_id', $list)->whereIn('property_id', $data['ids'])->delete();
+        Wholesaling::recompute($data['ids']);
 
         return response()->json(['removed' => $removed, 'lists' => $this->listRows()]);
     }
 
     public function deleteList(int $list)
     {
+        $members = DB::table('re_list_members')->where('list_id', $list)->pluck('property_id');
         DB::table('re_lists')->where('id', $list)->delete();
+        Wholesaling::recompute($members);
 
         return response()->json(['lists' => $this->listRows()]);
     }
@@ -645,6 +651,7 @@ class RealEstateController extends Controller
 
     public function installPipeline(string $preset)
     {
+        abort_if(! empty(Pipelines::PRESETS[$preset]['wholesale']) && ! Wholesaling::enabled(), 404);
         $pipeline = app(Pipelines::class)->install($preset);
 
         return back()->with('success', "Pipeline “{$pipeline->name}” is ready.");
@@ -718,12 +725,13 @@ class RealEstateController extends Controller
 
     protected function rows(array $filters): array
     {
-        $sort = in_array(request('sort'), ['value', 'last_sale', 'address', 'score'], true) ? request('sort') : 'address';
+        $sort = in_array(request('sort'), ['value', 'last_sale', 'address', 'score', 'motivation'], true) ? request('sort') : 'address';
         $offset = max(0, (int) base64_decode((string) request('cursor', ''), true));
         $q = PropertySearch::query($filters);
         match ($sort) {
             'value' => $q->orderByRaw('COALESCE(p.list_price, p.est_value) IS NULL, COALESCE(p.list_price, p.est_value) DESC'),
             'last_sale' => $q->orderByRaw('p.last_sale_date IS NULL, p.last_sale_date ASC'),
+            'motivation' => $q->orderByDesc('p.motivation')->orderByDesc('p.list_count'),
             default => $q->orderBy('p.address_line'),
         };
         $rows = $q->orderBy('p.id')->offset($offset)->limit(self::PAGE + 1)->get(['p.*']);
@@ -734,6 +742,7 @@ class RealEstateController extends Controller
             'sqft' => $p->sqft, 'value' => $p->list_price ?: $p->est_value, 'value_kind' => $p->list_price ? 'asking' : ($p->est_value ? 'estimate' : null),
             'last_sale_date' => $p->last_sale_date, 'last_sale_price' => $p->last_sale_price, 'listing' => $p->listing_status, 'saved' => (bool) $p->saved_at,
             'sample' => (bool) $p->is_demo, 'lat' => $p->lat !== null ? (float) $p->lat : null, 'lng' => $p->lng !== null ? (float) $p->lng : null,
+            'motivation' => (int) ($p->motivation ?? 0), 'list_count' => (int) ($p->list_count ?? 0),
         ] + Arr::only(OpportunityScore::score($p), ['score', 'band']))->values(), 'next_cursor' => $more ? base64_encode((string) ($offset + self::PAGE)) : null];
     }
 
@@ -753,6 +762,7 @@ class RealEstateController extends Controller
         foreach ($rows->chunk(500) as $chunk) {
             DB::table('re_list_members')->insert($chunk->all());
         }
+        Wholesaling::recompute($rows->pluck('property_id'));
 
         return $rows->count();
     }
@@ -818,6 +828,7 @@ class RealEstateController extends Controller
                 'note' => 'Sales are recorded sale events with a reported price. Transfers without a price are not counted as sales. Reported loan amounts are original principal, not current balance.'],
             'equity' => ['value' => null, 'note' => 'Unknown: no loan balance data is connected. The value change since the last sale is not equity.'],
             'score' => OpportunityScore::score($p),
+            'motivation' => Wholesaling::enabled() ? Wholesaling::motivation(json_decode((string) ($p->distress ?? ''), true) ?: [], (int) ($p->list_count ?? 0)) : null,
             'comps' => $this->comps($p->id),
             'crm' => ['saved' => (bool) $p->saved_at, 'company_id' => $p->organization_id, 'person_id' => $p->person_id, 'opportunity_id' => $p->opportunity_id,
                 'company_url' => $p->organization_id ? route('admin.workspace.leads.view', $p->organization_id) : null,

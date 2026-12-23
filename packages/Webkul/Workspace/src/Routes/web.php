@@ -43,6 +43,7 @@ use Webkul\Workspace\Http\Controllers\SmartViewController;
 use Webkul\Workspace\Http\Controllers\StageSuggestionController;
 use Webkul\Workspace\Http\Controllers\TaskController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
+use Webkul\Workspace\Http\Controllers\WholesaleController;
 use Webkul\Workspace\Tenancy\BillingController;
 
 Route::get('', [CommunicationCenterController::class, 'index'])->name('admin.workspace.inbox.index');
@@ -386,4 +387,17 @@ Route::controller(RealEstateController::class)->prefix('real-estate')->group(fun
     Route::post('pipelines/{preset}', 'installPipeline')->name('admin.workspace.real_estate.pipelines.install');
     Route::post('sample', 'loadSample')->name('admin.workspace.real_estate.sample.load');
     Route::delete('sample', 'removeSample')->name('admin.workspace.real_estate.sample.remove');
+});
+
+// Wholesaling, inside real estate workspaces only (404 elsewhere).
+Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->group(function () {
+    Route::get('', 'deals')->name('admin.workspace.real_estate.wholesale');
+    Route::post('deals/{id}/terms', 'saveTerms')->whereNumber('id')->name('admin.workspace.real_estate.wholesale.terms');
+    Route::post('deals/{id}/buyers/{buyer}', 'buyerStatus')->whereNumber(['id', 'buyer'])->name('admin.workspace.real_estate.wholesale.buyer_status');
+    Route::post('deals/{id}/blast', 'blast')->whereNumber('id')->name('admin.workspace.real_estate.wholesale.blast');
+    Route::get('buyers', 'buyers')->name('admin.workspace.real_estate.buyers');
+    Route::post('buyers', 'storeBuyer')->name('admin.workspace.real_estate.buyers.store');
+    Route::put('buyers/{buyer}', 'updateBuyer')->whereNumber('buyer')->name('admin.workspace.real_estate.buyers.update');
+    Route::post('distress', 'mark')->name('admin.workspace.real_estate.distress');
+    Route::post('switch', 'toggle')->name('admin.workspace.real_estate.wholesale.switch');
 });

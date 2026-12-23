@@ -46,7 +46,7 @@
                 </form>
             </details>
             <div class="re-list-head"><strong data-re-count>0</strong> <span>in view</span>
-                <select data-re-sort aria-label="Sort"><option value="address">Address</option><option value="value">Price</option><option value="last_sale">Longest owned</option></select>
+                <select data-re-sort aria-label="Sort">@if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())<option value="motivation">Most motivated</option>@endif<option value="address">Address</option><option value="value">Price</option><option value="last_sale">Longest owned</option></select>
             </div>
             <ol class="re-rows" data-re-rows aria-label="Properties"></ol>
             <button type="button" class="ws-btn is-sm re-more" data-re-more hidden>Load more</button>
@@ -72,6 +72,7 @@
                 <strong data-re-selected-count></strong>
                 <button type="button" class="ws-btn is-sm" data-re-sel="list">Add to list</button>
                 <button type="button" class="ws-btn is-sm" data-re-sel="outreach">Outreach preview</button>
+                @if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())<button type="button" class="ws-btn is-sm" data-re-sel="distress">Mark distress</button>@endif
                 <button type="button" class="ws-btn is-ghost is-sm" data-re-sel="clear">Clear</button>
             </div>
         </section>

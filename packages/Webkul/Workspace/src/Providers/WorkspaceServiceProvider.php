@@ -58,6 +58,7 @@ use Webkul\Workspace\Http\Middleware\UserTimezone;
 use Webkul\Workspace\Models\InvitationProxy;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Platform\RecordObserver;
+use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
@@ -229,6 +230,8 @@ class WorkspaceServiceProvider extends ServiceProvider
     protected function bootTenancy(): void
     {
         $tenancy = $this->app->make(Tenancy::class);
+        // Wholesaling: a deal reaching Under contract starts its due-diligence clock.
+        Event::listen('lead.update.after', fn ($lead) => rescue(fn () => Wholesaling::onDealUpdated($lead), null, false));
         Event::listen(Login::class, fn () => request()->hasSession() ? request()->session()->put(TenantSession::KEY, $tenancy->key()) : null);
         // Long-lived processes must never carry one request's workspace into the next.
         $this->app->terminating(fn () => $tenancy->activateMain());

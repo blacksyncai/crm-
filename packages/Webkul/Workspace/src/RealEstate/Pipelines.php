@@ -11,6 +11,8 @@ class Pipelines
     public const PRESETS = [
         'acquisitions' => ['name' => 'Acquisitions', 'stages' => ['New', 'Contacted', 'Qualified', 'Offer', 'Under Contract']],
         'listings' => ['name' => 'Listings', 'stages' => ['New', 'Contacted', 'Appointment', 'Listing Signed']],
+        // Wholesaling workspaces only (see Wholesaling::enabled); "Closed" and "Lost" are added below.
+        'wholesaling' => ['name' => 'Wholesaling', 'stages' => ['New seller lead', 'Contacted', 'Appointment', 'Offer made', 'Under contract', 'Dispositions', 'Assigned'], 'wholesale' => true],
     ];
 
     public function install(string $preset): object

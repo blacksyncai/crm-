@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import '../css/real-estate.css';
 
 type Point = { id: number; lat: number; lng: number; value: number | null; listing: string | null; saved: boolean; score: number; band: string; years_held: number | null; boundary: any };
-type Row = { id: number; address: string; type: string | null; beds: number | null; baths: number | null; sqft: number | null; value: number | null; value_kind: string | null; last_sale_date: string | null; last_sale_price: number | null; listing: string | null; saved: boolean; sample: boolean; lat: number | null; lng: number | null; score: number; band: string };
+type Row = { id: number; address: string; type: string | null; beds: number | null; baths: number | null; sqft: number | null; value: number | null; value_kind: string | null; last_sale_date: string | null; last_sale_price: number | null; listing: string | null; saved: boolean; sample: boolean; lat: number | null; lng: number | null; score: number; band: string; motivation?: number; list_count?: number };
 type Config = any;
 
 const root = document.querySelector<HTMLElement>('[data-re-explore]');
@@ -337,7 +337,7 @@ function boot() {
     const html = state.rows.map((r) => `<li data-id="${r.id}" class="${state.focused === r.id ? 'is-focused' : ''}">
       <label class="re-row-check" title="Select"><input type="checkbox" ${state.selected.has(r.id) ? 'checked' : ''} data-select="${r.id}" aria-label="Select ${esc(r.address)}"></label>
       <button type="button" class="re-row-main" data-focus="${r.id}">
-        <strong>${esc(r.address)}${r.sample ? ' <em class="re-badge is-sample">Sample</em>' : ''}${r.saved ? ' <em class="re-badge is-crm">CRM</em>' : ''}</strong>
+        <strong>${esc(r.address)}${r.sample ? ' <em class="re-badge is-sample">Sample</em>' : ''}${r.saved ? ' <em class="re-badge is-crm">CRM</em>' : ''}${cfg.wholesaling && r.motivation ? ` <em class="re-badge is-motivated" title="Seller motivation">Motivation ${r.motivation}</em>` : ''}${cfg.wholesaling && (r.list_count || 0) >= cfg.wholesaling.stacked ? ` <em class="re-badge is-stacked" title="On ${r.list_count} lists">Stacked ×${r.list_count}</em>` : ''}</strong>
         <span>${[r.type, r.beds !== null ? r.beds + ' bd' : null, r.baths !== null ? r.baths + ' ba' : null, r.sqft ? num(r.sqft) + ' sq ft' : null].filter(Boolean).map(esc).join(' · ') || 'Address only'}</span>
         <span>${r.value !== null ? `${money(r.value)} <small>${r.value_kind === 'asking' ? 'asking' : 'estimate'}</small>` : '<small>No value</small>'}${r.last_sale_date ? ` · sold ${esc(r.last_sale_date.slice(0, 4))}` : ''}${r.listing ? ` · ${esc(r.listing.replace('_', ' '))}` : ''}</span>
       </button>
@@ -459,6 +459,9 @@ function boot() {
       ${hasDetails && score.reasons.length ? `<details class="re-score-box is-${score.band}"><summary>Why the opportunity score is ${score.score}</summary>
         <ul>${score.reasons.map((r: any) => `<li class="${r.points < 0 ? 'is-neg' : ''}">${r.points > 0 ? '+' : ''}${r.points} ${esc(r.text)}</li>`).join('')}</ul>
         ${score.unknowns.length ? `<p>Not known yet: ${score.unknowns.map(esc).join(', ')}</p>` : ''}<p><small>${esc(score.note)}</small></p></details>` : ''}
+      ${cfg.wholesaling && p.motivation ? `<section class="re-sec"><h3>Seller motivation <strong class="re-band ${p.motivation.score >= 40 ? 'is-high' : p.motivation.score >= 15 ? 'is-medium' : 'is-low'}">${p.motivation.score}</strong></h3>
+        ${p.motivation.reasons.length ? `<ul class="re-motivation">${p.motivation.reasons.map((r: any) => `<li>+${r.points} ${esc(r.text)}</li>`).join('')}</ul>` : '<p class="re-muted-line">No distress markers yet. Tick what you know; lists it is on count too (3 or more lists = stacked).</p>'}
+        ${cfg.can.edit ? `<div class="re-distress">${cfg.wholesaling.markers.map((m: any) => `<label class="${p.motivation.markers.includes(m.key) ? 'is-on' : ''}"><input type="checkbox" data-distress="${m.key}" ${p.motivation.markers.includes(m.key) ? 'checked' : ''}>${esc(m.label)}</label>`).join('')}</div>` : ''}</section>` : ''}
       <div data-panel></div>
       ${crm.saved ? `<section class="re-sec"><h3>In the CRM</h3><p>${crm.company_url ? `<a href="${crm.company_url}">Lead</a>` : ''}${crm.contact ? ` · Contact: ${esc(crm.contact)}` : ''}${crm.opportunity_url ? ` · <a href="${crm.opportunity_url}">Opportunity</a>` : ''}</p>
         <p>Call consent: ${crm.consent && crm.consent.status === 'active' ? `recorded (${esc(crm.consent.scope === 'calls_ai_voice' ? 'calls incl. AI voice' : 'calls')}, ${esc(crm.consent.source)}, ${esc(crm.consent.obtained_at)})` : 'none recorded'} ${cfg.can.edit ? '<button type="button" class="ws-btn is-ghost is-sm" data-act="consent">Update</button>' : ''}</p></section>` : ''}
@@ -476,6 +479,9 @@ function boot() {
       ${p.lists.length ? `<section class="re-sec"><h3>Lists</h3><p>${p.lists.map((l: any) => esc(l.name)).join(', ')}</p></section>` : ''}`;
 
     inspector.querySelector('[data-close]')!.addEventListener('click', () => { inspector.hidden = true; state.focused = null; paint(); renderRows(true); });
+    inspector.querySelectorAll<HTMLInputElement>('[data-distress]').forEach((cb) => cb.addEventListener('change', async () => {
+      try { await api('POST', cfg.wholesaling.mark, { ids: [p.id], marker: cb.dataset.distress, on: cb.checked }); focus(p.id, false); search(); } catch (e: any) { toast(e.message, true); cb.checked = !cb.checked; }
+    }));
     inspector.querySelectorAll<HTMLInputElement>('[data-comp]').forEach((cb) => cb.addEventListener('change', async () => { await api('POST', url('comp', { id: p.id, comp: cb.dataset.comp! })); focus(p.id, false); }));
     const panel = inspector.querySelector<HTMLElement>('[data-panel]')!;
     inspector.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => b.addEventListener('click', () => action(b.dataset.act!, p, panel, ownerName)));
@@ -596,6 +602,7 @@ function boot() {
     if (act === 'clear') { state.selected.clear(); (map.getSource('draw') as GeoJSONSource)?.setData(empty()); paint(); renderRows(true); }
     if (act === 'list') pickList([...state.selected]);
     if (act === 'outreach') outreach([...state.selected]);
+    if (act === 'distress') markDistress([...state.selected]);
   });
 
   async function pickList(ids: number[]) {
@@ -624,6 +631,17 @@ function boot() {
       div.innerHTML = 'Export: ' + lists.map((l) => `<a href="${url('listExport', { list: l.id })}">${esc(l.name)}</a>`).join(', ') + (lists.some((l) => l.sample) ? ' <small>(sample rows are left out)</small>' : '');
       filtersForm.append(div);
     }
+  }
+
+  async function markDistress(ids: number[]) {
+    const f = await formDialog('Mark distress', `<p>${ids.length.toLocaleString()} propert${ids.length === 1 ? 'y' : 'ies'}</p>
+      <label>Marker<select name="marker">${cfg.wholesaling.markers.map((m: any) => `<option value="${m.key}">${esc(m.label)}</option>`).join('')}</select></label>
+      <label>Set<select name="on"><option value="1">Mark</option><option value="0">Clear</option></select></label>`, 'Save');
+    if (!f) return;
+    try {
+      const res = await api('POST', cfg.wholesaling.mark, { ids, marker: f.get('marker'), on: f.get('on') === '1' });
+      toast(`Updated ${res.changed} propert${res.changed === 1 ? 'y' : 'ies'}.`); search();
+    } catch (e: any) { toast(e.message, true); }
   }
 
   async function outreach(ids: number[]) {

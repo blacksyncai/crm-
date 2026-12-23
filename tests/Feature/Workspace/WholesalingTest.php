@@ -1,0 +1,191 @@
+<?php
+
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Webkul\Workspace\RealEstate\Pipelines;
+use Webkul\Workspace\RealEstate\PropertyStore;
+use Webkul\Workspace\RealEstate\Wholesaling;
+
+uses(DatabaseTransactions::class);
+
+beforeEach(function () {
+    config(['workspace.real_estate.enabled' => true]);
+    Wholesaling::forget();
+});
+
+afterEach(fn () => Wholesaling::forget());
+
+function wsAdmin()
+{
+    return test()->actingAs(getDefaultAdmin(), 'user');
+}
+
+function wsProperty(array $overrides = []): int
+{
+    return app(PropertyStore::class)->upsert('csv', array_merge([
+        'provider_id' => uniqid('ws'), 'address_line' => '7 Fixture Ln', 'city' => 'Testville', 'state' => 'MI', 'zip' => '48201',
+        'lat' => 42.33, 'lng' => -83.05, 'property_type' => 'Single Family', 'beds' => 3, 'baths' => 1, 'sqft' => 1200,
+    ], $overrides));
+}
+
+/** A deal in the Wholesaling pipeline at the given stage, linked to a property. */
+function wsDeal(string $stage, ?int $propertyId = null, array $terms = []): int
+{
+    $pipeline = app(Pipelines::class)->install('wholesaling');
+    $stageId = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $pipeline->id)->where('name', $stage)->value('id');
+    $deal = DB::table('leads')->insertGetId(['title' => 'WSTEST '.uniqid(), 'lead_value' => 0, 'status' => 1, 'user_id' => getDefaultAdmin()->id,
+        'lead_pipeline_id' => $pipeline->id, 'lead_pipeline_stage_id' => $stageId, 'created_at' => now(), 'updated_at' => now()]);
+    if ($propertyId) {
+        DB::table('re_properties')->where('id', $propertyId)->update(['opportunity_id' => $deal]);
+    }
+    if ($terms) {
+        DB::table('re_deal_terms')->insert($terms + ['opportunity_id' => $deal, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    return $deal;
+}
+
+function wsBuyer(array $overrides = []): int
+{
+    return DB::table('re_buyers')->insertGetId(array_merge(['name' => 'Fixture Buyer', 'email' => uniqid('buyer').'@example.test', 'zips' => json_encode(['48201']), 'states' => json_encode(['MI']),
+        'property_types' => json_encode(['Single Family']), 'price_min' => 50000, 'price_max' => 150000, 'funding' => 'cash', 'created_at' => now(), 'updated_at' => now()], $overrides));
+}
+
+it('shows wholesaling only in real estate workspaces, with a switch that wins', function () {
+    wsAdmin();
+    DB::table('workspace_records')->whereIn('kind', ['onboarding', 're_wholesaling'])->delete();
+    expect(Wholesaling::enabled())->toBeFalse();
+    test()->get(route('admin.workspace.real_estate.wholesale'))->assertNotFound();
+    test()->get(route('admin.workspace.real_estate.buyers'))->assertNotFound();
+    test()->get(route('admin.workspace.real_estate.index'))->assertOk()->assertDontSee('Cash buyers')->assertDontSee('Most motivated');
+    test()->post(route('admin.workspace.real_estate.pipelines.install', 'wholesaling'))->assertNotFound();
+
+    DB::table('workspace_records')->insert(['kind' => 'onboarding', 'title' => 'Fixture Realty', 'status' => 'complete', 'data' => json_encode(['industry' => 'real-estate']), 'created_at' => now(), 'updated_at' => now()]);
+    Wholesaling::forget();
+    expect(Wholesaling::enabled())->toBeTrue();
+    test()->get(route('admin.workspace.real_estate.index'))->assertOk()->assertSee('Cash buyers')->assertSee('Most motivated');
+    test()->get(route('admin.workspace.real_estate.wholesale'))->assertOk()->assertSee(Wholesaling::pipeline() ? 'Wholesale deals' : 'Set up the wholesaling pipeline');
+
+    test()->post(route('admin.workspace.real_estate.wholesale.switch'), ['on' => 0])->assertRedirect();
+    Wholesaling::forget();
+    expect(Wholesaling::enabled())->toBeFalse();
+    test()->post(route('admin.workspace.real_estate.wholesale.switch'), ['on' => 1])->assertRedirect();
+    Wholesaling::forget();
+    expect(Wholesaling::enabled())->toBeTrue();
+});
+
+it('scores seller motivation from distress markers and list stacking, and sorts by it', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    $a = wsProperty(['address_line' => '1 Motivated St']);
+    $b = wsProperty(['address_line' => '2 Calm St']);
+
+    test()->postJson(route('admin.workspace.real_estate.distress'), ['ids' => [$a], 'marker' => 'pre_foreclosure', 'on' => true])->assertOk()->assertJson(['changed' => 1]);
+    test()->postJson(route('admin.workspace.real_estate.distress'), ['ids' => [$a], 'marker' => 'vacant', 'on' => true])->assertOk();
+    test()->postJson(route('admin.workspace.real_estate.distress'), ['ids' => [$a], 'marker' => 'not_a_marker', 'on' => true])->assertUnprocessable();
+    expect((int) DB::table('re_properties')->where('id', $a)->value('motivation'))->toBe(40);
+
+    foreach (range(1, 3) as $n) {
+        test()->postJson(route('admin.workspace.real_estate.lists.store'), ['name' => "Stack {$n}", 'ids' => [$a, $b]])->assertOk();
+    }
+    $pa = DB::table('re_properties')->find($a);
+    expect((int) $pa->list_count)->toBe(3)->and((int) $pa->motivation)->toBe(55)
+        ->and((int) DB::table('re_properties')->where('id', $b)->value('motivation'))->toBe(15);
+
+    $profile = test()->getJson(route('admin.workspace.real_estate.show', $a))->assertOk()->json('motivation');
+    expect($profile['score'])->toBe(55)->and($profile['stacked'])->toBeTrue()->and($profile['markers'])->toEqual(['pre_foreclosure', 'vacant']);
+
+    $rows = test()->getJson(route('admin.workspace.real_estate.rows', ['sort' => 'motivation']))->assertOk()->json('rows');
+    $ids = array_column($rows, 'id');
+    expect(array_search($a, $ids))->toBeLessThan(array_search($b, $ids));
+
+    $list = DB::table('re_lists')->where('name', 'Stack 1')->value('id');
+    test()->deleteJson(route('admin.workspace.real_estate.lists.delete', $list))->assertOk();
+    expect((int) DB::table('re_properties')->where('id', $a)->value('motivation'))->toBe(45);
+
+    test()->postJson(route('admin.workspace.real_estate.distress'), ['ids' => [$a], 'marker' => 'vacant', 'on' => false])->assertOk();
+    expect((int) DB::table('re_properties')->where('id', $a)->value('motivation'))->toBe(30);
+});
+
+it('matches cash buyers to deals in Dispositions with the zip, type, price and state rubric', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    $property = wsProperty();
+    $deal = wsDeal('Dispositions', $property, ['contract_price' => 80000, 'assignment_fee' => 12000]);
+    DB::table('re_buyers')->delete(); // rolled back after the test
+    $best = wsBuyer(['name' => 'Best Fit Capital']);
+    $stateOnly = wsBuyer(['name' => 'State Only LLC', 'zips' => json_encode(['90210']), 'property_types' => json_encode(['Condo']), 'price_min' => null, 'price_max' => null]);
+    $tooCheap = wsBuyer(['name' => 'Bargain Hunter', 'price_max' => 40000]);
+    wsBuyer(['name' => 'Inactive Ivan', 'active' => false]);
+
+    $row = Wholesaling::deals()->firstWhere('id', $deal);
+    expect($row->price)->toBe(92000);
+    $matches = Wholesaling::matches($row);
+    expect($matches->pluck('buyer.name')->all())->toBe(['Best Fit Capital', 'State Only LLC'])
+        ->and($matches[0]['score'])->toBe(90)->and($matches[1]['score'])->toBe(15);
+
+    test()->get(route('admin.workspace.real_estate.wholesale'))->assertOk()->assertSee('Best Fit Capital')->assertSee('State Only LLC')
+        ->assertDontSee('Bargain Hunter')->assertDontSee('Inactive Ivan')->assertSee('$12,000')->assertSee('InsulaCRM');
+
+    // Deal blast: drafts only, one per buyer with an email, marked on the deal.
+    $sent = DB::table('emails')->count();
+    test()->post(route('admin.workspace.real_estate.wholesale.blast', $deal), ['buyer_ids' => [$best, $stateOnly]])->assertRedirect()->assertSessionHas('success');
+    $drafts = DB::table('workspace_records')->where('kind', 'jarvis_draft')->where('status', 'pending')->where('title', 'like', 'Off-market deal: 7 Fixture Ln%')->get();
+    expect($drafts)->toHaveCount(2)->and(DB::table('emails')->count())->toBe($sent)
+        ->and(json_decode($drafts[0]->data, true)['body'])->toContain('Price: $92,000')
+        ->and(DB::table('re_deal_buyers')->where('opportunity_id', $deal)->pluck('status')->unique()->all())->toBe(['drafted']);
+
+    // Backing out costs reliability; an assignment records the buyer.
+    test()->post(route('admin.workspace.real_estate.wholesale.buyer_status', [$deal, $stateOnly]), ['status' => 'backed_out'])->assertRedirect();
+    test()->post(route('admin.workspace.real_estate.wholesale.buyer_status', [$deal, $best]), ['status' => 'assigned'])->assertRedirect();
+    expect((int) DB::table('re_buyers')->where('id', $stateOnly)->value('reliability'))->toBe(80)
+        ->and((int) DB::table('re_buyers')->where('id', $best)->value('closed_count'))->toBe(1)
+        ->and((int) DB::table('re_deal_terms')->where('opportunity_id', $deal)->value('buyer_id'))->toBe($best);
+    expect(DB::table('re_buyers')->where('id', $tooCheap)->exists())->toBeTrue();
+});
+
+it('keeps contract terms and starts a 48-hour due-diligence clock at Under contract', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    $deal = wsDeal('Offer made', wsProperty());
+    $pipeline = Wholesaling::pipeline();
+    $under = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $pipeline->id)->where('name', 'Under contract')->value('id');
+
+    Carbon::setTestNow('2026-12-23 10:00:00');
+    test()->putJson(route('admin.workspace.opportunities.stage', $deal), ['lead_pipeline_stage_id' => $under])->assertOk();
+    $terms = DB::table('re_deal_terms')->where('opportunity_id', $deal)->first();
+    expect($terms)->not->toBeNull()->and(Carbon::parse($terms->contract_signed_at)->toDateTimeString())->toBe('2026-12-23 10:00:00');
+
+    Carbon::setTestNow('2026-12-24 00:30:00');
+    $clock = Wholesaling::countdown($terms->contract_signed_at, 48);
+    expect($clock['hours_left'])->toBe(33)->and($clock['urgent'])->toBeFalse();
+    Carbon::setTestNow('2026-12-25 03:00:00');
+    expect(Wholesaling::countdown($terms->contract_signed_at, 48)['urgent'])->toBeTrue();
+    Carbon::setTestNow('2026-12-25 12:00:00');
+    expect(Wholesaling::countdown($terms->contract_signed_at, 48)['label'])->toBe('Due diligence ended 2h ago');
+
+    test()->post(route('admin.workspace.real_estate.wholesale.terms', $deal), ['contract_price' => 70000, 'assignment_fee' => 9500, 'contract_signed_at' => '2026-12-25 09:00', 'due_diligence_hours' => 72, 'title_company' => 'Fixture Title'])->assertRedirect();
+    $terms = DB::table('re_deal_terms')->where('opportunity_id', $deal)->first();
+    expect((int) $terms->assignment_fee)->toBe(9500)->and((int) $terms->due_diligence_hours)->toBe(72)->and($terms->title_company)->toBe('Fixture Title');
+    test()->get(route('admin.workspace.real_estate.wholesale'))->assertOk()->assertSee('69h left in due diligence')->assertSee('$9,500');
+    Carbon::setTestNow();
+
+    // Another pipeline's deal is untouched, and a non-wholesale deal is refused here.
+    $other = DB::table('leads')->insertGetId(['title' => 'WSTEST other', 'lead_value' => 0, 'status' => 1, 'user_id' => getDefaultAdmin()->id, 'lead_pipeline_id' => 1, 'lead_pipeline_stage_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    test()->post(route('admin.workspace.real_estate.wholesale.terms', $other), ['assignment_fee' => 1])->assertNotFound();
+});
+
+it('manages cash buyers with buy boxes', function () {
+    wsAdmin();
+    Wholesaling::setEnabled(true, null);
+    test()->post(route('admin.workspace.real_estate.buyers.store'), ['name' => 'Lakeside Homes LLC', 'email' => 'lake@example.test', 'zips' => '48201, 48202 bad 4820', 'states' => 'mi, Ohio',
+        'property_types' => ['Single Family', 'Multi-Family'], 'price_min' => 40000, 'price_max' => 120000, 'funding' => 'hard_money'])->assertRedirect()->assertSessionHas('success');
+    $b = DB::table('re_buyers')->where('name', 'Lakeside Homes LLC')->first();
+    expect(json_decode($b->zips, true))->toBe(['48201', '48202'])->and(json_decode($b->states, true))->toBe(['MI'])->and($b->funding)->toBe('hard_money')->and((int) $b->reliability)->toBe(100);
+
+    test()->post(route('admin.workspace.real_estate.buyers.store'), ['name' => 'Bad range', 'price_min' => 100, 'price_max' => 50, 'funding' => 'cash'])->assertSessionHasErrors('price_max');
+    test()->put(route('admin.workspace.real_estate.buyers.update', $b->id), ['name' => 'Lakeside Homes', 'funding' => 'cash', 'active' => 0])->assertRedirect();
+    expect((bool) DB::table('re_buyers')->where('id', $b->id)->value('active'))->toBeFalse();
+    test()->get(route('admin.workspace.real_estate.buyers'))->assertOk()->assertSee('Lakeside Homes')->assertSee('Inactive');
+});

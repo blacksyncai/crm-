@@ -42,6 +42,16 @@
     @endforeach
 
     <section class="re-card">
+        <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap">
+            <div style="max-width:640px">
+                <h2 style="margin:0 0 4px">Wholesaling tools @if($wholesaling)<em class="re-badge is-crm">On</em>@else<em class="re-badge">Off</em>@endif</h2>
+                <p class="ws-muted" style="margin:0;font-size:13px">Seller motivation (distress markers and list stacking), a cash buyer list matched to deals in Dispositions, and contract terms with a due-diligence countdown. On by default for workspaces set up as Real Estate.</p>
+            </div>
+            <form method="POST" action="{{ route('admin.workspace.real_estate.wholesale.switch') }}">@csrf<input type="hidden" name="on" value="{{ $wholesaling ? 0 : 1 }}"><button class="ws-btn is-sm {{ $wholesaling ? '' : 'is-primary' }}">{{ $wholesaling ? 'Turn off' : 'Turn on' }}</button></form>
+        </div>
+    </section>
+
+    <section class="re-card">
         <h2>Pipeline presets</h2>
         <p class="ws-muted" style="margin-top:-4px;font-size:13px">Adds a pipeline to your CRM. Follow-ups stay as tasks rather than extra stages.</p>
         @foreach($presets as $key => $preset)
