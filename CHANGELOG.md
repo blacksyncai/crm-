@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Settings → Integrations: one page with every tool you can plug in (BlackSync AI, Gmail or Outlook, Calendar, phone numbers, website forms, other CRMs, Zapier and other apps, ChatGPT and Claude, property data), each with its live status and one button to set it up or manage it. It sits at the top of the settings menu; technical tools are shown to admins only.
+* [fix] Settings speak plainly: the General page is titled General, no longer shows the AI model name, and shows the background queue only to BlackSync staff. Advanced items are renamed (Import from another CRM, Sync health, Lead source tracking).
 * [feature] Sign-in feels finished: a card-shaped placeholder holds the place while secure sign-in loads (no text flash or layout jump), the heading matches the mode (Welcome back / Create your account), and after sign-in a short progress list shows until the dashboard opens. Errors explain what happened and offer a password sign-in.
 * [feature] New-workspace setup shows where you are (Account → Your business → Workspace) and the "Setting up" screen shows real progress steps and a clear message if something goes wrong.
 * [docs] `docs/crm-overhaul-plan.md`: audit of the CRM against the best sales and real estate CRMs, with the round-by-round plan.

@@ -77,6 +77,7 @@
         </div>
     </section>
 
+    @if (app(\Webkul\Workspace\Tenancy\Tenancy::class)->isMain())
     <section class="ws-section">
         <header>
             @include('workspace::partials.icon', ['name' => 'refresh'])
@@ -84,4 +85,5 @@
         </header>
         <div class="ws-section-body">@lang('workspace::app.settings.general.background-text', ['queue' => $queue])</div>
     </section>
+    @endif
 @endsection

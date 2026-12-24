@@ -85,7 +85,7 @@
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-CsycSY0E.css",
+    "file": "assets/dashboard-DZIeZm4A.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -108,7 +108,7 @@
     ]
   },
   "resources/js/clerk-auth.ts": {
-    "file": "assets/clerk-auth-DnhTnsGy.js",
+    "file": "assets/clerk-auth-Cje5tl7v.js",
     "name": "clerk-auth",
     "src": "resources/js/clerk-auth.ts",
     "isEntry": true

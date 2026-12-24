@@ -504,7 +504,7 @@ return [
             'saved' => 'Notification preferences saved.',
         ],
         'general' => [
-            'title' => 'Email & AI',
+            'title' => 'General',
             'email' => 'Email delivery',
             'email-resend' => 'Sending through Resend.',
             'email-other' => 'Sending with the “:mailer” mailer.',
@@ -516,10 +516,10 @@ return [
             'test-sent' => 'Test email sent to :email.',
             'test-failed' => 'The test email failed: :error',
             'ai' => 'AI assistant',
-            'ai-on' => 'Mistral is connected (model :model). Briefs, email drafts and note clean-up are available on every lead.',
-            'ai-off' => 'Add MISTRAL_API_KEY to the server environment to turn on lead briefs, AI email drafts and note clean-up.',
-            'background' => 'Background jobs',
-            'background-text' => 'Syncs, reminders and notification emails run on the “:queue” queue.',
+            'ai-on' => 'AI is on. Lead briefs, email drafts and note clean-up are available on every lead.',
+            'ai-off' => 'AI is off for this workspace. Ask BlackSync support to turn on lead briefs, AI email drafts and note clean-up.',
+            'background' => 'Automatic work',
+            'background-text' => 'Syncs, reminders and notification emails run automatically in the background (queue “:queue”).',
         ],
     ],
 

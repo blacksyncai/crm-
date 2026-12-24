@@ -20,6 +20,7 @@ return [
             'admin.workspace.mailboxes.progress', 'admin.workspace.mailboxes.sync', 'admin.workspace.mailboxes.history',
             'admin.workspace.mailboxes.delete',
             'admin.workspace.mcp.index',
+            'admin.workspace.hub.index',
             'admin.workspace.mcp.create',
             'admin.workspace.mcp.revoke',
             'admin.workspace.mcp.access',

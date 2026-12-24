@@ -843,3 +843,16 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-api-jump a{padding:6px 12px;border-radius:999px;border:1px solid var(--ws-border,rgba(0,0,0,.1));font-size:13px;text-decoration:none;color:inherit}
 .ws-api-more{margin-top:14px}
 .ws-api-more>summary{cursor:pointer;font-weight:600;margin-bottom:8px}
+.ws-settings-nav a.ws-settings-sub{padding-left:38px;font-size:13px;opacity:.85}
+.ws-hub-score{align-self:flex-start;padding:7px 14px;border-radius:999px;background:var(--cb-well,#f1f2f1);font-size:13px;color:var(--cb-muted,#5b6670);white-space:nowrap}.ws-hub-score strong{color:var(--cb-text,#14202a)}
+.ws-hub-group{margin:0 0 26px}.ws-hub-group h2{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--cb-muted,#6b757e)}
+.ws-hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.ws-hub-card{display:flex;flex-direction:column;gap:8px;padding:18px;border-radius:20px;background:var(--cb-glass,#fff);border:1px solid var(--cb-rim,#14202a14);color:inherit;text-decoration:none;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.ws-hub-card:hover{transform:translateY(-1px);box-shadow:var(--cb-shadow-pop,0 12px 30px -16px #14202a40);border-color:var(--cb-line,#14202a29)}
+.ws-hub-card:focus-visible{outline:2px solid var(--cb-text,#14202a);outline-offset:2px}
+.ws-hub-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.ws-hub-top strong{font-size:15px}
+.ws-hub-pill{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--cb-well,#f1f2f1);color:var(--cb-muted,#5b6670);white-space:nowrap;max-width:60%;overflow:hidden;text-overflow:ellipsis}
+.ws-hub-card.is-on .ws-hub-pill{background:#e3f4ea;color:#17784b}.ws-hub-card.is-on .ws-hub-pill::before{content:"● ";font-size:9px;vertical-align:1px}
+.ws-hub-blurb{font-size:13px;line-height:1.5;color:var(--cb-muted,#5b6670);flex:1}
+.ws-hub-cta{font-size:13px;font-weight:600}
+@media (prefers-reduced-motion:reduce){.ws-hub-card{transition:none}.ws-hub-card:hover{transform:none}}

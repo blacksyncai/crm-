@@ -44,7 +44,7 @@ async function start() {
   }
   const appearance = {
     variables: {colorPrimary: '#14202a', borderRadius: '1rem', fontFamily: 'inherit'},
-    elements: {headerTitle: {display: 'none'}, headerSubtitle: {display: 'none'}, cardBox: {boxShadow: '0 24px 48px -24px #14202a33, 0 0 0 1px #14202a0d', borderRadius: '24px'}},
+    elements: {header: {display: 'none'}, cardBox: {boxShadow: '0 24px 48px -24px #14202a33, 0 0 0 1px #14202a0d', borderRadius: '24px'}},
   };
   let exchanging = false;
   let view = '';

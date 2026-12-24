@@ -10,10 +10,11 @@
             $link = fn (string $route) => request()->routeIs($route) ? 'is-active' : '';
         @endphp
         <nav class="ws-settings-nav">
+            <a href="{{ route('admin.workspace.hub.index') }}" class="ws-settings-feature {{ $link('admin.workspace.hub.*') }}">@include('workspace::partials.icon', ['name' => 'plug']) Integrations</a>
             @if ($canSettings)
-                <a href="{{ route('admin.workspace.blacksync_ai.index') }}" class="ws-settings-feature {{ $link('admin.workspace.blacksync_ai.*') }}">@include('workspace::partials.icon', ['name' => 'phone']) BlackSync AI</a>
+                <a href="{{ route('admin.workspace.blacksync_ai.index') }}" class="ws-settings-sub {{ $link('admin.workspace.blacksync_ai.*') }}">BlackSync AI</a>
             @endif
-            <a href="{{ route('admin.workspace.api.index') }}" class="ws-settings-feature {{ $link('admin.workspace.api.*') }}">@include('workspace::partials.icon', ['name' => 'key']) API</a>
+            <a href="{{ route('admin.workspace.api.index') }}" class="ws-settings-sub {{ $link('admin.workspace.api.*') }}">API keys</a>
 
             <h2>Workspace</h2>
             <a href="{{ route('admin.workspace.onboarding.show') }}" class="{{ $link('admin.workspace.onboarding.*') }}">Business setup</a>
@@ -38,12 +39,12 @@
             <details class="ws-settings-more" @if (request()->routeIs(...$advancedRoutes)) open @endif>
                 <summary>Advanced</summary>
                 @if ($canSettings)
-                    <a href="{{ route('admin.workspace.settings.integrations.index') }}" class="{{ $link('admin.workspace.settings.integrations.*') }}">Other CRMs (Close, HubSpot…)</a>
+                    <a href="{{ route('admin.workspace.settings.integrations.index') }}" class="{{ $link('admin.workspace.settings.integrations.*') }}">Import from another CRM</a>
                 @endif
                 <a href="{{ route('admin.workspace.mcp.index') }}" class="{{ $link('admin.workspace.mcp.*') }}">AI assistants (ChatGPT, Claude)</a>
                 @if ($canSettings)
-                    <a href="{{ route('admin.workspace.operations.status') }}" class="{{ $link('admin.workspace.operations.status') }}">Sync status</a>
-                    <a href="{{ route('admin.workspace.operations.sources') }}" class="{{ $link('admin.workspace.operations.sources*') }}">Lead sources</a>
+                    <a href="{{ route('admin.workspace.operations.status') }}" class="{{ $link('admin.workspace.operations.status') }}">Sync health</a>
+                    <a href="{{ route('admin.workspace.operations.sources') }}" class="{{ $link('admin.workspace.operations.sources*') }}">Lead source tracking</a>
                     <a href="{{ route('admin.workspace.operations.ingestion') }}" class="{{ $link('admin.workspace.operations.ingestion*') }}">Forms & bookings</a>
                 @endif
                 @if (bouncer()->hasPermission('settings'))
