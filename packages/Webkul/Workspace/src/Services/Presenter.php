@@ -98,6 +98,50 @@ class Presenter
     }
 
     /**
+     * An activity's text as a person would write it: machine headers ("Agent: … · Zone V2 · Duration 0:08"),
+     * "Agreed next step: none agreed" and raw links are taken out; the call link is returned separately.
+     *
+     * @return array{text: string, link: ?string, next: ?string}
+     */
+    public static function activityBody($activity, int $limit = 320): array
+    {
+        $extra = is_array($activity->additional ?? null) ? $activity->additional : (json_decode((string) ($activity->additional ?? ''), true) ?: []);
+        $raw = str_replace("\r", '', html_entity_decode(strip_tags((string) $activity->comment), ENT_QUOTES | ENT_HTML5));
+        $link = null;
+        $next = null;
+        $kept = [];
+        foreach (preg_split('/\n+/', $raw) as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            if (preg_match('~^call details and recording:\s*(https://\S+)~i', $line, $m)) {
+                $link = $m[1];
+
+                continue;
+            }
+            if (preg_match('/^agreed next step:\s*(.+)$/i', $line, $m)) {
+                $next = strtolower(trim($m[1])) === 'none agreed' ? null : ucfirst(trim($m[1]));
+
+                continue;
+            }
+            if (preg_match('/^(blacksync ai call|agent|contact evidence|next-step evidence)\s*:/i', $line)) {
+                continue;
+            }
+            $kept[] = $line;
+        }
+        $text = implode(' ', $kept);
+        if (is_string($extra['summary'] ?? null) && trim($extra['summary']) !== '') {
+            $text = CallRecords::readableSummary($extra['summary']);
+        }
+        $text = preg_replace("/,?\s*(and\s+)?the agent's action was recorded as '[a-z_]+'/i", '', (string) $text);
+        $text = preg_replace('~https?://\S+~', '', (string) $text);
+        $link ??= is_string($extra['call_url'] ?? null) && str_starts_with($extra['call_url'], 'https://') ? $extra['call_url'] : null;
+
+        return ['text' => Str::limit(trim(preg_replace('/\s+/', ' ', $text)), $limit), 'link' => $link, 'next' => $next];
+    }
+
+    /**
      * The first value of a Krayin multi-value field (emails, contact_numbers).
      */
     public static function first($values): ?string

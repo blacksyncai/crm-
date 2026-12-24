@@ -85,6 +85,6 @@ it('renders source routing and lead pages with source filters and scoped CSV exp
     app(AttributionService::class)->touch($org->id, 'referral', 'test:referral:'.$org->id, 'lead.created');
     $source = DB::table('workspace_acquisition_sources')->where('code', 'referral')->value('id');
     test()->get(route('admin.workspace.leads.index', ['source' => [$source]]))->assertOk()->assertSee($org->name)->assertSee('Lead Source');
-    test()->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('Original source:')->assertSee('Referral');
+    test()->get(route('admin.workspace.leads.view', $org->id))->assertOk()->assertSee('First source')->assertSee('Referral');
     test()->get(route('admin.workspace.leads.export', ['source' => [$source]]))->assertOk()->assertDownload();
 });

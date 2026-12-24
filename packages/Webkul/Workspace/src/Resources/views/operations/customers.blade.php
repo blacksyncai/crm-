@@ -124,7 +124,7 @@
         <tbody>
         @forelse($customers as $c)
             <tr data-cu-row="{{ $c->id }}" data-cu-url="{{ route('admin.workspace.customers.save', $c->id) }}">
-                <td><div class="cu-name"><a class="ws-link" href="{{ route('admin.workspace.customers.show', $c->id) }}">{{ $c->name }}</a><small>{{ str_replace('_', ' ', $c->customer_type) }} · {{ $c->owner_name ?? 'No owner' }}@if($c->renews && $c->renews->isFuture() && $c->renews->lte(now()->addDays(30))) · renews {{ $c->renews->format('M j') }}@endif</small></div></td>
+                <td><div class="cu-name"><a class="ws-link" href="{{ route('admin.workspace.customers.show', $c->id) }}">{{ $c->name }}</a><small>{{ ucfirst(str_replace('_', ' ', (string) $c->customer_type)) }} · {{ $c->owner_name ?? 'No owner' }}@if($c->renews && $c->renews->isFuture() && $c->renews->lte(now()->addDays(30))) · renews {{ $c->renews->format('M j') }}@endif</small></div></td>
                 <td>
                     @if($canEdit)
                         <select class="cu-inline {{ $tone($c->lifecycle) }}" name="lifecycle" data-cu-field aria-label="Lifecycle for {{ $c->name }}">@foreach($lifecycles as $l)<option value="{{ $l }}" @selected($c->lifecycle === $l)>{{ ucfirst(str_replace('_', ' ', $l)) }}</option>@endforeach</select>
@@ -145,7 +145,7 @@
                 @endif
                 <td class="cu-hide-sm">
                     @if($canEdit)
-                        <input class="cu-inline cu-date" type="date" name="started_at" data-cu-field value="{{ $c->started?->format('Y-m-d') }}" aria-label="Customer since for {{ $c->name }}">
+                        <input class="cu-inline cu-date" type="{{ $c->started ? 'date' : 'text' }}" placeholder="Add date" onfocus="this.type = 'date'" onblur="if (! this.value) this.type = 'text'" name="started_at" data-cu-field value="{{ $c->started?->format('Y-m-d') }}" aria-label="Customer since for {{ $c->name }}">
                     @else
                         {{ $c->started?->format('M j, Y') ?? '—' }}
                     @endif

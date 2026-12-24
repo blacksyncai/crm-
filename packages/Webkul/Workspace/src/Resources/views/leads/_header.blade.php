@@ -6,7 +6,9 @@
 @endphp
 <header class="ws-profile-head">
     <div class="ws-profile-id">
-        <span class="ws-avatar is-lg" style="background: {{ $presenter::avatarColor($organization->name) }}">{{ $presenter::initials($organization->name) }}</span>
+        @if ($canEdit)<button type="button" class="ws-avatar-edit" data-ws-open="ws-company-logo" title="Change logo" aria-label="Change company logo">@endif
+        @include('workspace::partials.record-avatar', ['avatarType' => 'organization', 'avatarId' => $organization->id, 'avatarName' => $organization->name, 'avatarClass' => 'is-lg'])
+        @if ($canEdit)<span class="ws-avatar-edit-badge">@include('workspace::partials.icon', ['name' => 'image', 'size' => 11])</span></button>@endif
         <div style="min-width: 0;">
             <div class="ws-profile-title">
                 <h1 class="ws-record-name">{{ $organization->name }}</h1>

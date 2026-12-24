@@ -89,10 +89,10 @@ class CallRecords
                 ? route('admin.workspace.calls.recording', ['id' => $activity->id]) : self::audio($extra['recording_url'] ?? null),
             'recording_page' => self::audio($extra['recording_url'] ?? null) ? null : self::https($extra['recording_url'] ?? null),
             'call_url' => self::https($extra['call_url'] ?? null),
-            'summary' => $blacksync ? (is_string($extra['summary'] ?? null) && $extra['summary'] !== '' ? $extra['summary'] : null) : null,
+            'summary' => $blacksync ? self::readableSummary($extra['summary'] ?? null) : null,
             'meeting' => is_string($extra['meeting_time'] ?? null) && $extra['meeting_time'] !== '' ? $extra['meeting_time'] : null,
             'meeting_link' => self::https($extra['meeting_link'] ?? null),
-            'next_step' => $nextStep, 'evidence' => $evidence, 'details' => $details,
+            'next_step' => $nextStep, 'evidence' => $evidence, 'details' => self::meaningful($details),
             // A logged call's comment is what the person wrote about it.
             'notes' => $blacksync ? (is_string($extra['notes'] ?? null) ? $extra['notes'] : '') : strip_tags((string) $activity->comment),
             'notes_url' => route('admin.workspace.calls.notes', ['kind' => 'activity', 'id' => $activity->id]),
@@ -237,5 +237,28 @@ class CallRecords
     protected static function https($url): ?string
     {
         return is_string($url) && str_starts_with($url, 'https://') && filter_var($url, FILTER_VALIDATE_URL) ? $url : null;
+    }
+
+    /** Provider errors such as "Call failed (503 Service Unavailable)." read as plain words. */
+    public static function readableSummary(mixed $summary): ?string
+    {
+        if (! is_string($summary) || trim($summary) === '') {
+            return null;
+        }
+        if (preg_match('/^call failed\s*\((\d{3})[^)]*\)\.?$/i', trim($summary), $m)) {
+            return match (true) {
+                in_array($m[1], ['408', '480', '486', '487'], true) => 'The call did not connect: no answer or the line was busy.',
+                $m[1] === '404' => 'The call did not connect: the number could not be reached.',
+                default => 'The call did not go through: the calling service was briefly unavailable.',
+            };
+        }
+
+        return $summary;
+    }
+
+    /** Leave out details the call did not actually learn ("unknown", "n/a", empty). */
+    public static function meaningful(array $details): array
+    {
+        return array_values(array_filter($details, fn ($row) => ! in_array(strtolower(trim((string) ($row[1] ?? ''))), ['', 'unknown', 'n/a', 'na', 'none', 'null', 'not specified', 'not mentioned'], true)));
     }
 }

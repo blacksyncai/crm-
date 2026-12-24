@@ -970,3 +970,32 @@ p.ws-callout{display:block}
  .cb-workspace .ws-page-head>p.ws-muted{font-size:13px}
  .cb-workspace .ws-segmented button,.cb-workspace .ws-segmented a,.cb-workspace .ws-filter-chip select{min-height:36px}
 }
+
+/* Polish pass: call card headers wrap instead of squeezing the title into a column. */
+.ws-cc-head{flex-wrap:wrap;row-gap:6px}
+.ws-cc-head .ws-cc-title{flex:1 1 240px;min-width:0}
+.ws-cc-head .ws-cc-title strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Lead header: the avatar shows the logo and opens the logo sheet. */
+.ws-avatar-edit{position:relative;border:0;background:none;padding:0;cursor:pointer;border-radius:16px;flex:none}
+.ws-avatar-edit:focus-visible{outline:2px solid var(--cb-primary,#2563eb);outline-offset:2px}
+.ws-avatar-edit-badge{position:absolute;right:-4px;bottom:-4px;width:20px;height:20px;border-radius:50%;background:#fff;border:1px solid var(--cb-line-2,#d8dbe2);display:grid;place-items:center;color:var(--cb-muted,#64748b);opacity:0;transition:opacity .15s}
+.ws-avatar-edit:hover .ws-avatar-edit-badge,.ws-avatar-edit:focus-visible .ws-avatar-edit-badge{opacity:1}
+@media(hover:none){.ws-avatar-edit-badge{opacity:1}}
+.ws-logo-preview{display:flex;align-items:center;gap:12px}
+.ws-upload{display:flex;align-items:center;gap:12px;padding:14px;border:1.5px dashed var(--cb-line-2,#d8dbe2);border-radius:14px;cursor:pointer;color:var(--cb-muted,#64748b)}
+.ws-upload:hover{border-color:var(--cb-primary,#2563eb);color:var(--cb-text,#111)}
+.ws-upload span{display:flex;flex-direction:column;gap:2px}
+.ws-upload strong{color:var(--cb-text,#111);font-size:14px}
+.ws-upload input{position:absolute;width:1px;height:1px;opacity:0}
+/* Quiet inline editing and disclosure, instead of bare triangles. */
+.ws-inline-edit{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ws-inline-edit .ws-select{width:auto;min-width:160px}
+.ws-quiet-details{margin-top:10px}
+.ws-quiet-details>summary{list-style:none;cursor:pointer;color:var(--cb-link,#2563eb);font-size:12.5px;font-weight:600}
+.ws-quiet-details>summary::-webkit-details-marker{display:none}
+.ws-quiet-details>summary::after{content:" ›";}
+.ws-quiet-details[open]>summary::after{content:" ⌄"}
+.ws-history-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ws-history-list li{display:flex;flex-direction:column;gap:1px;font-size:13px}
+.ws-history-list small{color:var(--cb-muted,#64748b)}
+.ws-event-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;color:var(--cb-muted,#64748b)}

@@ -71,8 +71,15 @@
                             {{ $activity->created_at?->format('M j, Y g:ia') }}
                         </span>
                     </div>
-                    @if ($activity->comment)
-                        <div class="ws-event-body">{{ $presenter::excerpt($activity->comment, 400) }}</div>
+                    @php $body = $presenter::activityBody($activity); @endphp
+                    @if ($body['text'] !== '' || $body['link'] || $body['next'])
+                        <div class="ws-event-body">{{ $body['text'] }}</div>
+                        @if ($body['next'] || $body['link'])
+                            <div class="ws-event-foot">
+                                @if ($body['next'])<span><strong>Next step:</strong> {{ $body['next'] }}</span>@endif
+                                @if ($body['link'])<a class="ws-btn is-sm is-ghost" href="{{ $body['link'] }}" target="_blank" rel="noopener noreferrer">@include('workspace::partials.icon', ['name' => 'play', 'size' => 12]) Recording and details</a>@endif
+                            </div>
+                        @endif
                     @endif
                     @if ($activity->schedule_from && ! $activity->is_done)
                         <div class="ws-task-meta">@lang('workspace::app.activities.scheduled-for', ['date' => $activity->schedule_from->format('M j, Y g:ia')])</div>

@@ -38,5 +38,5 @@ it('renders customer billing and calendar screens without inventing connected me
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.customers.index'))->assertOk();
     test()->get(route('admin.workspace.billing.index'))->assertOk()->assertSee('Restricted API key');
     test()->get(route('admin.workspace.calendar.index'))->assertOk()->assertSee('See your meetings next to your leads')->assertSee('Connect Google Calendar');
-    test()->get(route('admin.workspace.revenue.index'))->assertOk()->assertSee('Unavailable');
+    test()->get(route('admin.workspace.revenue.index'))->assertOk()->assertSee('Connect billing')->assertDontSee('$1');
 });

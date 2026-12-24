@@ -129,14 +129,11 @@
                         <dt>Industry</dt>
                         <dd><a class="ws-link" href="{{ route('admin.workspace.industries.show', $industry?->id ?? 'unclassified') }}">{{ $industry?->name ?? 'Unclassified' }}</a></dd>
                     </dl>
-                    @if ($canEdit)<details style="margin-top: 10px;"><summary class="ws-link">Change industry</summary><form method="POST" action="{{ route('admin.workspace.industries.bulk') }}" style="margin-top: 8px; display: flex; gap: 6px;">@csrf<input type="hidden" name="records[]" value="organization:{{ $organization->id }}"><input type="hidden" name="set_industry" value="1"><select class="ws-select" name="industry_id" aria-label="Industry"><option value="">Unclassified</option>@foreach ($industries as $option)<option value="{{ $option->id }}" @selected($industry?->id === $option->id)>{{ $option->name }}</option>@endforeach</select><button class="ws-btn is-sm" type="submit">Save</button></form></details>@endif
-                    @if (bouncer()->hasPermission('contacts.organizations.view'))
-                        <a class="ws-link" style="font-size: 12.5px; display: inline-flex; gap: 4px; margin-top: 10px;" href="{{ route('admin.contacts.organizations.edit', $organization->id) }}" target="_top">@include('workspace::partials.icon', ['name' => 'external', 'size' => 12]) @lang('workspace::app.leads.view.open-classic')</a>
-                    @endif
+                    @if ($canEdit)<form method="POST" action="{{ route('admin.workspace.industries.bulk') }}" class="ws-inline-edit">@csrf<input type="hidden" name="records[]" value="organization:{{ $organization->id }}"><input type="hidden" name="set_industry" value="1"><label class="ws-faint" for="ws-industry-pick">Change industry</label><select id="ws-industry-pick" class="ws-select is-sm" name="industry_id" onchange="this.form.submit()"><option value="">Unclassified</option>@foreach ($industries as $option)<option value="{{ $option->id }}" @selected($industry?->id === $option->id)>{{ $option->name }}</option>@endforeach</select></form>@endif
                 </div>
             </details>
             @include('workspace::leads._qualification')
-            @include('workspace::leads._opportunity-financials')
+            @if ($opportunities->isNotEmpty())@include('workspace::leads._opportunity-financials')@endif
             @include('workspace::leads._platform-side')
             @include('workspace::blacksync._card', ['fit' => $blacksyncFit, 'organization' => $organization])
             @if ($wsAi)

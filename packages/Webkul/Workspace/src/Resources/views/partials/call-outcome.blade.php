@@ -22,6 +22,6 @@
     @endif
     @if ($outcomeSource)<span class="ws-outcome-src" data-ws-outcome-src>{{ $outcomeSource }}</span>@endif
     @if (! empty($outcomeNow['follow_up_at']))<span class="ws-outcome-src">Follow up {{ \Carbon\Carbon::parse($outcomeNow['follow_up_at'])->format('M j, g:ia') }}</span>@endif
-    @if (! empty($outcomeNow['reason']) && ($outcomeNow['source'] ?? null) === 'ai')<p class="ws-outcome-why">{{ $outcomeNow['reason'] }}</p>@endif
+    @if (! empty($outcomeNow['reason']) && ($outcomeNow['source'] ?? null) === 'ai')<p class="ws-outcome-why">{{ preg_replace_callback('/\b[a-z]+(?:_[a-z]+)+\b/', fn ($m) => '"'.ucfirst(str_replace('_', ' ', $m[0])).'"', $outcomeNow['reason']) }}</p>@endif
     @if (! empty($outcomeNow['note']))<p class="ws-outcome-why">{{ $outcomeNow['note'] }}</p>@endif
 </div>

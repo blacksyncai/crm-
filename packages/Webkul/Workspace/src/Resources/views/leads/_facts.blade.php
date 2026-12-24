@@ -18,4 +18,4 @@
 </section>
 @if (! empty($leadProfile?->data['autofilled_at']))<p class="ws-muted ws-facts-note">Some fields were filled in from calls and the website. Check them, and edit anything that's off.</p>@endif
 <script>document.querySelectorAll('[data-ws-autofill]').forEach(f => f.addEventListener('submit', () => { const b = f.querySelector('button'); b.disabled = true; b.querySelector('span').textContent = 'Reading calls and website…'; }));
-document.querySelectorAll('[data-ws-edit-facts]').forEach(a => a.addEventListener('click', e => { const d = document.getElementById('ws-edit-facts'); if (!d) return; e.preventDefault(); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));</script>
+document.querySelectorAll('[data-ws-edit-facts]').forEach(a => a.addEventListener('click', e => { if (! document.getElementById('ws-edit-facts')) return; e.preventDefault(); window.ws.openModal('ws-edit-facts'); }));</script>
