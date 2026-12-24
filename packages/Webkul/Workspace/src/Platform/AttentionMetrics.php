@@ -25,6 +25,6 @@ class AttentionMetrics
             ['label' => 'Connections need review', 'count' => $errors, 'detail' => 'Your failed, expired or degraded connections', 'url' => route('admin.workspace.mailboxes.index')],
         ];
 
-        return ['timezone' => config('app.timezone'), 'date' => now()->toDateString(), 'items' => $items, 'agenda' => (clone $today)->orderBy('schedule_from')->limit(6)->get(['id', 'title', 'type', 'schedule_from'])->map(fn ($task) => ['id' => $task->id, 'title' => $task->title, 'type' => $task->type, 'time' => Carbon::parse($task->schedule_from)->format('H:i'), 'url' => route('admin.workspace.inbox.index', ['tab' => $task->type === 'meeting' ? 'meetings' : ($task->type === 'call' ? 'calls' : 'tasks'), 'due' => 'today'])])->all()];
+        return ['timezone' => config('app.timezone'), 'date' => now()->toDateString(), 'label' => now()->format('l, M j'), 'items' => $items, 'agenda' => (clone $today)->orderBy('schedule_from')->limit(6)->get(['id', 'title', 'type', 'schedule_from'])->map(fn ($task) => ['id' => $task->id, 'title' => $task->title, 'type' => $task->type, 'time' => Carbon::parse($task->schedule_from)->format('g:i A'), 'url' => route('admin.workspace.inbox.index', ['tab' => $task->type === 'meeting' ? 'meetings' : ($task->type === 'call' ? 'calls' : 'tasks'), 'due' => 'today'])])->all()];
     }
 }
