@@ -259,6 +259,9 @@ class CallRecords
     /** Leave out details the call did not actually learn ("unknown", "n/a", empty). */
     public static function meaningful(array $details): array
     {
-        return array_values(array_filter($details, fn ($row) => ! in_array(strtolower(trim((string) ($row[1] ?? ''))), ['', 'unknown', 'n/a', 'na', 'none', 'null', 'not specified', 'not mentioned'], true)));
+        $kept = array_values(array_filter($details, fn ($row) => ! in_array(strtolower(trim((string) ($row[1] ?? ''))), ['', 'unknown', 'n/a', 'na', 'none', 'null', 'not specified', 'not mentioned'], true)));
+
+        // Codes such as "do_not_call" read as "Do not call".
+        return array_map(fn ($row) => [$row[0], preg_match('/^[a-z]+(?:_[a-z]+)+$/', trim((string) $row[1])) ? ucfirst(str_replace('_', ' ', trim((string) $row[1]))) : $row[1]], $kept);
     }
 }

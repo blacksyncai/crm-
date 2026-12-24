@@ -7,7 +7,7 @@ it('turns provider errors into plain words and drops unknown call details', func
     expect(CallRecords::readableSummary('Call failed (503 Service Unavailable).'))->toBe('The call did not go through: the calling service was briefly unavailable.')
         ->and(CallRecords::readableSummary('Jane booked a demo.'))->toBe('Jane booked a demo.')
         ->and(CallRecords::readableSummary(''))->toBeNull()
-        ->and(CallRecords::meaningful([['Interest level', 'unknown'], ['Budget', '$500']]))->toBe([['Budget', '$500']]);
+        ->and(CallRecords::meaningful([['Interest level', 'unknown'], ['Budget', '$500'], ['Outcome', 'do_not_call']]))->toBe([['Budget', '$500'], ['Outcome', 'Do not call']]);
 });
 
 it('shows activity text without machine headers, raw codes or links', function () {

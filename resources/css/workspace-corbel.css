@@ -999,3 +999,6 @@ p.ws-callout{display:block}
 .ws-history-list li{display:flex;flex-direction:column;gap:1px;font-size:13px}
 .ws-history-list small{color:var(--cb-muted,#64748b)}
 .ws-event-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;color:var(--cb-muted,#64748b)}
+.ws-lead-more>summary.ws-lead-more-toggle{list-style:none;display:inline-flex;align-items:center;gap:6px;padding:10px 14px;cursor:pointer;font-size:13px;font-weight:600}
+.ws-lead-more>summary.ws-lead-more-toggle::-webkit-details-marker{display:none}
+.ws-menu>summary.ws-btn{list-style:none}.ws-menu>summary.ws-btn::-webkit-details-marker{display:none}

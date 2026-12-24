@@ -2,7 +2,7 @@
 @section('title', 'Industries')
 @include('workspace::industries.styles')
 @section('content')
-<div class="ws-page-head"><div class="ws-page-title-row"><h1 class="ws-page-title">Industries</h1><span class="ws-tag">Industry Explorer</span></div></div>
+<div class="ws-page-head"><div class="ws-page-title-row"><h1 class="ws-page-title">Industries</h1></div></div>
 <div class="ie-body">
 <p class="ie-intro">Find your strongest markets. Explore every company, contact and deal by industry, with live pipeline performance and clear next steps.</p>
 @if(session('success'))<div class="ie-flash" role="status">{{ session('success') }}</div>@endif
