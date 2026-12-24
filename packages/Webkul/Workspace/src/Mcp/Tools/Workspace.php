@@ -57,6 +57,7 @@ class Workspace extends Toolkit
             'custom_fields' => ['company' => $custom('organizations'), 'contact' => $custom('persons'), 'opportunity' => $custom('leads')],
             'task_priorities' => ['low', 'normal', 'high', 'urgent'],
             'task_statuses' => ['todo', 'in_progress', 'review', 'done'],
+            'task_boards' => app(Boards::class)->boards()['boards'],
             'ticket_statuses' => ['open', 'in_progress', 'waiting', 'resolved'],
         ];
     }

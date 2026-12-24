@@ -30,6 +30,19 @@ class TaskPipeline extends Model implements TaskPipelineContract
         return $done ? $stages->firstWhere('done', true) : ($stages->firstWhere('done', false) ?? $stages->first());
     }
 
+    /** The task state a column means: the finish line is done, the first open column to do, the rest in progress. */
+    public function statusFor(?array $stage): string
+    {
+        if (! $stage) {
+            return 'todo';
+        }
+        if ($stage['done']) {
+            return 'done';
+        }
+
+        return ($this->fallback(false)['key'] ?? null) === $stage['key'] ? 'todo' : 'in_progress';
+    }
+
     public function doneStage(): array
     {
         return collect($this->stages)->firstWhere('done', true);

@@ -5,6 +5,7 @@ namespace Webkul\Workspace\Repositories;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Webkul\Core\Eloquent\Repository;
+use Webkul\Workspace\Services\TaskBoard;
 
 class TaskPipelineRepository extends Repository
 {
@@ -21,6 +22,39 @@ class TaskPipelineRepository extends Repository
     public function model(): string
     {
         return 'Webkul\Workspace\Contracts\TaskPipeline';
+    }
+
+    /** What each default board is for, so forms can suggest one by context. Matched by name; renamed boards are not guessed. */
+    public const ROLES = ['client' => 'Client work', 'sales' => 'Sales and follow-up', 'admin' => 'Admin work'];
+
+    /** Boards for a picker, creating the defaults first if this workspace has never had them. */
+    public function options()
+    {
+        $this->ensureDefaults(auth()->guard('user')->id());
+
+        return $this->ordered();
+    }
+
+    /** The board for a kind of work (client, sales or admin), or null when the workspace has none by that name. */
+    public function forRole(string $role, $boards = null): ?int
+    {
+        $name = mb_strtolower(self::ROLES[$role] ?? '');
+
+        return ($boards ?? $this->ordered())->first(fn ($board) => mb_strtolower(trim($board->name)) === $name)?->id;
+    }
+
+    /** Puts a task on a board's first open column (or General when null), keeping it done or open as it is. */
+    public function place($activity, ?int $pipelineId): void
+    {
+        $pipeline = $pipelineId ? $this->getModel()->newQuery()->find($pipelineId) : null;
+        $state = app(TaskBoard::class)->state($activity);
+        $done = (bool) $activity->is_done;
+        $stage = $pipeline?->fallback($done);
+        $state->fill(['pipeline_id' => $pipeline?->id, 'stage' => $stage['key'] ?? null]);
+        if (! $done) {
+            $state->status = $pipeline ? $pipeline->statusFor($stage) : 'todo';
+        }
+        $state->save();
     }
 
     public function ordered()

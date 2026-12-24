@@ -13,6 +13,7 @@ use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\User\Repositories\UserRepository;
+use Webkul\Workspace\Repositories\TaskPipelineRepository;
 
 class ActivityController extends Controller
 {
@@ -83,6 +84,7 @@ class ActivityController extends Controller
             'organization_id' => 'nullable|integer',
             'person_id' => 'nullable|integer',
             'lead_id' => 'nullable|integer',
+            'pipeline_id' => 'nullable|integer|exists:workspace_task_pipelines,id',
         ]);
 
         $organization = ! empty($data['organization_id']) ? app(OrganizationRepository::class)->findOrFail($data['organization_id']) : null;
@@ -138,10 +140,17 @@ class ActivityController extends Controller
 
         Event::dispatch('activity.create.after', $activity);
 
+        $board = null;
+        if ($data['type'] === 'lunch' && ! empty($data['pipeline_id'])) {
+            $pipelines = app(TaskPipelineRepository::class);
+            $pipelines->place($activity, (int) $data['pipeline_id']);
+            $board = $pipelines->find($data['pipeline_id'])?->name;
+        }
+
         if (request()->wantsJson()) {
             $due = $activity->schedule_from?->format('D, M j \a\t g:i A');
             $message = match ($data['type']) {
-                'lunch' => 'Task added: "'.$activity->title.'"'.($due ? ', due '.$due : '').'. It\'s at the top of Tasks on this lead and on your Tasks page.',
+                'lunch' => 'Task added: "'.$activity->title.'"'.($due ? ', due '.$due : '').($board ? ', on the '.$board.' board' : '').'. It\'s at the top of Tasks on this lead and on your Tasks page.',
                 'meeting' => 'Meeting added'.($due ? ' for '.$due : '').'.',
                 'call' => 'Call logged.',
                 'note' => 'Note saved.',

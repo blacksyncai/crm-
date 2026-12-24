@@ -199,6 +199,16 @@
                                 <option value="{{ $opportunity->id }}" @selected((int) request('opportunity') === (int) $opportunity->id)>{{ $opportunity->title }}</option>
                             @endforeach
                         </select>
+                        @php
+                            $wsBoards = app(\Webkul\Workspace\Repositories\TaskPipelineRepository::class)->options();
+                            $wsBoardDefault = app(\Webkul\Workspace\Repositories\TaskPipelineRepository::class)->forRole('client', $wsBoards);
+                        @endphp
+                        <select class="ws-select" name="pipeline_id" aria-label="Task board" title="Which task board this lands on" data-ws-task-only hidden disabled>
+                            @foreach ($wsBoards as $wsBoard)
+                                <option value="{{ $wsBoard->id }}" @selected($wsBoard->id === $wsBoardDefault)>Board: {{ $wsBoard->name }}</option>
+                            @endforeach
+                            <option value="" @selected(! $wsBoardDefault)>Board: General</option>
+                        </select>
                         <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.due') <input class="ws-input" type="datetime-local" name="schedule_from" value="{{ $defaultFrom }}" disabled></label>
                         <label class="ws-muted" data-ws-schedule hidden>@lang('workspace::app.leads.view.composer.ends') <input class="ws-input" type="datetime-local" name="schedule_to" value="{{ $defaultTo }}" disabled></label>
                         <span class="ws-spacer"></span>

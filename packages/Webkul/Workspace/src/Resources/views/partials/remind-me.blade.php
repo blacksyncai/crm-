@@ -2,8 +2,10 @@
     // A "Remind me" menu: creates a follow-up task due at the chosen time; the CRM notifies 15 minutes before.
     // $remindTitle: what the reminder says. $remindOrg / $remindPerson: the lead and contact it belongs to (optional).
     $remindTitle = \Illuminate\Support\Str::limit($remindTitle ?? 'Follow up', 200, '');
+    // Reminders are follow-ups: they land on the Sales and follow-up board when the workspace has one.
+    $remindBoard = app(\Webkul\Workspace\Repositories\TaskPipelineRepository::class)->forRole('sales');
 @endphp
-<details class="ws-remind" data-ws-remind data-url="{{ route('admin.workspace.activities.store') }}" data-title="{{ $remindTitle }}" data-org="{{ $remindOrg ?? '' }}" data-person="{{ $remindPerson ?? '' }}">
+<details class="ws-remind" data-ws-remind data-url="{{ route('admin.workspace.activities.store') }}" data-title="{{ $remindTitle }}" data-org="{{ $remindOrg ?? '' }}" data-person="{{ $remindPerson ?? '' }}" data-board="{{ $remindBoard ?? '' }}">
     <summary class="ws-btn is-sm {{ $remindClass ?? '' }}" title="Set a reminder">@include('workspace::partials.icon', ['name' => 'bell', 'size' => 14]) Remind me</summary>
     <div class="ws-remind-menu" role="menu">
         <button type="button" role="menuitem" data-ws-remind-at="1h">In 1 hour</button>

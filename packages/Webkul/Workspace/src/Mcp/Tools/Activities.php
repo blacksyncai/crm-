@@ -17,6 +17,7 @@ use Webkul\Workspace\Mcp\Toolkit;
 use Webkul\Workspace\Mcp\Undo;
 use Webkul\Workspace\Models\TaskState;
 use Webkul\Workspace\Repositories\RecordRepository;
+use Webkul\Workspace\Repositories\TaskPipelineRepository;
 use Webkul\Workspace\Services\TaskBoard;
 
 /** Notes, calls, tasks, follow-ups, reminders and support tickets. */
@@ -44,6 +45,11 @@ class Activities extends Toolkit
             'priority' => S::enum('Priority.', array_keys(TaskState::PRIORITIES)),
             'points' => S::integer('Points for finishing it (default by priority).', 1, 500),
         ];
+        $board = [
+            'board_id' => S::integer('Task board id from list_task_boards (0 for General).', 0),
+            'board' => S::string('Or the board\'s name, e.g. "Client work", "Sales and follow-up", "Admin work".', 100),
+            'column' => S::string('Column key on that board (from list_task_boards). Default: its first open column.', 40),
+        ];
 
         return [
             Tool::make('add_note', 'Add a note to a company, contact or opportunity. It appears on their timeline.')
@@ -66,15 +72,17 @@ class Activities extends Toolkit
                     'status' => S::enum('Which tasks (default open).', ['open', 'overdue', 'due_today', 'upcoming', 'done', 'all']),
                     'due_before' => S::date('Due on or before'),
                     'due_after' => S::date('Due on or after'),
+                    'board_id' => S::integer('Only tasks on this board (0 for General).', 0),
+                    'board' => S::string('Or the board\'s name.', 100),
                 ] + S::paging(['due_at', 'created_at', 'updated_at']))
                 ->handle(fn (array $a) => $this->tasks($a)),
 
-            Tool::make('create_task', 'Create a task on the team task board, optionally linked to a company, contact or opportunity, with assignee, due date, priority and points. Does not contact anyone.')
-                ->group('Tasks')->write()->args($this->targetArgs() + $task + ['body' => S::text('Details (older name for notes).', 20000)], ['title'])
+            Tool::make('create_task', 'Create a task, optionally on a task board (Client work, Sales and follow-up, Admin work or a custom one; default General) and in a column, linked to a company, contact or opportunity, with assignee, due date, priority and points. Does not contact anyone.')
+                ->group('Tasks')->write()->args($this->targetArgs() + $task + $board + ['body' => S::text('Details (older name for notes).', 20000)], ['title'])
                 ->handle(fn (array $a, Context $c) => $this->createTask($a, $c)),
 
-            Tool::make('update_task', 'Change a task\'s title, details, due date, assignee, priority, points, linked company or board column (todo, in_progress, review, done).')
-                ->group('Tasks')->write()->args(['task_id' => S::id('Task id.'), 'status' => S::enum('Board column.', array_keys(TaskState::STATUSES)), 'company_id' => S::id('Link to this company.')] + $task, ['task_id'])
+            Tool::make('update_task', 'Change a task\'s title, details, due date, assignee, priority, points or linked company, move it to another board or column (board_id/board, column), or set its state (todo, in_progress, review, done). move_task does only the move.')
+                ->group('Tasks')->write()->args(['task_id' => S::id('Task id.'), 'status' => S::enum('State: done finishes it, others reopen or move it on its current board.', array_keys(TaskState::STATUSES)), 'company_id' => S::id('Link to this company.')] + $task + $board, ['task_id'])
                 ->handle(fn (array $a, Context $c) => $this->updateTask($a, $c)),
 
             Tool::make('complete_task', 'Mark a task done (awards its points to the assignee). Optionally add a closing note.')
@@ -86,7 +94,7 @@ class Activities extends Toolkit
                 ->confirmAlways(fn (array $a) => ['delete_task' => $this->presentActivity($this->task((int) $a['task_id']))])
                 ->handle(fn (array $a, Context $c) => $this->deleteTask((int) $a['task_id'], $c)),
 
-            Tool::make('schedule_follow_up', 'Set a follow-up or reminder: creates a due task for the record and sets the company\'s next follow-up date, so it shows on Today and in follow-up lists.')
+            Tool::make('schedule_follow_up', 'Set a follow-up or reminder: creates a due task for the record (on the Sales and follow-up board when the workspace has one) and sets the company\'s next follow-up date, so it shows on Today and in follow-up lists.')
                 ->group('Tasks')->write()->args($this->targetArgs() + [
                     'due_at' => S::string('When (YYYY-MM-DD or ISO date-time).', 40),
                     'in_days' => S::integer('Or: this many days from today.', 0, 365),
@@ -208,8 +216,20 @@ class Activities extends Toolkit
     protected function presentTask($activity): array
     {
         $state = DB::table('workspace_task_states')->where('activity_id', $activity->id)->first();
+        $status = $activity->is_done ? 'done' : (($state && $state->status !== 'done') ? $state->status : 'todo');
+        $pipeline = $state?->pipeline_id ? app(TaskPipelineRepository::class)->getModel()->newQuery()->find($state->pipeline_id) : null;
+        $stage = $pipeline ? ($pipeline->stage($state->stage) ?? $pipeline->fallback($status === 'done')) : null;
+        if ($stage && $stage['done'] !== ($status === 'done')) {
+            $stage = $pipeline->fallback($status === 'done');
+        }
 
-        return $this->presentActivity($activity) + ['status' => $state->status ?? ($activity->is_done ? 'done' : 'todo'), 'priority' => $state->priority ?? 'normal', 'points' => $state->points ?? null] + $this->linked($activity->id);
+        return $this->presentActivity($activity) + ['status' => $status, 'board_id' => $pipeline?->id ?? 0, 'board' => $pipeline?->name ?? 'General', 'column' => $stage['key'] ?? $status, 'column_name' => $stage['name'] ?? (TaskState::STATUSES[$status] ?? $status),
+            'priority' => $state->priority ?? 'normal', 'points' => $state->points ?? null] + $this->linked($activity->id);
+    }
+
+    public function presentTaskPublic(int $id): array
+    {
+        return $this->presentTask($this->task($id));
     }
 
     protected function tasks(array $a): array
@@ -235,6 +255,11 @@ class Activities extends Toolkit
             ->when(! empty($a['opportunity_id']), fn ($q) => $q->whereIn('activities.id', DB::table('lead_activities')->select('activity_id')->where('lead_id', $a['opportunity_id'])))
             ->when(! empty($a['due_before']), fn ($q) => $q->where('schedule_from', '<=', Carbon::parse($a['due_before'])->endOfDay()))
             ->when(! empty($a['due_after']), fn ($q) => $q->where('schedule_from', '>=', Carbon::parse($a['due_after'])->startOfDay()));
+        $boardId = app(Boards::class)->resolveBoard($a);
+        if ($boardId !== null) {
+            $onBoard = DB::table('workspace_task_states')->select('activity_id')->where('pipeline_id', $boardId);
+            $boardId ? $query->whereIn('activities.id', $onBoard) : $query->whereNotIn('activities.id', DB::table('workspace_task_states')->select('activity_id')->whereNotNull('pipeline_id'));
+        }
         $args = $a + ['sort' => 'due_at', 'direction' => 'asc'];
 
         return $this->paginate($query, $args, ['due_at' => 'activities.schedule_from', 'created_at' => 'activities.created_at', 'updated_at' => 'activities.updated_at'], fn ($t) => $this->presentTask($t), 'due_at');
@@ -247,7 +272,16 @@ class Activities extends Toolkit
             'title' => $a['title'], 'comment' => $a['notes'] ?? $a['body'] ?? null, 'due' => $a['due_at'] ?? null,
             'user_id' => $this->assignee($a['assignee_id'] ?? null), 'organization_id' => $companyId,
             'priority' => $a['priority'] ?? null, 'points' => $a['points'] ?? null,
+            'pipeline_id' => app(Boards::class)->resolveBoard($a) ?: null, 'stage' => $a['column'] ?? null,
         ], fn ($v) => $v !== null);
+        if (! empty($input['pipeline_id']) && isset($input['stage'])) {
+            $pipeline = app(TaskPipelineRepository::class)->getModel()->newQuery()->find($input['pipeline_id']);
+            abort_unless($pipeline->stage($input['stage']), 422, 'No column "'.$input['stage'].'" on '.$pipeline->name.'. Columns: '.implode(', ', array_column($pipeline->stages, 'key')).'.');
+        } elseif (empty($input['pipeline_id']) && isset($input['stage'])) {
+            abort_unless(in_array($input['stage'], ['todo', 'in_progress', 'review'], true), 422, 'General columns for a new task: todo, in_progress, review.');
+            $input['status'] = $input['stage'];
+            unset($input['stage']);
+        }
         $result = Internal::call(TaskController::class, 'store', $input);
         $id = (int) $result['id'];
         $this->link($id, null, $contactId, $dealId);
@@ -279,14 +313,38 @@ class Activities extends Toolkit
             Internal::call(TaskController::class, 'update', $input, ['id' => $id]);
         }
         $earned = null;
+        if (app(Boards::class)->resolveBoard($a) !== null || ! empty($a['column'])) {
+            $moved = Internal::call(TaskController::class, 'move', $this->moveInput($a, $before), ['id' => $id]);
+            $earned = $moved['earned'] ?? null;
+            $a['status'] = null;
+        }
         if (! empty($a['status']) && $a['status'] !== $before['status']) {
-            $moved = Internal::call(TaskController::class, 'move', ['status' => $a['status']], ['id' => $id]);
+            // A state on a custom board lands in its done column or first open column.
+            $boardNow = $this->presentTask($this->task($id));
+            $moved = Internal::call(TaskController::class, 'move', $boardNow['board_id'] ? ['pipeline_id' => $boardNow['board_id'], 'column' => $this->columnForStatus($boardNow['board_id'], $a['status'])] : ['status' => $a['status']], ['id' => $id]);
             $earned = $moved['earned'] ?? null;
         }
         $after = $this->presentTask($this->task($id));
         $c->undo($undo);
 
         return $this->changed('task', $id, 'updated', $this->diff(collect($before)->except(['overdue'])->all(), collect($after)->except(['overdue'])->all()), ['title' => $after['title']] + ($earned ? ['points_earned' => $earned] : []));
+    }
+
+    protected function moveInput(array $a, array $before): array
+    {
+        $boardId = app(Boards::class)->resolveBoard($a) ?? $before['board_id'];
+        $column = $a['column'] ?? (! empty($a['status']) ? null : ($boardId === $before['board_id'] ? $before['column'] : null));
+        $done = ($a['status'] ?? $before['status']) === 'done';
+        $column ??= $boardId ? $this->columnForStatus($boardId, $done ? 'done' : ($a['status'] ?? 'todo')) : ($a['status'] ?? ($done ? 'done' : 'todo'));
+
+        return ['pipeline_id' => $boardId ?: null, 'column' => $column];
+    }
+
+    protected function columnForStatus(int $boardId, string $status): string
+    {
+        $pipeline = app(TaskPipelineRepository::class)->getModel()->newQuery()->findOrFail($boardId);
+
+        return $pipeline->fallback($status === 'done')['key'];
     }
 
     protected function deleteTask(int $id, Context $c): array
@@ -309,6 +367,7 @@ class Activities extends Toolkit
         $profileUndo = $companyId ? Undo::capture([], ['workspace_lead_profiles' => ['organization_id' => $companyId]]) : ['steps' => []];
 
         $task = $this->createTask(['title' => $a['title'] ?? 'Follow up with '.$label, 'notes' => $a['notes'] ?? null, 'due_at' => $due, 'assignee_id' => $owner, 'priority' => $a['priority'] ?? null,
+            'board_id' => app(TaskPipelineRepository::class)->forRole('sales'),
             'company_id' => $companyId, 'contact_id' => $contactId, 'opportunity_id' => $dealId], $c);
         $taskUndo = $c->undo;
         $previous = null;

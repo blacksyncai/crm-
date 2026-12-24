@@ -822,6 +822,7 @@
                 const titleInput = composer.querySelector('[name=title]');
 
                 titleInput.hidden = titleInput.disabled = tab.dataset.title !== '1';
+                composer.querySelectorAll('[data-ws-task-only]').forEach((node) => { node.hidden = node.disabled = tab.dataset.type !== 'lunch'; });
 
                 schedule.forEach(function (node) {
                     node.hidden = tab.dataset.schedule !== '1';
@@ -1269,6 +1270,7 @@ document.addEventListener('change',async e=>{const sel=e.target.closest('[data-w
         const body = { type: 'lunch', title: 'Reminder: ' + box.dataset.title, comment: note || null, is_done: 0, schedule_from: local(date) };
         if (box.dataset.org) body.organization_id = box.dataset.org;
         if (box.dataset.person) body.person_id = box.dataset.person;
+        if (box.dataset.board) body.pipeline_id = box.dataset.board;
         box.querySelectorAll('button').forEach(b => b.disabled = true);
         try {
             await ws.request('POST', box.dataset.url, body);

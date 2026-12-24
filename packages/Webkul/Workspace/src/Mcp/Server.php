@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Webkul\Workspace\Mcp\Tools\Activities;
+use Webkul\Workspace\Mcp\Tools\Boards;
 use Webkul\Workspace\Mcp\Tools\Calls;
 use Webkul\Workspace\Mcp\Tools\Companies;
 use Webkul\Workspace\Mcp\Tools\Contacts;
@@ -26,7 +27,7 @@ class Server
 {
     public const VERSION = '2.0.0';
 
-    public const PROVIDERS = [Legacy::class, Workspace::class, Companies::class, Contacts::class, Deals::class, Activities::class, Calls::class];
+    public const PROVIDERS = [Legacy::class, Workspace::class, Companies::class, Contacts::class, Deals::class, Activities::class, Boards::class, Calls::class];
 
     /** Keys whose values never leave the server or enter the audit log. */
     protected const SECRET = '/pass(word)?|secret|token|api[_-]?key|credential|authorization|refresh|cookie|signature/i';

@@ -260,6 +260,19 @@
                         <input id="ws-followup-due" class="ws-input" name="schedule_from" type="datetime-local" required value="{{ now()->addHour()->format('Y-m-d\TH:i') }}">
                     </div>
                 </div>
+                @php
+                    $wsBoards = app(\Webkul\Workspace\Repositories\TaskPipelineRepository::class)->options();
+                    $wsBoardDefault = app(\Webkul\Workspace\Repositories\TaskPipelineRepository::class)->forRole('sales', $wsBoards);
+                @endphp
+                <div class="ws-field" data-ws-followup-board>
+                    <label for="ws-followup-board">Board <span class="ws-faint">(for tasks)</span></label>
+                    <select id="ws-followup-board" class="ws-select" name="pipeline_id">
+                        @foreach ($wsBoards as $wsBoard)
+                            <option value="{{ $wsBoard->id }}" @selected($wsBoard->id === $wsBoardDefault)>{{ $wsBoard->name }}</option>
+                        @endforeach
+                        <option value="" @selected(! $wsBoardDefault)>General</option>
+                    </select>
+                </div>
                 <div class="ws-field">
                     <label for="ws-followup-notes">@lang('workspace::app.focus.notes')</label>
                     <textarea id="ws-followup-notes" class="ws-textarea" name="comment" rows="3" maxlength="65000"></textarea>

@@ -440,16 +440,8 @@ class TaskController extends Controller
         return $pipelines->map(fn (TaskPipeline $p) => ['id' => $p->id, 'name' => $p->name, 'stages' => $p->stages])->values()->all();
     }
 
-    /** The state a custom column means: its finish line is done, its first open column is to do, the rest in progress. */
     protected function statusFor(TaskPipeline $pipeline, ?array $stage): string
     {
-        if (! $stage) {
-            return 'todo';
-        }
-        if ($stage['done']) {
-            return 'done';
-        }
-
-        return ($pipeline->fallback(false)['key'] ?? null) === $stage['key'] ? 'todo' : 'in_progress';
+        return $pipeline->statusFor($stage);
     }
 }
