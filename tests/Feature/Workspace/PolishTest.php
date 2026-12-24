@@ -17,3 +17,10 @@ it('shows activity text without machine headers, raw codes or links', function (
     expect($body['text'])->not->toContain('hung_up')->not->toContain('https://')->not->toContain('Agent:')->not->toContain('Zone V2');
     expect($body['link'])->toBe('https://blacksync.ai/calls/abc')->and($body['next'])->toBeNull();
 });
+
+it('gives legacy admin pages the language tag their price formatting reads', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.leads.index'))
+        ->assertOk()
+        ->assertSee('http-equiv="content-language"', false)
+        ->assertSee('name="currency"', false);
+});

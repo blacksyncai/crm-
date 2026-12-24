@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] The legacy deals board (`/admin/leads`) no longer renders blank: the workspace layout now carries the language tag the price formatter reads.
 * [fix] Dashboard "Today's agenda" shows a readable date ("Thursday, Dec 24") and 12-hour times instead of "2026-12-24 · Asia/Amman" and "14:30".
 * [feature] "Hot BlackSync fit" alerts arrive as one daily digest per owner (8:00 UTC) listing the new hot companies, instead of one alert each. The existing notification setting still mutes it.
 * [feature] `workspace:tidy-names` gives contacts named only by a phone number, and companies with import placeholder names such as "Close lead 1tdKMhoZ", a real name from information already on the record (a name in the email address, the contact's name, the website or a business email domain). Records without good information are left alone. Every old name is kept in `workspace_name_changes`, and `workspace:tidy-names undo --batch=` puts a batch back. `workspace:tidy-names deals --batch=` matches deal titles to a batch's renamed companies (preview first, `--apply` to change, same undo). On Railway, set `WORKSPACE_TIDY_NAMES=preview` or `apply` for one deploy.

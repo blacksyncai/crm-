@@ -1,6 +1,7 @@
 @extends('workspace::layouts.app')
 @section('title', $title ?? config('app.name'))
 @push('styles')
+    <meta http-equiv="content-language" content="{{ app()->getLocale() }}">
     <meta name="base-url" content="{{ url()->to('/') }}">
     <meta name="currency" content="{{ json_encode(['code' => config('app.currency'), 'symbol' => core()->currencySymbol(config('app.currency'))]) }}">
     {{ vite()->set(['src/Resources/assets/css/app.css', 'src/Resources/assets/js/app.js']) }}
