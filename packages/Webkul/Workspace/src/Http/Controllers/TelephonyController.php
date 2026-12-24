@@ -10,6 +10,7 @@ use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Jobs\AnalyzeCall;
+use Webkul\Workspace\Notifications\Notifier;
 use Webkul\Workspace\Platform\CallOutcomes;
 use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\CommunicationRepository;
@@ -297,8 +298,13 @@ class TelephonyController extends Controller
             $person = $people->pluck('organization_id')->unique()->count() === 1 ? $people->first() : null;
             $ownerId = $repId ?: UserProxy::modelClass()::query()->where('status', 1)->whereHas('role', fn ($query) => $query->where('permission_type', 'all'))->orderBy('id')->firstOrFail()->id;
             if (! $person) {
-                $organization = app(OrganizationRepository::class)->getModel()->newQuery()->firstOrCreate(['name' => 'Inbound '.$from], ['user_id' => $ownerId]);
-                $person = app(PersonRepository::class)->create(['entity_type' => 'persons', 'name' => $from, 'organization_id' => $organization->id, 'user_id' => $ownerId, 'emails' => [], 'contact_numbers' => [['value' => $from, 'label' => 'work']]]);
+                $file = function () use ($from, $ownerId) {
+                    $organization = app(OrganizationRepository::class)->getModel()->newQuery()->firstOrCreate(['name' => 'Inbound '.$from], ['user_id' => $ownerId]);
+
+                    return app(PersonRepository::class)->create(['entity_type' => 'persons', 'name' => $from, 'organization_id' => $organization->id, 'user_id' => $ownerId, 'emails' => [], 'contact_numbers' => [['value' => $from, 'label' => 'work']]]);
+                };
+                // A call from the team's own phone (testing the line, calling in from a cell) is not news: no "New lead" alert.
+                $person = in_array($from, $plivo->teamNumbers(), true) ? Notifier::muted($file) : $file();
             }
             $agentId = $repId ? null : ($settings['voice_agent_id'] ?? null);
             if ($agentId && (! app(RecordRepository::class)->getModel()->newQuery()->where('kind', 'voice_agent')->where('status', 'active')->whereKey($agentId)->exists() || ! app(Mistral::class)->configured())) {

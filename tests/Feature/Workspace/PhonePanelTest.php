@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
 use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
+use Webkul\User\Models\User;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Services\Plivo;
@@ -207,4 +208,26 @@ it('takes a voicemail when nobody can take an inbound call', function () {
     $call = Communication::query()->where('to_number', '+13463445130')->latest('id')->first();
     Organization::query()->whereKey($call->organization_id)->where('name', 'like', 'Inbound %')->delete();
     $call->delete();
+});
+
+it('sends no New lead alert when the team\'s own phone calls in, but still alerts for a new caller', function () {
+    Http::fake(fn () => Http::response(['objects' => []]));
+    $admin = getDefaultAdmin();
+    $teammate = User::query()->where('id', '!=', $admin->id)->where('status', 1)->first() ?? $admin;
+    $plivo = app(Plivo::class);
+    $plivo->savePreferences($teammate->id, ['caller_id' => '+13463445129', 'mode' => 'bridge', 'my_number' => '+17345550101']);
+    $own = '+17345550101';
+    $stranger = '+1512555'.random_int(1000, 9999);
+
+    $before = DB::table('notifications')->count();
+    inboundCall('+13463445129', $own)->assertOk();
+    $ownCall = Communication::query()->where('from_number', $own)->latest('id')->first();
+    expect(DB::table('notifications')->count())->toBe($before);
+
+    inboundCall('+13463445129', $stranger)->assertOk();
+    $call = Communication::query()->where('from_number', $stranger)->latest('id')->first();
+    expect(Organization::query()->whereKey($call->organization_id)->value('name'))->toBe('Inbound '.$stranger);
+
+    Organization::query()->whereIn('id', [$call->organization_id, $ownCall->organization_id])->where('name', 'like', 'Inbound %')->delete();
+    Communication::query()->whereIn('id', [$call->id, $ownCall->id])->delete();
 });

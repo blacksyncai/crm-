@@ -174,6 +174,22 @@ class Plivo
         return null;
     }
 
+    /**
+     * The team's own phone numbers: the CRM's numbers, the forwarding number, and each teammate's caller ID and
+     * personal phone. A call or text from one of these is the team itself, never a new lead.
+     */
+    public function teamNumbers(): array
+    {
+        $settings = $this->credentials();
+        $numbers = [$settings['from_number'] ?? null, $settings['forward_number'] ?? null];
+        foreach (app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'settings')->where('provider', 'phone')->get() as $record) {
+            $numbers[] = $record->credentials['caller_id'] ?? null;
+            $numbers[] = $record->credentials['my_number'] ?? null;
+        }
+
+        return collect($numbers)->filter()->map(fn ($n) => '+'.ltrim(preg_replace('/[^0-9+]/', '', (string) $n), '+'))->unique()->values()->all();
+    }
+
     /** Whether inbound calls and texts to this number belong to the CRM. */
     public function acceptsInbound(string $number): bool
     {

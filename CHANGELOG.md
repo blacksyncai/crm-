@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] A call or text from the team's own phones (the CRM's numbers, the forwarding number, each person's caller ID and "My phone") no longer sends a "New lead" alert.
 * [fix] Wholesale pages no longer end in a 404 when the wholesaling tools are off: they explain the four steps (find sellers, reach them, make the offer, sell the contract) and offer a "Turn on wholesaling" button to admins, which lands straight on the Wholesale deals board.
 * [fix] File pickers (such as the cash buyer import) match the rest of the app instead of showing the browser's plain button.
 * [feature] Tasks open on a Today view: open tasks grouped into Overdue, Today, Tomorrow, Later this week, Later and No due date, with counts on top and one-tap Done. The Board is one click away and the choice is remembered.
