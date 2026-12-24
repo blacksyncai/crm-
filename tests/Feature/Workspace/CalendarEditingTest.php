@@ -60,3 +60,12 @@ it('does not poll a webhook-only inbound provider or resolve its processor', fun
     test()->artisan('inbound-emails:process')->expectsOutputToContain('no mailbox polling')->assertSuccessful();
     Http::assertNothingSent();
 });
+
+it('shows synced meetings with a readable local time and never raw template code', function () {
+    [$account] = editingCalendar();
+    app(NativeClient::class)->store($account, 'calendar_event', 'k2', ['id' => 'e2', 'summary' => 'BlackSync | Maxwell Jones', 'start' => ['dateTime' => now()->addDays(2)->setTime(15, 30)->toRfc3339String()], 'end' => ['dateTime' => now()->addDays(2)->setTime(16, 0)->toRfc3339String()], 'attendees' => [['email' => 'max@example.test', 'displayName' => 'Maxwell Jones']], 'hangoutLink' => 'https://meet.google.com/abc-defg-hij']);
+    $html = test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.calendar.index'))->assertOk()
+        ->assertSee('BlackSync | Maxwell Jones')->assertSee('3:30 PM')->assertSee('30 min')->assertSee('Maxwell Jones')->assertSee('Join')
+        ->assertSee('Edit time or title')->assertDontSee('Connect Google Calendar')->getContent();
+    expect($html)->not->toContain('@__raw_block')->not->toContain('{{ $')->not->toContain('@php')->not->toContain('Last successful sync');
+});

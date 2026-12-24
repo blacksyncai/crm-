@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Calendar showed raw template code instead of each meeting's time. The page is rebuilt: agenda, day and week views, meeting cards with local time, length, guests, Join and a menu for edit or cancel, one connection line ("Synced 4 minutes ago"), and New meeting, Edit and Cancel in sheets.
+* [feature] Phones: pages scroll as one page instead of inside a box, buttons and inputs are thumb sized, inputs use 16px so iPhone does not zoom, tables turn into cards, modals open as bottom sheets, task board tabs scroll sideways.
 * [fix] `workspace:tenants run` prints each workspace's command output and exit code in the logs, and takes `--all` to include paused or expired workspaces; the time zone steps in the Railway start script use it.
 * [feature] Tasks added from a lead's Task tab now have a Board picker (Client work by default), the inbox follow-up form has one too (Sales and follow-up by default), and "Remind me" reminders land on Sales and follow-up. Any board can be picked, or General.
 * [feature] CRM MCP: new list_task_boards, create_task_board, update_task_board, delete_task_board and move_task tools; create_task, update_task and list_tasks take a board (by id or name) and column, tasks show their board and column, and schedule_follow_up uses the Sales and follow-up board. New read-only list_integrations (the Integrations hub, plus whether wholesaling is on), list_drive_syncs and get_lead_routing tools; get_crm_schema lists task boards.

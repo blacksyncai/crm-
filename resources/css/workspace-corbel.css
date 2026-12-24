@@ -912,3 +912,61 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-drive-pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--cb-well,#f1f2f1)}
 .ws-drive-pill.is-busy{background:#e8f0fe;color:#1a4fb4}
 .ws-drive-pill.is-error{background:#fdecea;color:#a12b1f}
+
+/* Phones and tablets: one page scroll (no boxed scroll areas), thumb-sized controls,
+   16px inputs so iOS Safari does not zoom on focus, tables as cards, modals as bottom sheets. */
+@media(max-width:1023px){
+ body.ws.cb-workspace .ws-shell{height:auto;min-height:100dvh;overflow:visible}
+ body.ws.cb-workspace .ws-main{flex:none;height:auto;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+ body.ws.cb-workspace .ws-panel,.cb-workspace .ws-panel>.ws-page-body{flex:none;height:auto;max-height:none;overflow:visible}
+ body.ws.cb-workspace:not(.ws-embedded) .ws-page-body{overflow:visible}
+ html,body.ws{overflow-x:clip}
+}
+@media(max-width:700px){
+ .cb-workspace .ws-btn{min-height:40px;height:auto;padding-top:0;padding-bottom:0}
+ .cb-workspace .ws-btn.is-sm{min-height:36px}
+ .cb-workspace .ws-btn.is-icon{min-width:40px}
+ .cb-workspace .ws-input,.cb-workspace .ws-select,.cb-workspace .ws-textarea,.cb-workspace input[type=search],.cb-workspace input[type=text],.cb-workspace input[type=email],.cb-workspace input[type=tel],.cb-workspace input[type=number],.cb-workspace input[type=datetime-local],.cb-workspace input[type=date],.cb-workspace select,.cb-workspace textarea{font-size:16px}
+ .cb-workspace .ws-input,.cb-workspace .ws-select{min-height:44px;height:auto}
+ .cb-workspace .ws-filter-chip{min-height:38px}
+ .cb-workspace .ws-page-title-row{flex-wrap:wrap;gap:10px}
+ .cb-workspace .ws-page-actions{flex-wrap:wrap;gap:8px}
+ .cb-workspace .ws-toolbar{flex-wrap:wrap}
+ .cb-workspace .ws-toolbar>.ws-input,.cb-workspace .ws-toolbar .ws-search{flex:1 1 100%;width:100%;max-width:none}
+ .cb-workspace .ws-field-row{display:flex;flex-direction:column;gap:12px}
+ .cb-workspace .ws-settings-nav a{min-height:40px;display:inline-flex;align-items:center}
+ .cb-workspace .ws-tabs,.cb-workspace .ws-segmented{overflow-x:auto;scrollbar-width:none;max-width:100%}
+ .cb-workspace .ws-tabs a,.cb-workspace .ws-tabs button{min-height:40px}
+ /* Tables become stacked cards; labels come from the header (data-label, set by script). */
+ .cb-workspace .ws-table-wrap{overflow:visible;border:0;background:transparent;box-shadow:none}
+ .cb-workspace .ws-table.is-stackable thead{display:none}
+ .cb-workspace .ws-table.is-stackable,.cb-workspace .ws-table.is-stackable tbody{display:block;width:100%}
+ .cb-workspace .ws-table.is-stackable tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px;padding:14px;margin-bottom:10px;background:var(--cb-glass);border:1px solid var(--cb-rim);border-radius:18px;box-shadow:var(--cb-shadow)}
+ .cb-workspace .ws-table.is-stackable td{display:block;padding:0;border:0;min-width:0;overflow-wrap:anywhere;font-size:13px}
+ .cb-workspace .ws-table.is-stackable td:first-child{grid-column:1/-1;font-size:15px;font-weight:600}
+ .cb-workspace .ws-table.is-stackable td[data-label]:not(:first-child)::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--cb-muted);margin-bottom:2px}
+ .cb-workspace .ws-table.is-stackable td:empty,.cb-workspace .ws-table.is-stackable td.is-blank{display:none}
+ .cb-workspace .ws-table.is-stackable td.ws-check,.cb-workspace .ws-table.is-stackable td:has(>input[type=checkbox]:only-child){grid-column:auto;position:absolute;opacity:0;pointer-events:none}
+ .cb-workspace .ws-table.is-stackable td.is-actions,.cb-workspace .ws-table.is-stackable td:last-child:has(.ws-btn){grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+ .cb-workspace .ws-table.is-stackable td.is-actions::before,.cb-workspace .ws-table.is-stackable td:last-child:has(.ws-btn)::before{display:none}
+ /* Modals open as bottom sheets, actions within thumb reach. */
+ .ws-modal-backdrop{align-items:flex-end!important;padding:0!important}
+ .ws-modal-backdrop>.ws-modal{width:100%!important;max-width:none!important;max-height:92dvh;border-radius:22px 22px 0 0!important;display:flex;flex-direction:column;overflow:hidden;animation:ws-sheet-in .22s ease-out}
+ .ws-modal-backdrop>.ws-modal>.ws-modal-body,.ws-modal-backdrop>.ws-modal>form>.ws-modal-body{overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0}
+ .ws-modal-backdrop>.ws-modal>form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+ .ws-modal-backdrop>.ws-modal .ws-modal-head{position:relative;padding-top:20px}
+ .ws-modal-backdrop>.ws-modal .ws-modal-head::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:4px;background:var(--cb-line-2,#d8dbe2)}
+ .ws-modal-backdrop>.ws-modal .ws-modal-foot{flex:none;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+ .ws-modal-backdrop>.ws-modal .ws-modal-foot .ws-btn{flex:1 1 0;min-height:44px}
+}
+@keyframes ws-sheet-in{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.ws-modal-backdrop>.ws-modal{animation:none}}
+/* A callout written as one sentence with a link keeps its text together. */
+p.ws-callout{display:block}
+@media(max-width:700px){
+ .cb-workspace .ws-task-boards{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-14px;margin-right:-14px;padding:2px 14px 6px;scroll-snap-type:x proximity}
+ .cb-workspace .ws-task-boards>*{flex:none;scroll-snap-align:start}
+ .cb-workspace .ws-task-advance{min-height:36px;padding:0 12px}
+ .cb-workspace .ws-page-head>p.ws-muted{font-size:13px}
+ .cb-workspace .ws-segmented button,.cb-workspace .ws-segmented a,.cb-workspace .ws-filter-chip select{min-height:36px}
+}

@@ -1298,5 +1298,27 @@ document.addEventListener('change',async e=>{const sel=e.target.closest('[data-w
         if (!e.target.matches('[data-ws-remind-custom]')) return;
         e.target.closest('[data-ws-remind]').querySelector('[data-ws-remind-save]').hidden = !e.target.value;
     });
+
+    // Phones show tables as stacked cards: give each cell its column name as a label.
+    ws.labelTables = function (scope) {
+        (scope || document).querySelectorAll('table.ws-table:not(.is-stackable)').forEach(function (table) {
+            const heads = Array.from(table.querySelectorAll('thead th')).map(function (th) { return th.textContent.replace(/\s+/g, ' ').trim(); });
+            if (! heads.length) return;
+            table.querySelectorAll('tbody tr').forEach(function (tr) {
+                Array.from(tr.children).forEach(function (td, i) {
+                    if (heads[i] && ! td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]);
+                    if (! td.textContent.trim() && ! td.querySelector('img,svg,input,button,a,select')) td.classList.add('is-blank');
+                });
+            });
+            table.classList.add('is-stackable');
+        });
+    };
+    ws.labelTables();
+    let wsLabelQueued = false;
+    new MutationObserver(function () {
+        if (wsLabelQueued) return;
+        wsLabelQueued = true;
+        requestAnimationFrame(function () { wsLabelQueued = false; ws.labelTables(); });
+    }).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
