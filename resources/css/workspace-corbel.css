@@ -856,3 +856,14 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-hub-blurb{font-size:13px;line-height:1.5;color:var(--cb-muted,#5b6670);flex:1}
 .ws-hub-cta{font-size:13px;font-weight:600}
 @media (prefers-reduced-motion:reduce){.ws-hub-card{transition:none}.ws-hub-card:hover{transform:none}}
+.ws-task-today{display:flex;flex-direction:column;gap:18px;max-width:860px}
+.ws-task-today[hidden],.ws-tasks-layout[hidden]{display:none!important}
+.ws-today-stats{display:flex;gap:10px;flex-wrap:wrap}.ws-today-stats span{padding:8px 14px;border-radius:14px;background:var(--cb-glass,#fff);border:1px solid var(--cb-rim,#14202a14);font-size:13px;color:var(--cb-muted,#5b6670)}.ws-today-stats strong{font-size:16px;color:var(--cb-text,#14202a);margin-right:4px}.ws-today-stats .is-overdue{background:#fdeeee;border-color:#f4cfcf}.ws-today-stats .is-overdue strong{color:#b42318}
+.ws-today-group h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--cb-muted,#6b757e)}.ws-today-group h3 span{margin-left:4px;opacity:.7}.ws-today-group.is-overdue h3{color:#b42318}
+.ws-today-group{display:flex;flex-direction:column;gap:8px}
+.ws-task-card.is-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px 14px}.ws-task-card.is-row .ws-task-title{margin:0}.ws-task-card.is-row>.ws-task-row,.ws-task-card.is-row .ws-task-foot{margin:0}
+.ws-task-card.is-leaving{opacity:.4;transition:opacity .2s}
+@media (max-width:720px){.ws-task-card.is-row{grid-template-columns:1fr}}
+.ws-today-empty{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:28px;border-radius:20px;background:var(--cb-glass,#fff);border:1px dashed var(--cb-line,#14202a29)}.ws-today-empty span{color:var(--cb-muted,#5b6670);font-size:14px}.ws-today-empty .ws-btn{margin-top:8px}
+.ws-rr-team{display:flex;flex-wrap:wrap;gap:6px 16px;padding:6px 0 0 24px}.ws-rr legend{font-weight:600;font-size:13px;margin-bottom:6px}.ws-rr .ws-check{display:flex;align-items:center;gap:8px;font-size:14px}
+.ws-roles-help{margin:0 0 14px;padding:12px 16px;border-radius:16px;background:var(--cb-glass,#fff);border:1px solid var(--cb-rim,#14202a14)}.ws-roles-help summary{cursor:pointer;font-weight:600;font-size:14px}.ws-roles-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:12px}.ws-roles-grid div{display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.5;color:var(--cb-muted,#5b6670)}.ws-roles-grid strong{color:var(--cb-text,#14202a)}

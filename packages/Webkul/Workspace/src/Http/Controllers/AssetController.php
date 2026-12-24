@@ -58,8 +58,15 @@ class AssetController extends Controller
         $this->entity($type, $id);
         $asset = DB::table('workspace_assets')->where('entity_type', $type)->where('entity_id', $id)->whereIn('status', ['ready', 'queued'])->first();
         abort_unless($asset && ! empty($asset->content), 404);
+        // The URL carries the image's checksum, so a versioned URL never changes content: let the browser keep it.
+        $etag = '"'.($asset->checksum ?? md5((string) $asset->updated_at)).'"';
+        $cache = request()->filled('v') ? 'private, max-age=31536000, immutable' : 'private, max-age=3600';
+        $headers = ['ETag' => $etag, 'X-Content-Type-Options' => 'nosniff', 'Content-Security-Policy' => "default-src 'none'; sandbox", 'Cache-Control' => $cache];
+        if (trim((string) request()->header('If-None-Match')) === $etag) {
+            return response('', 304, $headers);
+        }
 
-        return response(base64_decode(Crypt::decryptString($asset->content)), 200, ['Content-Type' => $asset->mime, 'X-Content-Type-Options' => 'nosniff', 'Content-Security-Policy' => "default-src 'none'; sandbox", 'Cache-Control' => 'private, max-age=3600']);
+        return response(base64_decode(Crypt::decryptString($asset->content)), 200, ['Content-Type' => $asset->mime] + $headers);
     }
 
     public function save(string $type, int $id, AssetResolver $assets)

@@ -27,13 +27,23 @@ class LeadIntake
             throw ValidationException::withMessages(['contact' => 'A valid email or E.164 phone is required.']);
         }
         // The configured owner is the explicit intake boundary; never attach another rep/customer's contact arbitrarily.
+        // With round robin on, the source's team shares that boundary: a returning contact stays with whoever has it.
+        $router = app(LeadRouter::class);
+        $members = $router->members($connection);
         $owner = (int) $connection->user_id;
         // Website forms: a repeat or duplicate submitter still lands on the Inbound board, matched to their best contact.
         $website = ! $cal && ! $native && $connection->provider === 'website';
-        $person = $website ? app(ContactIdentity::class)->best($email, $phone, [$owner]) : app(ContactIdentity::class)->one($email, $phone, [$owner]);
+        $person = $website ? app(ContactIdentity::class)->best($email, $phone, $members) : app(ContactIdentity::class)->one($email, $phone, $members);
         $organization = $person?->organization_id ? app(OrganizationRepository::class)->find($person->organization_id) : null;
-        if ($organization && $organization->user_id !== $owner) {
+        if ($organization && ! in_array((int) $organization->user_id, $members, true)) {
             throw new \RuntimeException('Contact company belongs to another owner; review required.');
+        }
+        if ($organization) {
+            $owner = (int) $organization->user_id;
+        } elseif ($person) {
+            $owner = in_array((int) $person->user_id, $members, true) ? (int) $person->user_id : $owner;
+        } else {
+            $owner = $router->next($connection);
         }
         if (! $organization) {
             $name = trim($data['company'] ?? $data['name'] ?? $email ?? $phone);

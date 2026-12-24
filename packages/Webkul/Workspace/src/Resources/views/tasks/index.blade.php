@@ -38,6 +38,10 @@
 
     <div class="ws-tasks" id="ws-tasks" data-config="{{ json_encode($wsTaskConfig) }}">
         <div class="ws-tasks-toolbar">
+            <div class="ws-btn-group" data-ws-task-view role="tablist" aria-label="Task view">
+                <button type="button" class="ws-btn is-sm" data-view="today" role="tab">Today</button>
+                <button type="button" class="ws-btn is-sm" data-view="board" role="tab">Board</button>
+            </div>
             <div class="ws-btn-group" data-ws-task-scope>
                 <button type="button" class="ws-btn is-sm is-active" data-scope="me">My tasks</button>
                 <button type="button" class="ws-btn is-sm" data-scope="all">Everyone</button>
@@ -55,6 +59,8 @@
             </span>
             <span class="ws-faint ws-task-sync" data-ws-task-sync>Syncing…</span>
         </div>
+
+        <div class="ws-task-today" data-ws-task-today hidden aria-live="polite"></div>
 
         <div class="ws-tasks-layout">
             <div class="ws-task-board" data-ws-task-board>
@@ -315,12 +321,55 @@
                 });
                 renderProfile(data.profile);
                 renderLeaders(data.leaderboard);
+                renderToday();
 
                 if (config.open && state.cards[config.open]) {
                     edit(state.cards[config.open]);
                     config.open = null;
                 }
             }
+
+            /* ---------- Today view: open tasks grouped by when they're due ---------- */
+            const views = { current: localStorage.getItem('ws-task-view') || 'today' };
+            function setView(view) {
+                views.current = view;
+                localStorage.setItem('ws-task-view', view);
+                root.querySelectorAll('[data-ws-task-view] [data-view]').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+                root.querySelector('[data-ws-task-today]').hidden = view !== 'today';
+                root.querySelector('.ws-tasks-layout').hidden = view === 'today';
+            }
+            function renderToday() {
+                const box = root.querySelector('[data-ws-task-today]');
+                const open = Object.values(state.cards).filter((c) => c.status !== 'done');
+                const start = new Date(); start.setHours(0, 0, 0, 0);
+                const day = 86400000, weekEnd = new Date(start.getTime() + (7 - ((start.getDay() + 6) % 7)) * day);
+                const groups = [['overdue', 'Overdue'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'Later this week'], ['later', 'Later'], ['none', 'No due date']].map(([k, l]) => ({ key: k, label: l, cards: [] }));
+                const pick = (k) => groups.find((g) => g.key === k).cards;
+                open.forEach((c) => {
+                    if (! c.due) return pick('none').push(c);
+                    const d = new Date(c.due), t = d.getTime();
+                    if (t < start.getTime()) pick('overdue').push(c);
+                    else if (t < start.getTime() + day) pick('today').push(c);
+                    else if (t < start.getTime() + 2 * day) pick('tomorrow').push(c);
+                    else if (t < weekEnd.getTime()) pick('week').push(c);
+                    else pick('later').push(c);
+                });
+                groups.forEach((g) => g.cards.sort((a, b) => (a.due ? new Date(a.due) : Infinity) - (b.due ? new Date(b.due) : Infinity)));
+                const counts = '<div class="ws-today-stats">'
+                    + '<span class="' + (pick('overdue').length ? 'is-overdue' : '') + '"><strong>' + pick('overdue').length + '</strong> overdue</span>'
+                    + '<span><strong>' + pick('today').length + '</strong> due today</span>'
+                    + '<span><strong>' + (pick('tomorrow').length + pick('week').length) + '</strong> this week</span></div>';
+                if (! open.length) {
+                    box.innerHTML = counts + '<div class="ws-today-empty"><strong>You\'re all caught up.</strong><span>New tasks from leads, calls and reminders show up here.</span>'
+                        + (config.canEdit ? '<button type="button" class="ws-btn is-sm" data-ws-task-new="todo">Add a task</button>' : '') + '</div>';
+                    box.querySelector('[data-ws-task-new]')?.addEventListener('click', () => openForm(null, 'todo'));
+                    return;
+                }
+                box.innerHTML = counts + groups.filter((g) => g.cards.length).map((g) => '<section class="ws-today-group is-' + g.key + '"><h3>' + g.label + ' <span>' + g.cards.length + '</span></h3>'
+                    + g.cards.map((c) => cardHtml(c).replace('class="ws-task-card', 'class="ws-task-card is-row').replace(/<button type="button" class="ws-task-advance" data-advance="[a-z_]+">[^<]*<\/button>/, config.canEdit ? '<button type="button" class="ws-task-advance" data-advance="done">✓ Done</button>' : '')).join('') + '</section>').join('');
+            }
+            root.querySelectorAll('[data-ws-task-view] [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+            setView(views.current);
 
             function cardHtml(card) {
                 const next = order[order.indexOf(card.status) + 1];
@@ -378,6 +427,7 @@
             async function move(id, status, anchor) {
                 const list = root.querySelector('.ws-task-col[data-status="' + status + '"] [data-list]');
                 const ids = Array.from(list.querySelectorAll('.ws-task-card')).map((node) => Number(node.dataset.id));
+                if (! ids.includes(id)) ids.unshift(id);
                 state.busy = true;
                 try {
                     const data = await ws.request('PUT', url('move', id), { status: status, order: ids });
@@ -442,6 +492,14 @@
                 const client = event.target.closest('[data-client]');
                 const card = event.target.closest('.ws-task-card');
 
+                if (advance && advance.closest('[data-ws-task-today]')) {
+                    event.stopPropagation();
+                    const node = advance.closest('.ws-task-card');
+                    node.classList.add('is-leaving');
+                    move(Number(node.dataset.id), advance.dataset.advance, node);
+
+                    return;
+                }
                 if (advance) {
                     event.stopPropagation();
                     const node = advance.closest('.ws-task-card');

@@ -499,7 +499,7 @@ return [
             'title' => 'Notification preferences',
             'intro' => 'Choose what you want to hear about. Notifications appear under the bell; email copies go to :email.',
             'email' => 'Email me when a new lead arrives',
-            'email-off' => 'Email delivery is not set up on this server yet (add RESEND_API_KEY), so only in-app notifications are sent.',
+            'email-off' => 'Email notifications are off for this workspace, so notifications show under the bell only.',
             'in-app' => 'Notify me when',
             'saved' => 'Notification preferences saved.',
         ],
@@ -629,7 +629,7 @@ return [
         'link-copied' => 'Invitation link copied. It replaces any earlier link for this person.',
         'member-updated' => ':name updated.',
         'no-pending' => 'No pending invitations.',
-        'mail-off' => 'Email isn’t set up on this server yet (add RESEND_API_KEY), so invitations can’t be emailed. You can still invite people and use “Copy link” to send them the link yourself.',
+        'mail-off' => 'Invitation emails are off for this workspace. Invite people as usual, then use “Copy link” and send them the link yourself.',
         'errors' => [
             'invalid-emails' => 'Enter valid email addresses separated by commas. Invalid: :emails',
             'already-members' => 'Already on the team: :emails',

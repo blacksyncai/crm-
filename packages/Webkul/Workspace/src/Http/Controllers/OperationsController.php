@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Http\Controllers;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\Workspace\Jobs\ProcessExternalEvent;
 use Webkul\Workspace\Platform\AssetSync;
@@ -77,8 +78,13 @@ class OperationsController extends Controller
 
     public function saveIngestion(ConnectionRepository $connections)
     {
-        $data = request()->validate(['id' => 'nullable|integer', 'provider' => 'required|in:website,cal_com', 'label' => 'required|string|max:120', 'owner_id' => 'required|integer|exists:users,id', 'webhook_secret' => 'nullable|string|min:32|max:200', 'pipeline_id' => 'nullable|integer|exists:lead_pipelines,id', 'stage_id' => 'nullable|integer|exists:lead_pipeline_stages,id', 'industry_id' => 'nullable|integer|exists:workspace_industries,id', 'followup_minutes' => 'required|integer|min:0|max:43200', 'enabled' => 'required|boolean']);
+        $data = request()->validate(['id' => 'nullable|integer', 'provider' => 'required|in:website,cal_com', 'label' => 'required|string|max:120', 'owner_id' => 'required|integer|exists:users,id', 'webhook_secret' => 'nullable|string|min:32|max:200', 'pipeline_id' => 'nullable|integer|exists:lead_pipelines,id', 'stage_id' => 'nullable|integer|exists:lead_pipeline_stages,id', 'industry_id' => 'nullable|integer|exists:workspace_industries,id', 'followup_minutes' => 'required|integer|min:0|max:43200', 'enabled' => 'required|boolean', 'assign' => 'nullable|in:owner,round_robin', 'round_robin' => 'nullable|array|max:50', 'round_robin.*' => 'integer|exists:users,id']);
         abort_unless(DB::table('users')->where('id', $data['owner_id'])->where('status', 1)->exists(), 422, 'Choose an active owner.');
+        $data['assign'] ??= 'owner';
+        $data['round_robin'] = array_values(array_unique(array_map('intval', $data['round_robin'] ?? [])));
+        if ($data['assign'] === 'round_robin' && count($data['round_robin']) < 2) {
+            throw ValidationException::withMessages(['round_robin' => 'Pick at least two teammates to take turns.']);
+        }
         if (! empty($data['stage_id'])) {
             abort_unless(DB::table('lead_pipeline_stages')->where('id', $data['stage_id'])->where('lead_pipeline_id', $data['pipeline_id'] ?? 0)->exists(), 422, 'Stage must belong to selected pipeline.');
         }

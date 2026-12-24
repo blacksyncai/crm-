@@ -25,7 +25,14 @@
         <div class="ws-callout">@include('workspace::partials.icon', ['name' => 'alert', 'size' => 16]) <span>@lang('workspace::app.team.mail-off')</span></div>
     @endif
 
-    <p class="ws-muted">Invitations add teammates to this CRM. Public sign-ups wait for approval; activating someone grants access according to the role and data scope you select. A new business requires a separate workspace.</p>
+    <details class="ws-roles-help">
+        <summary>What can each person see and do?</summary>
+        <div class="ws-roles-grid">
+            <div><strong>Role</strong><span>What they can do: an <em>Administrator</em> can do everything, including settings and billing. Other roles (for example Sales rep) are set under <a href="{{ route('admin.settings.roles.index') }}">Manage roles</a>.</span></div>
+            <div><strong>Can see</strong><span><em>All records</em>: the whole workspace. <em>Their groups’ records</em>: what anyone in their group owns. <em>Only their own records</em>: just the leads, contacts and deals assigned to them.</span></div>
+            <div><strong>New leads</strong><span>Website forms can hand new leads to teammates in turn. Set it under Integrations → Website forms.</span></div>
+        </div>
+    </details>
     <section class="ws-section">
         <header>
             <h2>@lang('workspace::app.team.members')</h2>
@@ -97,7 +104,7 @@
     <section class="ws-section">
         <header>
             <h2>@lang('workspace::app.team.pending')</h2>
-            <span class="ws-tab-count">{{ $invitations->count() }}</span>
+            @if ($invitations->isNotEmpty())<span class="ws-tab-count">{{ $invitations->count() }}</span>@endif
         </header>
         @if ($invitations->isEmpty())
             <div class="ws-section-body ws-muted">@lang('workspace::app.team.no-pending')</div>
