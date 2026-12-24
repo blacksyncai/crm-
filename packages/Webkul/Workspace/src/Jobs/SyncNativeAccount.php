@@ -40,7 +40,11 @@ class SyncNativeAccount implements ShouldQueue
             app(ConnectionAccess::class)->assertActive($connection);
             $client->sync($connection);
         } catch (Throwable $e) {
-            $connection->refresh()->update(['status' => $connection->status === 'auth_expired' ? 'auth_expired' : 'error', 'data' => array_merge($connection->data ?? [], ['last_error' => 'Sync failed. Reconnect if access expired; existing data is preserved.', 'last_attempt_at' => now()->toIso8601String()])]);
+            $connection->refresh();
+            if ($connection->status === 'disconnected' || ($connection->data['enabled'] ?? true) !== true) {
+                return;
+            }
+            $connection->update(['status' => $connection->status === 'auth_expired' ? 'auth_expired' : 'error', 'data' => array_merge($connection->data ?? [], ['last_error' => 'Sync failed. Reconnect if access expired; existing data is preserved.', 'last_attempt_at' => now()->toIso8601String()])]);
             throw $e;
         }
     }

@@ -8,9 +8,11 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Webkul\Contact\Models\Person;
 use Webkul\User\Models\User;
+use Webkul\Workspace\Jobs\SyncNativeAccount;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Platform\CampaignEnrollment;
 use Webkul\Workspace\Platform\EventInbox;
+use Webkul\Workspace\Platform\NativeClient;
 use Webkul\Workspace\Platform\Suppression;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\ExternalEventRepository;
@@ -114,4 +116,16 @@ it('honors canonical DNC even when a signed completion payload has an older inte
     expect(DB::table('organizations')->count())->toBe($before);
     expect(DB::table('workspace_suppressions')->where('account_key', $connection->data['account_id'])->where('value', $phone)->exists())->toBeTrue();
     expect($event->fresh()->status)->toBe('processed');
+});
+
+it('keeps a disconnected account disconnected when a sync was already running, and drops it from the list', function () {
+    $connection = nativeFixture();
+    $connection->update(['status' => 'disconnected', 'credentials' => [], 'data' => array_merge($connection->data, ['enabled' => false])]);
+    Http::fake(['*/api/oauth/token' => Http::response(['error' => 'invalid_grant'], 400)]);
+
+    expect(fn () => app(NativeClient::class)->sync($connection->fresh()))->toThrow(Exception::class);
+    (new SyncNativeAccount($connection->id))->handle(app(NativeClient::class));
+
+    expect($connection->fresh()->status)->toBe('disconnected');
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.native.index'))->assertOk()->assertDontSee('Internal test account');
 });

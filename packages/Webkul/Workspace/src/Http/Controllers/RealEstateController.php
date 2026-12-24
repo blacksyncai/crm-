@@ -482,8 +482,8 @@ class RealEstateController extends Controller
             return null;
         }
 
-        return Connection::query()->where('kind', 'native')->get()
-            ->first(fn ($c) => ($c->data['account_type'] ?? '') === 'internal' && $c->status !== 'disconnected');
+        return Connection::query()->where('kind', 'native')->orderBy('id')->get()
+            ->first(fn ($c) => ($c->data['account_type'] ?? '') === 'internal' && ! in_array($c->status, ['disconnected', 'auth_expired']) && ($c->data['enabled'] ?? true) === true);
     }
 
     /** Paused or draft outbound BlackSync campaigns a list can go into. */

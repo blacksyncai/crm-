@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] A BlackSync account you disconnect stays disconnected even if a sync was running at that moment, and it leaves the BlackSync list. Real Estate only uses an enabled, signed-in BlackSync account.
 * [fix] Polish pass. Lead page: the bare "Company image" file picker is gone (click the avatar to change the logo, which now shows on the page), "Source & qualification" is a tidy card with an Edit sheet, empty ticket, custom record and estimate cards are hidden, call headers no longer squash, "unknown" details and "503 Service Unavailable" errors read as plain words. Contacts: the avatar changes the photo instead of a "Photo" label. Activities: no more machine headers, raw links or "hung_up", with a Recording button instead. BlackSync, Revenue, records pages and Customers get clear labels, friendly times and real empty states.
 * [fix] A last-sync time in the future (written in India time by the old server during the time zone switch) no longer pauses calendar, CRM, billing, Cal.com or stuck Gmail syncs for hours: it counts as stale and syncs again.
 * [fix] Calendar showed raw template code instead of each meeting's time. The page is rebuilt: agenda, day and week views, meeting cards with local time, length, guests, Join and a menu for edit or cancel, one connection line ("Synced 4 minutes ago"), and New meeting, Edit and Cancel in sheets.

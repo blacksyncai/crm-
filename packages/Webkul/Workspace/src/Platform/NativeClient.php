@@ -26,7 +26,10 @@ class NativeClient
             }
             $response = Http::asForm()->timeout(25)->post(self::BASE.'/api/oauth/token', ['grant_type' => 'refresh_token', 'refresh_token' => $c['refresh_token'] ?? '', 'client_id' => $c['client_id'] ?? '', 'resource' => self::BASE.'/api/mcp']);
             if (! $response->successful() || ! $response->json('access_token')) {
-                $locked->update(['status' => 'auth_expired']);
+                // A connection the user disconnected stays disconnected.
+                if ($locked->status !== 'disconnected') {
+                    $locked->update(['status' => 'auth_expired']);
+                }
 
                 return null;
             }

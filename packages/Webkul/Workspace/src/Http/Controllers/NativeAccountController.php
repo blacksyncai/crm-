@@ -31,7 +31,8 @@ class NativeAccountController extends Controller
 
     public function index(ConnectionRepository $connections)
     {
-        return view('workspace::operations.native', ['accounts' => $this->visible($connections)->get()]);
+        // Accounts the user disconnected are gone from the list; their CRM history stays.
+        return view('workspace::operations.native', ['accounts' => $this->visible($connections)->where('status', '!=', 'disconnected')->orderBy('id')->get()]);
     }
 
     public function connect()
