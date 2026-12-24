@@ -473,9 +473,9 @@ return [
             ],
 
             'blacksync_hot' => [
-                'label' => 'One of my companies becomes a hot BlackSync fit',
-                'title' => ':name is a hot BlackSync fit (:score/100)',
-                'body' => 'The opportunity agent found a strong reason to pitch BlackSync. Open the company to see the angle.',
+                'label' => 'Daily digest: my companies that became a hot BlackSync fit',
+                'title' => ':headline',
+                'body' => ':names',
             ],
         ],
         'mail' => [

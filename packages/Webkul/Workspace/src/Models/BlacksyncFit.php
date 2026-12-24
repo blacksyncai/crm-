@@ -37,6 +37,8 @@ class BlacksyncFit extends Model implements BlacksyncFitContract
         'error',
         'analyzed_at',
         'analyzed_by',
+        'hot_at',
+        'hot_digested_at',
     ];
 
     /**
@@ -49,6 +51,8 @@ class BlacksyncFit extends Model implements BlacksyncFitContract
         'signals' => 'array',
         'score' => 'integer',
         'analyzed_at' => 'datetime',
+        'hot_at' => 'datetime',
+        'hot_digested_at' => 'datetime',
     ];
 
     /**

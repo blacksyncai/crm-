@@ -93,11 +93,9 @@ class OpportunityAgent
             'analyzed_by' => $userId,
         ])->save();
 
-        if ($fit->fit === 'hot' && $previous !== 'hot' && $organization->user_id) {
-            $this->notifier->send($organization->user_id, 'blacksync_hot', [
-                'name' => $organization->name,
-                'score' => $fit->score,
-            ], route('admin.workspace.leads.view', $organization->id), $userId ?? 0);
+        // Newly hot companies go into the owner's daily digest (workspace:hot-fits-digest), not one alert each.
+        if ($fit->fit === 'hot' && $previous !== 'hot') {
+            $fit->forceFill(['hot_at' => now(), 'hot_digested_at' => null])->save();
         }
 
         return $fit;

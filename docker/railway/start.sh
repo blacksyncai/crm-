@@ -43,6 +43,13 @@ case "${WORKSPACE_TIMEZONE_MIGRATE:-}" in
         ;;
 esac
 
+# Name clean-up for phone-number contacts and placeholder companies, main workspace only.
+# "preview" prints what would change; "apply" renames and keeps every old name for undo.
+case "${WORKSPACE_TIDY_NAMES:-}" in
+    preview) php artisan workspace:tidy-names preview || true ;;
+    apply) php artisan workspace:tidy-names apply ;;
+esac
+
 # First boot: seed the default data, then replace the well-known default admin login.
 if [ "$(php artisan tinker --execute='echo \Webkul\User\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
     php artisan db:seed --force

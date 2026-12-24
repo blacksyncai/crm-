@@ -101,7 +101,7 @@ it('checks every redirect hop', function () {
     Http::assertNotSent(fn ($request) => str_contains($request->url(), '169.254') || str_contains($request->url(), 'localhost'));
 });
 
-it('scores a strong fit without AI and tells the owner', function () {
+it('scores a strong fit without AI and tells the owner once in the daily digest', function () {
     Http::fake(['https://acmerealty.com' => Http::response(REALTY_HTML)]);
 
     $rep = blacksyncUser();
@@ -117,11 +117,17 @@ it('scores a strong fit without AI and tells the owner', function () {
         ->and(collect($fit->analysis['use_cases'])->pluck('title'))->toContain('Speed to lead')
         ->and($fit->signals['crm']['contacts'])->toBe(1);
 
-    expect(DB::table('notifications')->where('user_id', $rep->id)->where('action', 'blacksync_hot')->count())->toBe(1);
+    // No alert per company: the owner hears once, in the daily digest.
+    expect(DB::table('notifications')->where('user_id', $rep->id)->where('action', 'blacksync_hot')->count())->toBe(0);
 
     app(OpportunityAgent::class)->analyze($organization->fresh('persons'), getDefaultAdmin()->id);
+    test()->artisan('workspace:hot-fits-digest')->assertSuccessful();
+    test()->artisan('workspace:hot-fits-digest')->assertSuccessful();
 
-    expect(DB::table('notifications')->where('user_id', $rep->id)->where('action', 'blacksync_hot')->count())->toBe(1);
+    $digest = DB::table('notifications')->where('user_id', $rep->id)->where('action', 'blacksync_hot')->get();
+    expect($digest)->toHaveCount(1)
+        ->and($digest->first()->title)->toBe('1 new hot BlackSync fit')
+        ->and($digest->first()->description)->toContain($organization->name);
 });
 
 it('caps the score when nothing is known about a company', function () {

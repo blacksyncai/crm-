@@ -33,6 +33,7 @@ use Webkul\Workspace\Console\BlacksyncCallsCommand;
 use Webkul\Workspace\Console\BlacksyncRecordingsCommand;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\DriveCommand;
+use Webkul\Workspace\Console\HotFitsDigestCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\LeadInsightsCommand;
@@ -41,6 +42,7 @@ use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\Console\TidyNamesCommand;
 use Webkul\Workspace\Console\TimezoneCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
 use Webkul\Workspace\Exceptions\Handler;
@@ -171,6 +173,8 @@ class WorkspaceServiceProvider extends ServiceProvider
                 BlacksyncCallsCommand::class,
                 BlacksyncRecordingsCommand::class,
                 TimezoneCommand::class,
+                TidyNamesCommand::class,
+                HotFitsDigestCommand::class,
                 DriveCommand::class,
             ]);
         }
@@ -196,6 +200,8 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:lead-insights --limit=100')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:blacksync-scan')->hourly()->withoutOverlapping();
+            // One digest a day of companies that became a hot BlackSync fit (8am in the app's time zone, UTC).
+            $schedule->command('workspace:hot-fits-digest')->dailyAt('08:00')->withoutOverlapping();
 
             // BlackSync AI calls made before a contact existed in the CRM (new calls arrive on their own).
             $schedule->command('workspace:blacksync-calls')->everyThirtyMinutes()->withoutOverlapping();
@@ -207,6 +213,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 $schedule->command('workspace:tenants run "'.$command.'"')->{$frequency}()->withoutOverlapping()->name('tenants '.$command);
             }
             $schedule->command('workspace:tenants billing')->hourly()->withoutOverlapping();
+            $schedule->command('workspace:tenants run "workspace:hot-fits-digest"')->dailyAt('08:05')->withoutOverlapping()->name('tenants workspace:hot-fits-digest');
         });
 
         View::composer('workspace::partials.record-avatar', function ($view) {
