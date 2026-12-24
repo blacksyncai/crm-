@@ -76,3 +76,26 @@ it('previews without changing anything', function () {
     test()->artisan('workspace:tidy-names', ['action' => 'preview'])->assertSuccessful();
     expect(DB::table('organizations')->where('id', $org)->value('name'))->toBe('Close lead PrEv1234');
 });
+
+it('matches deal titles to renamed companies, skips duplicates, and undoes', function () {
+    $org = tidyOrg('Lucas — zlrA7juE');
+    $person = tidyPerson('Lucas', $org, ['lucas@akgre.com']);
+    $pipeline = DB::table('lead_pipelines')->value('id');
+    $stage = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $pipeline)->value('id');
+    $deal = fn (string $title) => DB::table('leads')->insertGetId(['title' => $title, 'person_id' => $person, 'user_id' => getDefaultAdmin()->id, 'lead_pipeline_id' => $pipeline, 'lead_pipeline_stage_id' => $stage, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    $main = $deal('Lucas — zlrA7juE — SMB Sales');
+    $clash = $deal('Lucas — zlrA7juE — Upsell');
+    $deal('Lucas — Upsell');
+
+    $tidier = app(NameTidier::class);
+    $batch = $tidier->apply(collect($tidier->plan())->where('id', $org)->values()->all());
+    test()->artisan('workspace:tidy-names', ['action' => 'deals', '--batch' => $batch])->assertSuccessful();
+    expect(DB::table('leads')->where('id', $main)->value('title'))->toBe('Lucas — zlrA7juE — SMB Sales');
+
+    $deals = $tidier->apply($tidier->dealPlan($batch));
+    expect(DB::table('leads')->where('id', $main)->value('title'))->toBe('Lucas — SMB Sales')
+        ->and(DB::table('leads')->where('id', $clash)->value('title'))->toBe('Lucas — zlrA7juE — Upsell');
+
+    $tidier->undo($deals);
+    expect(DB::table('leads')->where('id', $main)->value('title'))->toBe('Lucas — zlrA7juE — SMB Sales');
+});

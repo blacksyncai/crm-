@@ -127,14 +127,50 @@ class NameTidier
         return array_map(fn ($c) => array_merge($c, ['new' => mb_substr($c['new'], 0, 190)]), $changes);
     }
 
+    /** Where each kind of record keeps its name. */
+    private const COLUMNS = ['person' => ['persons', 'name'], 'organization' => ['organizations', 'name'], 'deal' => ['leads', 'title']];
+
+    /**
+     * Deal titles that still carry a company's old name after a rename batch: "Lucas — zlrA7juE — SMB Sales" becomes
+     * "Lucas — SMB Sales". A title that would match another deal's title is left alone.
+     *
+     * @return list<array{type:string,id:int,old:string,new:string,reason:string}>
+     */
+    public function dealPlan(string $batch): array
+    {
+        $taken = DB::table('leads')->pluck('title')->map(fn ($t) => Str::lower(trim((string) $t)))->countBy();
+        $changes = [];
+        $planned = [];
+        $renames = DB::table('workspace_name_changes')->where('batch', $batch)->where('record_type', 'organization')->whereNull('undone_at')->get();
+        foreach ($renames as $rename) {
+            $deals = DB::table('leads')->join('persons', 'persons.id', '=', 'leads.person_id')
+                ->where('persons.organization_id', $rename->record_id)->select('leads.id', 'leads.title')->orderBy('leads.id')->get();
+            foreach ($deals as $deal) {
+                $title = (string) $deal->title;
+                if (! str_contains($title, $rename->old_name)) {
+                    continue;
+                }
+                $new = trim(Str::replaceFirst($rename->old_name, $rename->new_name, $title));
+                $key = Str::lower($new);
+                if ($new === '' || $new === $title || $taken->has($key) || isset($planned[$key])) {
+                    continue;
+                }
+                $planned[$key] = true;
+                $changes[] = ['type' => 'deal', 'id' => (int) $deal->id, 'old' => $title, 'new' => mb_substr($new, 0, 190), 'reason' => 'company renamed in batch '.$batch];
+            }
+        }
+
+        return $changes;
+    }
+
     /** Applies a plan, recording each old name under one batch id. Returns the batch id. */
     public function apply(array $changes): string
     {
         $batch = now()->format('YmdHis').'-'.Str::lower(Str::random(4));
         DB::transaction(function () use ($changes, $batch) {
             foreach ($changes as $c) {
-                $table = $c['type'] === 'person' ? 'persons' : 'organizations';
-                $updated = DB::table($table)->where('id', $c['id'])->where('name', $c['old'])->update(['name' => $c['new'], 'updated_at' => now()]);
+                [$table, $column] = self::COLUMNS[$c['type']];
+                $updated = DB::table($table)->where('id', $c['id'])->where($column, $c['old'])->update([$column => $c['new'], 'updated_at' => now()]);
                 if ($updated) {
                     DB::table('workspace_name_changes')->insert(['batch' => $batch, 'record_type' => $c['type'], 'record_id' => $c['id'], 'old_name' => $c['old'], 'new_name' => $c['new'], 'reason' => mb_substr($c['reason'], 0, 120), 'created_at' => now(), 'updated_at' => now()]);
                 }
@@ -150,8 +186,8 @@ class NameTidier
         $count = 0;
         DB::transaction(function () use ($batch, &$count) {
             foreach (DB::table('workspace_name_changes')->where('batch', $batch)->whereNull('undone_at')->get() as $row) {
-                $table = $row->record_type === 'person' ? 'persons' : 'organizations';
-                $count += DB::table($table)->where('id', $row->record_id)->where('name', $row->new_name)->update(['name' => $row->old_name, 'updated_at' => now()]);
+                [$table, $column] = self::COLUMNS[$row->record_type];
+                $count += DB::table($table)->where('id', $row->record_id)->where($column, $row->new_name)->update([$column => $row->old_name, 'updated_at' => now()]);
                 DB::table('workspace_name_changes')->where('id', $row->id)->update(['undone_at' => now()]);
             }
         });

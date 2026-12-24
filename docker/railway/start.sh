@@ -49,6 +49,13 @@ case "${WORKSPACE_TIDY_NAMES:-}" in
     preview) php artisan workspace:tidy-names preview || true ;;
     apply) php artisan workspace:tidy-names apply ;;
 esac
+# Deal titles that follow a rename batch: WORKSPACE_TIDY_DEALS=<batch> previews, <batch>:apply renames.
+if [ -n "${WORKSPACE_TIDY_DEALS:-}" ]; then
+    case "$WORKSPACE_TIDY_DEALS" in
+        *:apply) php artisan workspace:tidy-names deals --batch="${WORKSPACE_TIDY_DEALS%:apply}" --apply ;;
+        *) php artisan workspace:tidy-names deals --batch="$WORKSPACE_TIDY_DEALS" || true ;;
+    esac
+fi
 
 # First boot: seed the default data, then replace the well-known default admin login.
 if [ "$(php artisan tinker --execute='echo \Webkul\User\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
