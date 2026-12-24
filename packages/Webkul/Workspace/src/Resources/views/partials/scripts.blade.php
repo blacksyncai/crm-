@@ -1249,3 +1249,52 @@ document.addEventListener('change',async e=>{const sel=e.target.closest('[data-w
  try{const d=await saveOutcome(box.dataset.wsOutcome,{outcome:sel.value});box.className='ws-outcome is-'+toneOf(sel.value);let src=box.querySelector('[data-ws-outcome-src]');if(!src){src=document.createElement('span');src.className='ws-outcome-src';src.dataset.wsOutcomeSrc='';sel.after(src);}src.textContent=d.outcome?.set_by?'Set by '+d.outcome.set_by:'Saved';box.querySelectorAll('.ws-outcome-why').forEach(n=>n.remove());window.ws?.toast?.(d.message);}
  catch(err){window.ws?.toast?.(err.message,true);}finally{box.classList.remove('is-saving');}});
 })();</script>
+<script>
+/* "Remind me": a follow-up task due at the chosen time. */
+(() => {
+    const pad = n => String(n).padStart(2, '0');
+    const local = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const when = key => {
+        const d = new Date();
+        if (key === '1h') d.setHours(d.getHours() + 1);
+        else if (key === '3h') d.setHours(d.getHours() + 3);
+        else if (key === 'tomorrow') { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+        else if (key === '3d') { d.setDate(d.getDate() + 3); d.setHours(9, 0, 0, 0); }
+        else if (key === 'week') { d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); d.setHours(9, 0, 0, 0); }
+        d.setSeconds(0, 0);
+        return d;
+    };
+    async function save(box, date) {
+        const note = box.querySelector('[data-ws-remind-note]').value.trim();
+        const body = { type: 'lunch', title: 'Reminder: ' + box.dataset.title, comment: note || null, is_done: 0, schedule_from: local(date) };
+        if (box.dataset.org) body.organization_id = box.dataset.org;
+        if (box.dataset.person) body.person_id = box.dataset.person;
+        box.querySelectorAll('button').forEach(b => b.disabled = true);
+        try {
+            await ws.request('POST', box.dataset.url, body);
+            box.open = false;
+            const label = date.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+            sessionStorage.setItem('ws-toast', `Reminder set for ${label}. You'll get a notification 15 minutes before.`);
+            location.reload();
+        } catch (error) {
+            ws.toast(error.message || 'Could not set the reminder.', true);
+            box.querySelectorAll('button').forEach(b => b.disabled = false);
+        }
+    }
+    document.addEventListener('click', e => {
+        const preset = e.target.closest('[data-ws-remind-at]');
+        if (preset) return save(preset.closest('[data-ws-remind]'), when(preset.dataset.wsRemindAt));
+        const custom = e.target.closest('[data-ws-remind-save]');
+        if (custom) {
+            const box = custom.closest('[data-ws-remind]');
+            const value = box.querySelector('[data-ws-remind-custom]').value;
+            if (value) save(box, new Date(value));
+        }
+        document.querySelectorAll('[data-ws-remind][open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
+    });
+    document.addEventListener('input', e => {
+        if (!e.target.matches('[data-ws-remind-custom]')) return;
+        e.target.closest('[data-ws-remind]').querySelector('[data-ws-remind-save]').hidden = !e.target.value;
+    });
+})();
+</script>

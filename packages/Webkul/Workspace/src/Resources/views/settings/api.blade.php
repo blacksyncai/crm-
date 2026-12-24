@@ -6,7 +6,8 @@
     <header>
         <div>
             <h1>API</h1>
-            <p>Connect other apps to this CRM: the BlackSync AI app (blacksync.si), your own scripts, Zapier-style tools, or ChatGPT and Claude. Every request uses a key from this page, and the key decides which workspace it reaches.</p>
+            <p>Three ways to connect other tools to this CRM. Each key reaches only this workspace and is shown once, so copy it when you make it.</p>
+            <nav class="ws-api-jump"><a href="#blacksync">1 · Connect BlackSync</a><a href="#apps">2 · Zapier and other apps</a><a href="#ai">3 · AI tools (ChatGPT, Claude)</a></nav>
         </div>
     </header>
 
@@ -20,19 +21,10 @@
         </section>
     @endif
 
-    <section class="ws-section">
-        <header>Base URLs</header>
-        <div class="ws-section-body ws-api-urls">
-            <div><span>REST API</span><code>{{ $restBase }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ $restBase }}">Copy</button></div>
-            <div><span>BlackSync app (blacksync.si)</span><code>{{ $blacksyncBase }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ $blacksyncBase }}">Copy</button></div>
-            <div><span>MCP (ChatGPT, Claude)</span><code>{{ $mcpUrl }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ $mcpUrl }}">Copy</button></div>
-            <p class="ws-muted">Send the key as a header on every request: <code>Authorization: Bearer YOUR_KEY</code></p>
-        </div>
-    </section>
-
     <section class="ws-section" id="blacksync">
-        <header>Connect blacksync.si</header>
+        <header>1 · Connect BlackSync (blacksync.si)</header>
         <div class="ws-section-body">
+            <p class="ws-muted">Your AI calls, summaries, transcripts and recordings land on the right lead here, and leads sync both ways.</p>
             <ol class="ws-api-steps">
                 <li>Create a BlackSync app token below (give it a name like "BlackSync AI").</li>
                 <li>Copy it. It's shown only once.</li>
@@ -51,17 +43,28 @@
                 @endforeach
                 </tbody></table>
             @endif
+            <details class="ws-api-more"><summary>Technical details: base URL and endpoints</summary>
+                <p>Base URL <code>{{ $blacksyncBase }}</code> · header <code>Authorization: Bearer bsc_…</code></p>
+            <p>This is what blacksync.si uses with a <code>bsc_…</code> token. You don't need to call it yourself.</p>
+            <table class="ws-table"><tbody>
+                @foreach ([['GET', '/me'], ['GET / POST', '/persons'], ['PATCH', '/persons/{id}'], ['GET', '/tags'], ['GET', '/pipelines'], ['PUT', '/pipelines/by-name (create or update with stages)'], ['GET / POST', '/leads'], ['GET / PATCH', '/leads/{id}'], ['GET / POST', '/activities (calls and notes)']] as [$method, $path])
+                    <tr><td><code>{{ $method }}</code></td><td><code>{{ $path }}</code></td></tr>
+                @endforeach
+            </tbody></table>
+                    </details>
         </div>
     </section>
-
-    <section class="ws-section">
-        <header>REST API keys</header>
+    <section class="ws-section" id="apps">
+        <header>2 · Zapier and other apps (REST API)</header>
         <div class="ws-section-body">
+            <p class="ws-muted">For Zapier, Make, n8n, your website or your own scripts: create a key, then send it as <code>Authorization: Bearer YOUR_KEY</code> to <code>{{ $restBase }}</code>.
+                In Zapier, use <strong>Webhooks by Zapier</strong> (Custom Request) with that header.</p>
+            <div class="ws-api-urls"><div><span>Base URL</span><code>{{ $restBase }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ $restBase }}">Copy</button></div></div>
             <form method="POST" action="{{ route('admin.workspace.api.store') }}" class="ws-api-form">@csrf<input type="hidden" name="type" value="rest">
                 <input class="ws-input" name="name" required maxlength="100" placeholder="What it's for, e.g. Zapier" aria-label="Key name">
                 <select class="ws-select" name="access" aria-label="Access"><option value="read">Read only</option>@if ($canWrite)<option value="write">Read and write</option>@endif</select>
                 <button type="submit" class="ws-btn is-primary">Create API key</button></form>
-            <p class="ws-muted">A key acts as you, with your permissions, and lasts a year. The same keys work for MCP.</p>
+            <p class="ws-muted">A key acts as you, with your permissions, and lasts a year.</p>
             @if ($rest->isNotEmpty())
                 <table class="ws-table ws-api-keys"><thead><tr><th>Name</th><th>Access</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>
                 @foreach ($rest as $k)
@@ -70,12 +73,7 @@
                 @endforeach
                 </tbody></table>
             @endif
-        </div>
-    </section>
-
-    <section class="ws-section ws-api-docs">
-        <header>REST API reference ({{ $restBase }})</header>
-        <div class="ws-section-body">
+            <details class="ws-api-more" open><summary>API reference: every endpoint, with examples</summary>
             <p>JSON in, JSON out. Errors come back as <code>{"error": "...", "message": "..."}</code> with a 4xx status; a missing or revoked key gets <code>401</code>. Changes are checked against the key owner's permissions, detect duplicates, and are logged.</p>
             <table class="ws-table"><thead><tr><th>Method</th><th>Path</th><th>What it does</th></tr></thead><tbody>
                 @foreach ([
@@ -101,18 +99,20 @@
             <p><strong>Example:</strong> check a key</p>
             <pre class="ws-api-pre">curl {{ $restBase }}/me -H "Authorization: Bearer YOUR_KEY"</pre>
             <p class="ws-muted">To see every field each endpoint takes, call <code>GET /schema</code>, or connect the MCP URL in ChatGPT or Claude and ask.</p>
+                    </details>
         </div>
     </section>
-
-    <section class="ws-section ws-api-docs">
-        <header>BlackSync app API ({{ $blacksyncBase }})</header>
+    <section class="ws-section" id="ai">
+        <header>3 · AI tools (ChatGPT, Claude)</header>
         <div class="ws-section-body">
-            <p>This is what blacksync.si uses with a <code>bsc_…</code> token. You don't need to call it yourself.</p>
-            <table class="ws-table"><tbody>
-                @foreach ([['GET', '/me'], ['GET / POST', '/persons'], ['PATCH', '/persons/{id}'], ['GET', '/tags'], ['GET', '/pipelines'], ['PUT', '/pipelines/by-name (create or update with stages)'], ['GET / POST', '/leads'], ['GET / PATCH', '/leads/{id}'], ['GET / POST', '/activities (calls and notes)']] as [$method, $path])
-                    <tr><td><code>{{ $method }}</code></td><td><code>{{ $path }}</code></td></tr>
-                @endforeach
-            </tbody></table>
+            <p class="ws-muted">Let ChatGPT or Claude read and update this CRM for you: find leads, log notes, move deals. Changes still follow your permissions.</p>
+            <div class="ws-api-urls"><div><span>MCP server URL</span><code>{{ $mcpUrl }}</code><button type="button" class="ws-btn is-sm" data-ws-copy-text="{{ $mcpUrl }}">Copy</button></div></div>
+            <ol class="ws-api-steps">
+                <li><strong>ChatGPT:</strong> Settings → Connectors → Add custom connector, paste the URL, then sign in to this CRM when asked.</li>
+                <li><strong>Claude:</strong> Settings → Connectors → Add custom connector, paste the URL, then sign in to this CRM when asked.</li>
+                <li>A tool that can't sign in can use an API key from section 2 as a Bearer token instead.</li>
+            </ol>
+            <a class="ws-btn" href="{{ route('admin.workspace.mcp.index') }}">Manage AI connections and what they may do</a>
         </div>
     </section>
 @endsection

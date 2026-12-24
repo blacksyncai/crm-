@@ -229,6 +229,7 @@ Route::controller(PhoneController::class)->prefix('phone')->group(function () {
 Route::post('leads/{id}/communicate', [TelephonyController::class, 'send'])->whereNumber('id')->name('admin.workspace.communications.send');
 Route::post('calls/{id}/transcript', [TelephonyController::class, 'transcript'])->whereNumber('id')->name('admin.workspace.communications.transcript');
 Route::post('calls/{id}/outcome', [CallOutcomeController::class, 'update'])->whereNumber('id')->name('admin.workspace.calls.outcome');
+Route::get('calls/{id}/recording', [CallOutcomeController::class, 'recording'])->whereNumber('id')->name('admin.workspace.calls.recording');
 Route::post('calls/{kind}/{id}/notes', [CallOutcomeController::class, 'notes'])->whereIn('kind', ['activity', 'communication'])->whereNumber('id')->name('admin.workspace.calls.notes');
 Route::get('calls/recent-outcome', [CallOutcomeController::class, 'recent'])->name('admin.workspace.calls.recent');
 Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->name('admin.workspace.phone_numbers.index');
@@ -443,3 +444,6 @@ Route::post('appearance', [Appearance::class, 'update'])->name('admin.workspace.
 Route::get('settings/api', [ApiKeysController::class, 'index'])->name('admin.workspace.api.index');
 Route::post('settings/api', [ApiKeysController::class, 'store'])->name('admin.workspace.api.store');
 Route::delete('settings/api/{keyKind}/{id}', [ApiKeysController::class, 'destroy'])->whereIn('keyKind', ['rest', 'blacksync'])->whereNumber('id')->name('admin.workspace.api.delete');
+
+// "About this lead": fill empty fields from the lead's calls and website.
+Route::post('leads/{id}/autofill', [LeadController::class, 'autofill'])->whereNumber('id')->name('admin.workspace.leads.autofill');

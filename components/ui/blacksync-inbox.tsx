@@ -103,6 +103,7 @@ export type ThreadSummary = {
   company: string | null
   needsReview: boolean
   promotional: boolean
+  automated?: boolean
 }
 
 export type ThreadMessage = {
@@ -599,6 +600,9 @@ function Reader({
         </div>
         <p className='text-base font-semibold'>Select a conversation</p>
         <p className='text-muted-foreground max-w-xs text-sm'>Read the thread with its CRM company next to it, then reply, schedule a meeting or turn it into a follow-up.</p>
+        <p className='text-muted-foreground hidden max-w-xs text-xs lg:block'>
+          Shortcuts: <kbd className='rounded border px-1'>j</kbd> <kbd className='rounded border px-1'>k</kbd> move · <kbd className='rounded border px-1'>e</kbd> archive · <kbd className='rounded border px-1'>u</kbd> read/unread · <kbd className='rounded border px-1'>/</kbd> search
+        </p>
         {data.can.edit && data.accounts.length > 0 && (
           <Button variant='outline' className='mt-2' onClick={() => onCompose('new')}>
             <PlusIcon /> New email
@@ -1010,7 +1014,16 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
   const [account, setAccount] = useState<number | null>(initial.filters.account ? Number(initial.filters.account) : null)
   const [query, setQuery] = useState(String(initial.filters.q ?? ''))
   const [filters, setFilters] = useState({ industry: String(initial.filters.industry ?? ''), pipeline: String(initial.filters.pipeline ?? ''), source: String(initial.filters.source ?? '') })
-  const [tab, setTab] = useState<'all' | 'unread'>('all')
+  type ListTab = 'all' | 'focused' | 'unread'
+  const [tab, setTabState] = useState<ListTab>(() => {
+    const saved = typeof window !== 'undefined' ? window.localStorage.getItem('ws-inbox-tab') : null
+    return saved === 'focused' ? 'focused' : 'all'
+  })
+  const setTab = useCallback((next: ListTab) => {
+    setTabState(next)
+    // Focused is a reading preference, so it stays on; Unread is a quick filter that doesn't.
+    if (next !== 'unread') window.localStorage.setItem('ws-inbox-tab', next)
+  }, [])
   const [order, setOrder] = useState<'newest' | 'oldest'>('newest')
   const [listLoading, setListLoading] = useState(false)
   const [selectedId, setSelectedId] = useState<number | null>(initial.selected?.id ?? null)
@@ -1181,9 +1194,42 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
   }
 
   const visible = useMemo(() => {
-    const list = tab === 'unread' ? threads.filter(t => !t.isRead) : threads
+    // Focused hides newsletters, receipts and automatic alerts, so real conversations stand out.
+    const list = tab === 'unread' ? threads.filter(t => !t.isRead) : tab === 'focused' ? threads.filter(t => !t.promotional && !t.automated) : threads
     return order === 'oldest' ? [...list].reverse() : list
   }, [threads, tab, order])
+
+  // Keyboard: j / k move through the list, e archives, u toggles read, / searches, Esc goes back to the list.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || composer) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.closest('input, textarea, select, [contenteditable="true"]') || target.isContentEditable)) return
+      const index = visible.findIndex(t => t.id === selectedId)
+      if (e.key === 'j' || e.key === 'k') {
+        const next = visible[e.key === 'j' ? Math.min(visible.length - 1, index + 1) : Math.max(0, index < 0 ? 0 : index - 1)]
+        if (next && next.id !== selectedId) {
+          e.preventDefault()
+          openThread(next.id)
+          document.querySelector(`[data-mail-id="${next.id}"]`)?.scrollIntoView({ block: 'nearest' })
+        }
+      } else if (e.key === 'e' && thread && data.can.edit && thread.gmail) {
+        e.preventDefault()
+        const after = visible[index + 1] ?? visible[index - 1]
+        modify(thread, 'archive').then(() => after && openThread(after.id))
+      } else if (e.key === 'u' && thread && data.can.edit && thread.gmail) {
+        e.preventDefault()
+        modify(thread, thread.isRead ? 'unread' : 'read')
+      } else if (e.key === '/') {
+        e.preventDefault()
+        document.querySelector<HTMLInputElement>('input[aria-label="Search mail"]')?.focus()
+      } else if (e.key === 'Escape' && selectedId) {
+        setMobileView('list')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [visible, selectedId, thread, composer, data.can.edit, openThread, modify])
 
   const viewLabel = VIEWS.find(v => v.id === view)?.label ?? 'Inbox'
   const activeFilters = Object.values(filters).filter(Boolean).length
@@ -1191,13 +1237,13 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
 
   const changeView = (next: MailView) => {
     setView(next)
-    setTab('all')
+    if (tab === 'unread') setTab('all')
     setNavOpen(false)
     setMobileView('list')
   }
 
   const listPanel = (
-    <Tabs value={tab} onValueChange={value => setTab(value as 'all' | 'unread')} className='flex h-full min-h-0 flex-col gap-0'>
+    <Tabs value={tab} onValueChange={value => setTab(value as ListTab)} className='flex h-full min-h-0 flex-col gap-0'>
       <div className='flex items-center gap-2 px-3 pt-3 pb-2'>
         <Button variant='ghost' size='icon' className='lg:hidden' onClick={() => setNavOpen(true)} aria-label='Mailboxes'>
           <MenuIcon />
@@ -1209,6 +1255,9 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
         <TabsList className='h-8'>
           <TabsTrigger value='all' className='text-xs font-normal'>
             All
+          </TabsTrigger>
+          <TabsTrigger value='focused' className='text-xs font-normal' title='Hide newsletters, receipts and automatic alerts'>
+            Focused
           </TabsTrigger>
           <TabsTrigger value='unread' className='text-xs font-normal'>
             Unread
@@ -1335,13 +1384,17 @@ export default function BlackSyncInbox({ initial }: { initial: InboxData }) {
                 </>
               ) : (
                 <>
-                  <p className='text-sm font-semibold'>{query || activeFilters ? 'No matches' : tab === 'unread' ? "You're all caught up" : 'Nothing here yet'}</p>
+                  <p className='text-sm font-semibold'>{query || activeFilters ? 'No matches' : tab === 'unread' ? "You're all caught up" : tab === 'focused' && threads.length > 0 ? 'Only automatic mail here' : 'Nothing here yet'}</p>
                   <p className='text-muted-foreground text-xs'>{query || activeFilters ? 'Try a different search or clear the filters.' : 'New conversations appear here as Gmail syncs.'}</p>
                 </>
               )}
             </div>
           ) : (
-            visible.map(t => <MailItem key={t.id} thread={t} selected={selectedId === t.id} onClick={() => openThread(t.id)} />)
+            visible.map(t => (
+              <div key={t.id} data-mail-id={t.id}>
+                <MailItem thread={t} selected={selectedId === t.id} onClick={() => openThread(t.id)} />
+              </div>
+            ))
           )}
           {hasMore && (
             <Button variant='ghost' size='sm' className='mx-auto my-2' disabled={listLoading} onClick={() => loadList(page + 1)}>

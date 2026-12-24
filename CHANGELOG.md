@@ -4,6 +4,13 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Call recordings: the playback link blacksync.si sends with each call is stored (under any common key) and plays on the call card through the CRM, which fetches a fresh signed link when the stored one has expired. Older BlackSync calls get their recording link filled in every ten minutes (`workspace:blacksync-recordings`).
+* [feature] "Remind me" on the lead header and on call cards: one tap for in 1 hour, 3 hours, tomorrow 9 AM, 3 days, next week or a picked time, with an optional note. It creates a follow-up task, and the usual notification arrives 15 minutes before.
+* [feature] "About this lead" fills itself after a call, from the lead's recent calls and company website, and with a "Fill from calls & website" button. Only empty fields are filled; anything a person typed is kept.
+* [fix] Adding a task from a lead: the Tasks card now sits at the top with an "Add task" button, and saving says what was added and when it's due, instead of only "Activity saved."
+* [feature] Settings → API is split into three sections: Connect BlackSync (app token), Zapier and other apps (REST keys with the full reference), and AI tools (ChatGPT and Claude through MCP).
+* [feature] Inbox: a Focused tab hides newsletters, receipts and automatic alerts, and keyboard shortcuts work (j/k to move, e to archive, u for read or unread, / to search).
+* [fix] BlackSync's own owner shows as Hamza Basal instead of the installer's placeholder "Example Admin".
 * [fix] Login no longer fails with a server error after a deploy: a startup job ran as root and left cache folders the web server could not write to. It now runs as the web user, and storage ownership is fixed again before the server starts.
 * [feature] Settings → API: one visible page for the CRM's API. It creates, names, shows once, copies and revokes REST API keys (read or read+write, one year) and BlackSync app tokens. It shows the base URLs (REST /api/v1, BlackSync app /api/blacksync/v1, MCP /mcp), every endpoint with curl examples, and a "Connect blacksync.si" section with the token steps. Jarvis knows the page and opens it when asked about the API.
 * [fix] Jarvis voice on iPhone: the level meter's audio context is now made and resumed on the tap (Safari kept it paused, so it read silence and threw the recording away after 8 s); a flat meter switches to tap-to-stop, quiet speech isn't discarded (after 10 s it is still sent), lower thresholds for iPhone mic levels, and "I heard you but couldn't make out the words" instead of silently giving up. Transcription replies say which engine did it (engine / X-Transcriber), and a Deepgram answer is final.

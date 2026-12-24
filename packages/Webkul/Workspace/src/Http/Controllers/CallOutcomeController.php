@@ -10,6 +10,7 @@ use Webkul\Workspace\Mcp\Tools\Activities;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Platform\CallOutcomes;
+use Webkul\Workspace\Platform\CallRecordings;
 
 class CallOutcomeController extends Controller
 {
@@ -43,6 +44,21 @@ class CallOutcomeController extends Controller
     }
 
     /** Saves a person's notes on a call: a BlackSync AI call (an activity) or a CRM phone call. */
+    /** Plays a BlackSync call recording: the stored signed link while it is good, otherwise a fresh one. */
+    public function recording(int $id, CallRecordings $recordings)
+    {
+        $activity = DB::table('activities')->where('type', 'call')->where('id', $id)->first();
+        abort_unless($activity, 404);
+        $owners = DB::table('workspace_organization_activities as l')->join('organizations as o', 'o.id', '=', 'l.organization_id')
+            ->where('l.activity_id', $id)->pluck('o.user_id')->push($activity->user_id)->all();
+        $userIds = $this->authorizedUserIds();
+        abort_if($userIds !== null && ! array_intersect($owners, $userIds), 401, trans('admin::app.errors.unauthorized'));
+        $url = $recordings->url($activity);
+        abort_unless($url && str_starts_with($url, 'https://'), 404, 'No recording for this call yet.');
+
+        return redirect()->away($url);
+    }
+
     public function notes(string $kind, int $id)
     {
         $notes = (string) (request()->validate(['notes' => 'nullable|string|max:20000'])['notes'] ?? '');

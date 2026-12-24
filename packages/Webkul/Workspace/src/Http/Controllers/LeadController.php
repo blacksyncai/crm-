@@ -25,6 +25,8 @@ use Webkul\Workspace\Models\AiBriefProxy;
 use Webkul\Workspace\Models\BlacksyncFitProxy;
 use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Platform\BlacksyncCallHistory;
+use Webkul\Workspace\Platform\LeadAutofill;
+use Webkul\Workspace\Platform\LeadFacts;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\AttributionRepository;
 use Webkul\Workspace\Repositories\CommunicationRepository;
@@ -217,6 +219,19 @@ class LeadController extends Controller
     }
 
     /** Looks up this lead's BlackSync AI call history now, from the Calls tab. */
+    /** Fills the lead's empty "About this lead" fields from its calls and company website, now. */
+    public function autofill(int $id, LeadAutofill $autofill)
+    {
+        $organization = $this->organizationRepository->findOrFail($id);
+        $this->ensureOwnerVisible($organization->user_id);
+        abort_unless(bouncer()->hasPermission('contacts.organizations.edit'), 403);
+        $result = $autofill->fill($id, true);
+        $labels = collect(LeadFacts::GROUPS)->flatMap(fn ($g) => $g['fields']);
+        $message = $result['filled'] ? 'Filled in: '.collect($result['filled'])->map(fn ($f) => $labels[$f] ?? $f)->implode(', ').'.' : ($result['reason'] ?? 'Nothing new found.');
+
+        return request()->expectsJson() ? response()->json(['filled' => $result['filled'], 'message' => $message]) : back()->with('success', $message);
+    }
+
     public function blacksyncCalls(int $id, BlacksyncCallHistory $history)
     {
         $organization = $this->organizationRepository->findOrFail($id);

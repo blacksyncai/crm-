@@ -826,3 +826,20 @@ html.ws-stage-on .ws-shell,html.ws-stage-on .cw-mesh{visibility:hidden}
 .ws-api-steps{margin:0 0 8px 18px;line-height:1.7}
 .ws-api-keys{margin-top:10px}
 .ws-api-pre{background:#0b0d12;color:#e7e9ee;padding:12px 14px;border-radius:10px;overflow:auto;font-size:12.5px;line-height:1.5;white-space:pre}
+
+/* "Remind me" menu and lead autofill */
+.ws-remind{position:relative;display:inline-block}
+.ws-remind>summary{list-style:none;cursor:pointer}
+.ws-remind>summary::-webkit-details-marker{display:none}
+.ws-remind-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:230px;display:flex;flex-direction:column;gap:2px;padding:8px;border-radius:12px;background:var(--cb-float,#fff);color:var(--cb-text,inherit);border:1px solid var(--cb-rim,rgba(0,0,0,.08));box-shadow:var(--cb-shadow-pop,0 12px 32px rgba(0,0,0,.14));border-radius:18px;backdrop-filter:blur(18px)}
+.ws-remind-menu>button:not(.ws-btn){text-align:left;padding:8px 10px;border-radius:8px;background:none;border:0;font:inherit;color:inherit;cursor:pointer}
+.ws-remind-menu>button:not(.ws-btn):hover{background:var(--cb-well,rgba(0,0,0,.05))}
+.ws-remind-custom{display:flex;flex-direction:column;gap:4px;font-size:12px;opacity:.85;padding:6px 10px 0}
+.ws-remind-menu .ws-input{width:100%;margin-top:4px}
+.ws-cc-head .ws-remind{margin-left:4px}
+.ws-facts-fill{margin-top:12px}
+.ws-facts-note{font-size:12px;margin:8px 16px 14px}
+.ws-api-jump{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ws-api-jump a{padding:6px 12px;border-radius:999px;border:1px solid var(--ws-border,rgba(0,0,0,.1));font-size:13px;text-decoration:none;color:inherit}
+.ws-api-more{margin-top:14px}
+.ws-api-more>summary{cursor:pointer;font-weight:600;margin-bottom:8px}

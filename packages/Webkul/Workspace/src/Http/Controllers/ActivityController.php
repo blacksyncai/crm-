@@ -139,8 +139,17 @@ class ActivityController extends Controller
         Event::dispatch('activity.create.after', $activity);
 
         if (request()->wantsJson()) {
+            $due = $activity->schedule_from?->format('D, M j \a\t g:i A');
+            $message = match ($data['type']) {
+                'lunch' => 'Task added: "'.$activity->title.'"'.($due ? ', due '.$due : '').'. It\'s at the top of Tasks on this lead and on your Tasks page.',
+                'meeting' => 'Meeting added'.($due ? ' for '.$due : '').'.',
+                'call' => 'Call logged.',
+                'note' => 'Note saved.',
+                default => trans('workspace::app.activities.created'),
+            };
+
             return response()->json([
-                'message' => trans('workspace::app.activities.created'),
+                'message' => $message,
                 'id' => $activity->id,
             ]);
         }

@@ -30,6 +30,7 @@ use Webkul\User\Models\UserProxy;
 use Webkul\Workspace\Ai\Assistant;
 use Webkul\Workspace\Console\AssetsCommand;
 use Webkul\Workspace\Console\BlacksyncCallsCommand;
+use Webkul\Workspace\Console\BlacksyncRecordingsCommand;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
@@ -167,6 +168,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 TenantsCommand::class,
                 BlacksyncScanCommand::class,
                 BlacksyncCallsCommand::class,
+                BlacksyncRecordingsCommand::class,
                 TimezoneCommand::class,
             ]);
         }
@@ -193,6 +195,8 @@ class WorkspaceServiceProvider extends ServiceProvider
 
             // BlackSync AI calls made before a contact existed in the CRM (new calls arrive on their own).
             $schedule->command('workspace:blacksync-calls')->everyThirtyMinutes()->withoutOverlapping();
+            // Recording links for calls stored before blacksync.si sent them.
+            $schedule->command('workspace:blacksync-recordings --limit=150')->everyTenMinutes()->withoutOverlapping();
 
             // The same routine work for every self-serve workspace, plus their trials and billing.
             foreach (['workspace:mailboxes' => 'everyMinute', 'workspace:remind' => 'everyMinute', 'workspace:platform-sync' => 'everyFiveMinutes', 'workspace:sync --due' => 'everyFiveMinutes'] as $command => $frequency) {

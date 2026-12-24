@@ -5,6 +5,7 @@ namespace Webkul\Workspace\Services;
 use Illuminate\Support\Collection;
 use Webkul\Workspace\Models\Communication;
 use Webkul\Workspace\Platform\CallOutcomes;
+use Webkul\Workspace\Platform\CallRecordings;
 use Webkul\Workspace\Platform\SalesCalls;
 
 /**
@@ -83,7 +84,10 @@ class CallRecords
             'agent' => $blacksync ? (is_string($extra['agent'] ?? null) ? $extra['agent'] : 'AI agent') : $activity->user?->name,
             'outcome' => $label ? ['code' => $outcome, 'label' => $label, 'tone' => $tone] : null,
             'seconds' => $seconds, 'at' => $from,
-            'recording' => self::audio($extra['recording_url'] ?? null), 'recording_page' => self::audio($extra['recording_url'] ?? null) ? null : self::https($extra['recording_url'] ?? null),
+            // BlackSync's signed links expire, so they play through the CRM, which renews them when needed.
+            'recording' => CallRecordings::isBlacksync($extra['recording_url'] ?? null)
+                ? route('admin.workspace.calls.recording', ['id' => $activity->id]) : self::audio($extra['recording_url'] ?? null),
+            'recording_page' => self::audio($extra['recording_url'] ?? null) ? null : self::https($extra['recording_url'] ?? null),
             'call_url' => self::https($extra['call_url'] ?? null),
             'summary' => $blacksync ? (is_string($extra['summary'] ?? null) && $extra['summary'] !== '' ? $extra['summary'] : null) : null,
             'meeting' => is_string($extra['meeting_time'] ?? null) && $extra['meeting_time'] !== '' ? $extra['meeting_time'] : null,

@@ -7,7 +7,7 @@ afterEach(fn () => DB::table('workspace_connections')->whereIn('kind', ['mcp_tok
 
 it('shows the API page with base URLs and docs, and is linked from settings', function () {
     $this->actingAs(getDefaultAdmin(), 'user');
-    $this->get(route('admin.workspace.api.index'))->assertOk()->assertSee('/api/v1')->assertSee('/api/blacksync/v1')->assertSee('Connect blacksync.si')->assertSee('curl');
+    $this->get(route('admin.workspace.api.index'))->assertOk()->assertSee('/api/v1')->assertSee('/api/blacksync/v1')->assertSee('Connect BlackSync')->assertSee('Zapier and other apps')->assertSee('AI tools (ChatGPT, Claude)')->assertSee('curl');
     $this->get(route('admin.workspace.mcp.index'))->assertOk()->assertSee(route('admin.workspace.api.index'), false);
 });
 

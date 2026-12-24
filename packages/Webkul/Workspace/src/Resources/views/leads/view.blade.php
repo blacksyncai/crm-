@@ -27,6 +27,33 @@
     <div class="ws-record ws-profile">
         {{-- Left: people, deals, tasks, then everything else about the company --}}
         <aside class="ws-record-side">
+            <section class="ws-card-box" >
+                <header class="ws-card-box-head">
+                    <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>
+                    @if ($canEdit)<button type="button" class="ws-btn is-ghost is-sm" data-ws-compose="lunch">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 13]) Add task</button>@endif
+                </header>
+                <div class="ws-card-box-body">
+                    @forelse ($tasks as $task)
+                        @php $overdue = $task->schedule_from && $task->schedule_from->isPast() && ! $task->schedule_from->isToday(); @endphp
+                        <div class="ws-task" data-ws-item>
+                            @if ($canEdit)
+                                <button type="button" class="ws-task-check" data-ws-done="{{ route('admin.workspace.activities.complete', $task->id) }}" title="@lang('workspace::app.inbox.mark-done')">@include('workspace::partials.icon', ['name' => 'check', 'size' => 11, 'stroke' => 3])</button>
+                            @endif
+                            <div style="min-width: 0;">
+                                <div class="ws-task-title">{{ $task->title }}</div>
+                                <div class="ws-task-meta">
+                                    @include('workspace::partials.icon', ['name' => $typeIcons[$task->type] ?? 'task', 'size' => 11])
+                                    @lang('workspace::app.types.'.$task->type) ·
+                                    <span class="ws-due {{ $overdue ? 'is-overdue' : ($task->schedule_from?->isToday() ? 'is-today' : '') }}">{{ $presenter::due($task->schedule_from) }}</span>
+                                    · {{ $task->user?->name }}
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-tasks')</div>
+                    @endforelse
+                </div>
+            </section>
             @include('workspace::leads._facts')
             @if (! empty($emailMemory) && (($emailMemory['facts']['emails'] ?? 0) || ! empty($emailMemory['meetings']) || ! empty($emailMemory['suggestions'])))@include('workspace::leads._email-memory')@endif
             <section class="ws-card-box">
@@ -84,32 +111,6 @@
                         </div>
                     @empty
                         <div class="ws-empty-line">@lang('workspace::app.leads.view.no-opportunities')</div>
-                    @endforelse
-                </div>
-            </section>
-            <section class="ws-card-box" >
-                <header class="ws-card-box-head">
-                    <span>@lang('workspace::app.leads.view.tasks')<span class="ws-count">{{ $tasks->count() }}</span></span>
-                </header>
-                <div class="ws-card-box-body">
-                    @forelse ($tasks as $task)
-                        @php $overdue = $task->schedule_from && $task->schedule_from->isPast() && ! $task->schedule_from->isToday(); @endphp
-                        <div class="ws-task" data-ws-item>
-                            @if ($canEdit)
-                                <button type="button" class="ws-task-check" data-ws-done="{{ route('admin.workspace.activities.complete', $task->id) }}" title="@lang('workspace::app.inbox.mark-done')">@include('workspace::partials.icon', ['name' => 'check', 'size' => 11, 'stroke' => 3])</button>
-                            @endif
-                            <div style="min-width: 0;">
-                                <div class="ws-task-title">{{ $task->title }}</div>
-                                <div class="ws-task-meta">
-                                    @include('workspace::partials.icon', ['name' => $typeIcons[$task->type] ?? 'task', 'size' => 11])
-                                    @lang('workspace::app.types.'.$task->type) ·
-                                    <span class="ws-due {{ $overdue ? 'is-overdue' : ($task->schedule_from?->isToday() ? 'is-today' : '') }}">{{ $presenter::due($task->schedule_from) }}</span>
-                                    · {{ $task->user?->name }}
-                                </div>
-                            </div>
-                        </div>
-                    @empty
-                        <div class="ws-empty-line">@lang('workspace::app.leads.view.no-tasks')</div>
                     @endforelse
                 </div>
             </section>

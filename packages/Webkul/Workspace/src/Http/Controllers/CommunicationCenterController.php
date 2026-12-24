@@ -230,6 +230,9 @@ class CommunicationCenterController extends Controller
             'folders' => array_values((array) ($thread->folders ?? [])), 'hasAttachments' => ! empty($meta['attachments']),
             'company' => $thread->person?->organization?->name, 'needsReview' => ($meta['association_status'] ?? '') === 'ambiguous',
             'promotional' => in_array('CATEGORY_PROMOTIONS', $meta['labels'] ?? []) || ! empty($meta['list_unsubscribe']),
+            // Mail no person wrote: Gmail's non-primary tabs and senders that don't take replies. Hidden in Focused.
+            'automated' => (bool) array_intersect(['CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'], $meta['labels'] ?? [])
+                || (bool) preg_match('/^(no-?reply|do-?not-?reply|notifications?|alerts?|mailer-daemon|updates?|news(letter)?|billing|receipts?)([+.-]|@)/i', $fromEmail),
         ];
     }
 

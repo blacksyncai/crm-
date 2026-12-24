@@ -138,7 +138,7 @@ class BlacksyncCallHistory
             'direction' => ($call['call_type'] ?? '') === 'inbound' ? 'inbound' : 'outbound', 'duration_seconds' => $seconds,
             'agent' => $agent, 'summary' => $call['summary'] ?? null, 'transcript' => $transcript ?: null, 'call_url' => $url,
             // Played inline in the CRM as soon as BlackSync includes the audio link with the call.
-            'recording_url' => collect([$call['recording_url'] ?? null, $call['recording'] ?? null])->first(fn ($u) => is_string($u) && str_starts_with($u, 'https://')),
+            'recording_url' => CallRecordings::pick($call),
             'meeting_time' => $call['agreed_meeting_time'] ?? null, 'connected' => ! in_array($outcome, ['no_answer', 'voicemail', 'screened', 'failed', 'busy'], true),
             'campaign' => $call['campaign_name'] ?? null, 'imported_from' => 'blacksync-history',
         ], fn ($v) => $v !== null);

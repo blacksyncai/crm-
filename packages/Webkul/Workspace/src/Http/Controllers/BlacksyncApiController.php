@@ -13,9 +13,11 @@ use Illuminate\Support\Str;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Lead\Repositories\LeadRepository;
+use Webkul\Workspace\Jobs\AutofillLead;
 use Webkul\Workspace\Mcp\Context;
 use Webkul\Workspace\Mcp\Tools\Contacts;
 use Webkul\Workspace\Mcp\Tools\Deals;
+use Webkul\Workspace\Platform\CallRecordings;
 use Webkul\Workspace\Platform\ContactIdentity;
 use Webkul\Workspace\Tenancy\Tenancy;
 
@@ -288,6 +290,10 @@ class BlacksyncApiController extends BaseController
         abort_if($lead && $lead->person_id !== $person->id, 422, 'That lead belongs to a different person.');
         // Keep every key the app sends in additional, not only the validated ones.
         $additional = array_filter(['external_id' => $input['external_id'] ?? null]) + (array) request()->input('additional', []);
+        // The playback link may come under any of the usual names, at the top level or inside additional.
+        if ($recording = CallRecordings::pick((array) request()->input('additional', []), request()->all())) {
+            $additional['recording_url'] = $recording;
+        }
         if (isset($additional['call_url']) && ! str_starts_with((string) $additional['call_url'], 'https://')) {
             unset($additional['call_url']);
         }
@@ -333,6 +339,10 @@ class BlacksyncApiController extends BaseController
         };
         // Retries with one external_id can arrive together: let one write at a time.
         [$activity, $created] = empty($input['external_id']) ? $save() : Cache::lock('blacksync-activity:'.sha1($input['external_id']), 20)->block(15, $save);
+        // A call teaches the lead file something: fill its empty "About this lead" fields from the calls and website.
+        if ($input['type'] === 'call' && $person->organization_id) {
+            AutofillLead::dispatch((int) $person->organization_id)->delay(now()->addSeconds(20));
+        }
 
         return $this->data($this->presentActivity($activity), status: $created ? 201 : 200);
     }

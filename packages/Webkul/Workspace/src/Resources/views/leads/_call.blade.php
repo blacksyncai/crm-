@@ -22,6 +22,9 @@
         </div>
         @if ($call['outcome'])<span class="ws-cc-outcome is-{{ $tone }}">{{ $call['outcome']['label'] }}</span>@endif
         <span class="ws-cc-source {{ $isAi ? 'is-ai' : '' }}">{{ $call['source_label'] }}</span>
+        @if ($variant !== 'timeline' && bouncer()->hasPermission('activities.create'))
+            @include('workspace::partials.remind-me', ['remindTitle' => 'follow up on the call'.($who ? ' with '.$who : ''), 'remindOrg' => isset($organization) ? $organization->id : ($call['organization_id'] ?? null), 'remindPerson' => null, 'remindClass' => 'is-ghost'])
+        @endif
     </header>
 
     @if ($call['recording'])
