@@ -49,6 +49,10 @@ case "${WORKSPACE_TIDY_NAMES:-}" in
     preview) php artisan workspace:tidy-names preview || true ;;
     apply) php artisan workspace:tidy-names apply ;;
 esac
+# One-time alerts for existing urgent or Admin work tasks: WORKSPACE_NOTIFY_FLAGGED="3059,3060".
+if [ -n "${WORKSPACE_NOTIFY_FLAGGED:-}" ]; then
+    php artisan workspace:notify-flagged-tasks "$WORKSPACE_NOTIFY_FLAGGED" || true
+fi
 # Deal titles that follow a rename batch: WORKSPACE_TIDY_DEALS=<batch> previews, <batch>:apply renames.
 if [ -n "${WORKSPACE_TIDY_DEALS:-}" ]; then
     case "$WORKSPACE_TIDY_DEALS" in

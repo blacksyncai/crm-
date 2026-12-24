@@ -29,6 +29,7 @@ class Notifier
         'opportunity_assigned' => 'trophy',
         'deal_won' => 'trophy',
         'task_assigned' => 'task',
+        'task_flagged' => 'alert',
         'task_due' => 'calendar',
         'email_received' => 'mail',
         'invite_accepted' => 'user',
@@ -123,7 +124,7 @@ class Notifier
             $actorId = auth()->guard('user')->id();
         }
 
-        if ($actorId && (int) $actorId === (int) $user->id && ! in_array($type, ['sync_completed', 'sync_failed', 'task_due'])) {
+        if ($actorId && (int) $actorId === (int) $user->id && ! in_array($type, ['sync_completed', 'sync_failed', 'task_due', 'task_flagged'])) {
             return;
         }
 

@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Urgent tasks and tasks on the Admin work board send their assignee a CRM notification when created, made urgent, moved onto the board or reassigned, even when the assignee created the task (for example through the AI tools). The notification setting "A task of mine is urgent or on the Admin work board" mutes it. `workspace:notify-flagged-tasks` alerts existing tasks once.
 * [fix] The legacy deals board (`/admin/leads`) no longer renders blank: the workspace layout now carries the language tag the price formatter reads.
 * [fix] Dashboard "Today's agenda" shows a readable date ("Thursday, Dec 24") and 12-hour times instead of "2026-12-24 · Asia/Amman" and "14:30".
 * [feature] "Hot BlackSync fit" alerts arrive as one daily digest per owner (8:00 UTC) listing the new hot companies, instead of one alert each. The existing notification setting still mutes it.

@@ -38,6 +38,7 @@ use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\LeadInsightsCommand;
 use Webkul\Workspace\Console\MailboxesCommand;
+use Webkul\Workspace\Console\NotifyFlaggedTasksCommand;
 use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
@@ -175,6 +176,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 TimezoneCommand::class,
                 TidyNamesCommand::class,
                 HotFitsDigestCommand::class,
+                NotifyFlaggedTasksCommand::class,
                 DriveCommand::class,
             ]);
         }

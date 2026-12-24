@@ -438,6 +438,11 @@ return [
                 'title' => 'Won: :name',
                 'body' => ':value closed. Nice work!',
             ],
+            'task_flagged' => [
+                'label' => 'A task of mine is urgent or on the Admin work board',
+                'title' => ':why: :name',
+                'body' => 'Assigned to you, :due',
+            ],
             'task_assigned' => [
                 'label' => 'A task, call or meeting is assigned to me',
                 'title' => 'New for you: :name',

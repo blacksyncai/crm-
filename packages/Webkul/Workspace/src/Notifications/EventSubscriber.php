@@ -8,6 +8,8 @@ use Webkul\Activity\Models\ActivityProxy;
 use Webkul\Contact\Models\OrganizationProxy;
 use Webkul\Email\Models\EmailProxy;
 use Webkul\Lead\Models\LeadProxy;
+use Webkul\Workspace\Models\TaskPipeline;
+use Webkul\Workspace\Models\TaskState;
 use Webkul\Workspace\Services\TaskBoard;
 
 /**
@@ -38,6 +40,10 @@ class EventSubscriber
         $activity::updated(fn ($record) => $this->safely(fn () => $this->activityAssigned($record, false)));
         // Finishing or reopening a task anywhere keeps the task board and points in step.
         $activity::updated(fn ($record) => $this->safely(fn () => $this->taskDoneChanged($record)));
+
+        // Urgent tasks and tasks on the Admin work board alert whoever they are assigned to.
+        TaskState::saved(fn ($state) => $this->safely(fn () => $this->taskFlagged($state)));
+        $activity::updated(fn ($record) => $this->safely(fn () => $this->flaggedTaskReassigned($record)));
 
         EmailProxy::modelClass()::created(fn ($record) => $this->safely(fn () => $this->emailReceived($record)));
     }
@@ -94,6 +100,58 @@ class EventSubscriber
             'name' => $activity->title ?: trans('workspace::app.types.'.$activity->type),
             'due' => $activity->schedule_from ? $activity->schedule_from->format('M j, g:ia') : trans('workspace::app.inbox.no-date'),
         ], $activity->type === 'lunch' ? route('admin.workspace.tasks.index', ['task' => $activity->id]) : route('admin.workspace.inbox.index'));
+    }
+
+    /** Whether a task is urgent or sits on an admin board, from the given priority and board. */
+    public static function isFlagged(?string $priority, ?int $pipelineId): bool
+    {
+        if ($priority === 'urgent') {
+            return true;
+        }
+        if (! $pipelineId) {
+            return false;
+        }
+        static $admin = [];
+        $admin[$pipelineId] ??= (bool) preg_match('/\\badmin\\b/i', (string) TaskPipeline::query()->whereKey($pipelineId)->value('name'));
+
+        return $admin[$pipelineId];
+    }
+
+    /** A task just became urgent or moved onto the Admin work board. */
+    protected function taskFlagged(TaskState $state): void
+    {
+        $now = self::isFlagged($state->priority, $state->pipeline_id ? (int) $state->pipeline_id : null);
+        // During "saved" the original still holds the values from before this save (empty for a new row).
+        $before = self::isFlagged($state->getOriginal('priority'), $state->getOriginal('pipeline_id') ? (int) $state->getOriginal('pipeline_id') : null);
+        if ($now && ! $before) {
+            $this->sendFlagged($state->activity, $state);
+        }
+    }
+
+    /** A task that is urgent or on the Admin work board was handed to someone new. */
+    protected function flaggedTaskReassigned($activity): void
+    {
+        if ($activity->type !== TaskBoard::TYPE || ! $activity->wasChanged('user_id')) {
+            return;
+        }
+        $state = TaskState::query()->where('activity_id', $activity->id)->first();
+        if ($state && self::isFlagged($state->priority, $state->pipeline_id ? (int) $state->pipeline_id : null)) {
+            $this->sendFlagged($activity, $state);
+        }
+    }
+
+    public function sendFlagged($activity, TaskState $state): void
+    {
+        if (! $activity || $activity->type !== TaskBoard::TYPE || $activity->is_done || ! $activity->user_id) {
+            return;
+        }
+        $board = $state->pipeline_id ? (string) TaskPipeline::query()->whereKey($state->pipeline_id)->value('name') : '';
+        $why = $state->priority === 'urgent' ? ($board !== '' ? 'Urgent · '.$board : 'Urgent') : $board;
+        $this->notifier->send($activity->user_id, 'task_flagged', [
+            'name' => $activity->title ?: 'Task',
+            'why' => $why,
+            'due' => $activity->schedule_from ? 'due '.$activity->schedule_from->format('M j, g:ia') : 'no due date',
+        ], route('admin.workspace.tasks.index', ['task' => $activity->id]));
     }
 
     protected function taskDoneChanged($activity): void
