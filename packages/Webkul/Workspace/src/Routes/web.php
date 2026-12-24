@@ -36,6 +36,7 @@ use Webkul\Workspace\Http\Controllers\RealEstateController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
 use Webkul\Workspace\Http\Controllers\Settings\ApiKeysController;
+use Webkul\Workspace\Http\Controllers\Settings\GoogleDriveController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationHubController;
 use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
@@ -443,6 +444,19 @@ Route::post('appearance', [Appearance::class, 'update'])->name('admin.workspace.
 
 // Settings → API: keys, base URLs and docs.
 Route::get('settings/integrations-hub', [IntegrationHubController::class, 'index'])->name('admin.workspace.hub.index');
+
+// Settings → Google Drive: Sheets, CSV, Excel files, Doc tables and folders that keep leads and contacts in step.
+Route::controller(GoogleDriveController::class)->prefix('settings/google-drive')->group(function () {
+    Route::get('/', 'index')->name('admin.workspace.drive.index');
+    Route::get('browse', 'browse')->middleware('throttle:120,1')->name('admin.workspace.drive.browse');
+    Route::get('preview', 'preview')->middleware('throttle:60,1')->name('admin.workspace.drive.preview');
+    Route::get('status', 'status')->name('admin.workspace.drive.status');
+    Route::post('sources', 'store')->middleware('throttle:30,1')->name('admin.workspace.drive.store');
+    Route::put('sources/{id}', 'update')->whereNumber('id')->name('admin.workspace.drive.update');
+    Route::post('sources/{id}/sync', 'run')->whereNumber('id')->middleware('throttle:30,1')->name('admin.workspace.drive.sync');
+    Route::delete('sources/{id}', 'destroy')->whereNumber('id')->name('admin.workspace.drive.delete');
+    Route::delete('accounts/{id}', 'disconnect')->whereNumber('id')->name('admin.workspace.drive.disconnect');
+});
 Route::get('settings/api', [ApiKeysController::class, 'index'])->name('admin.workspace.api.index');
 Route::post('settings/api', [ApiKeysController::class, 'store'])->name('admin.workspace.api.store');
 Route::delete('settings/api/{keyKind}/{id}', [ApiKeysController::class, 'destroy'])->whereIn('keyKind', ['rest', 'blacksync'])->whereNumber('id')->name('admin.workspace.api.delete');

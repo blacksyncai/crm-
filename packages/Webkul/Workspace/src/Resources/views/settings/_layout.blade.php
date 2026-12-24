@@ -13,6 +13,7 @@
             <a href="{{ route('admin.workspace.hub.index') }}" class="ws-settings-feature {{ $link('admin.workspace.hub.*') }}">@include('workspace::partials.icon', ['name' => 'plug']) Integrations</a>
             @if ($canSettings)
                 <a href="{{ route('admin.workspace.blacksync_ai.index') }}" class="ws-settings-sub {{ $link('admin.workspace.blacksync_ai.*') }}">BlackSync AI</a>
+                <a href="{{ route('admin.workspace.drive.index') }}" class="ws-settings-sub {{ $link('admin.workspace.drive.*') }}">Google Drive</a>
             @endif
             <a href="{{ route('admin.workspace.api.index') }}" class="ws-settings-sub {{ $link('admin.workspace.api.*') }}">API keys</a>
 

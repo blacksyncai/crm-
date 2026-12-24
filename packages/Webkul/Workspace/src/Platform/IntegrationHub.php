@@ -37,6 +37,8 @@ class IntegrationHub
         $crms = rescue(fn () => DB::table('workspace_integrations')->count(), 0, false);
         $plivo = rescue(fn () => app(Plivo::class)->configured(), false, false);
         $property = $count(Registry::KIND);
+        $drive = $count(GoogleDrive::KIND);
+        $lists = rescue(fn () => DB::table('workspace_records')->where('kind', DriveSync::KIND)->get(['status']), collect(), false);
 
         $cards = [
             ['key' => 'blacksync', 'group' => 'Calling', 'name' => 'BlackSync AI', 'blurb' => 'AI phone agents. Every call lands on the lead with its recording, summary and next step.',
@@ -51,6 +53,9 @@ class IntegrationHub
                 'on' => $plivo, 'status' => $plivo ? 'Ready' : 'Not set up', 'route' => route('admin.workspace.phone_numbers.index'), 'admin' => true],
             ['key' => 'forms', 'group' => 'Lead sources', 'name' => 'Website forms', 'blurb' => 'Form fills from your website turn into leads with an owner and a follow-up task.',
                 'on' => $forms > 0, 'status' => $forms ? $forms.' '.str('form')->plural($forms).' connected' : 'Not connected', 'route' => route('admin.workspace.operations.ingestion'), 'admin' => true],
+            ['key' => 'drive', 'group' => 'Lead sources', 'name' => 'Google Drive and Sheets', 'blurb' => 'Sheets, CSV and Excel lists in your Drive become leads and contacts, and stay in sync as rows change.',
+                'on' => $drive > 0, 'status' => ! $drive ? 'Not connected' : ($lists->where('status', 'error')->count() ? $lists->where('status', 'error')->count().' '.str('list')->plural($lists->where('status', 'error')->count()).' need attention' : ($lists->count() ? $lists->count().' '.str('list')->plural($lists->count()).' syncing' : 'Connected, no lists yet')),
+                'route' => route('admin.workspace.drive.index'), 'admin' => true],
             ['key' => 'crm', 'group' => 'Lead sources', 'name' => 'Other CRMs', 'blurb' => 'Bring in companies, contacts, deals and history from Close, HubSpot, Pipedrive and more.',
                 'on' => $crms > 0, 'status' => $crms ? $crms.' connected' : 'Not connected', 'route' => route('admin.workspace.settings.integrations.index'), 'admin' => true],
             ['key' => 'zapier', 'group' => 'Apps & AI', 'name' => 'Zapier and other apps', 'blurb' => 'Connect thousands of apps with a REST API key.',

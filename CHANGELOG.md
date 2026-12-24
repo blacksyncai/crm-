@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Google Drive: connect a Google account in Settings → Google Drive, browse My Drive, shared drives and "Shared with me", and sync a Google Sheet, CSV, Excel file, Google Doc table or a whole folder into leads and contacts. Columns are matched for you and can be changed; new rows come in on a schedule, changed rows update, and nobody is added twice. Shows in the Integrations hub with live status.
 * [fix] A call or text from the team's own phones (the CRM's numbers, the forwarding number, each person's caller ID and "My phone") no longer sends a "New lead" alert.
 * [fix] Wholesale pages no longer end in a 404 when the wholesaling tools are off: they explain the four steps (find sellers, reach them, make the offer, sell the contract) and offer a "Turn on wholesaling" button to admins, which lands straight on the Wholesale deals board.
 * [fix] File pickers (such as the cash buyer import) match the rest of the app instead of showing the browser's plain button.

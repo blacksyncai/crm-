@@ -9,7 +9,7 @@ use Webkul\Workspace\Repositories\LeadProfileRepository;
 
 class AttributionService
 {
-    public const SOURCES = ['website' => 'Website Lead / Web3Forms', 'ai_outbound' => 'BlackSync AI Outbound', 'ai_inbound' => 'BlackSync AI Inbound', 'cal_com' => 'Cal.com Self-Booked', 'registration' => 'BlackSync.si Registration', 'trial' => 'BlackSync.si Trial', 'manual' => 'Admin / Manual Entry', 'pipeline' => 'Pipeline Creation', 'csv' => 'CSV Import', 'legacy_import' => 'Legacy CRM Import', 'email' => 'Email Outreach', 'referral' => 'Referral', 'partner' => 'Partner', 'api' => 'API / Webhook', 'unknown' => 'Unknown'];
+    public const SOURCES = ['website' => 'Website Lead / Web3Forms', 'ai_outbound' => 'BlackSync AI Outbound', 'ai_inbound' => 'BlackSync AI Inbound', 'cal_com' => 'Cal.com Self-Booked', 'registration' => 'BlackSync.si Registration', 'trial' => 'BlackSync.si Trial', 'manual' => 'Admin / Manual Entry', 'pipeline' => 'Pipeline Creation', 'csv' => 'CSV Import', 'google_drive' => 'Google Drive / Sheets', 'legacy_import' => 'Legacy CRM Import', 'email' => 'Email Outreach', 'referral' => 'Referral', 'partner' => 'Partner', 'api' => 'API / Webhook', 'unknown' => 'Unknown'];
 
     public function seed(): void
     {

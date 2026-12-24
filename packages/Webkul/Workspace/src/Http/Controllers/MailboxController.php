@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use Webkul\Workspace\Jobs\SyncCalendar;
 use Webkul\Workspace\Jobs\SyncMailbox;
 use Webkul\Workspace\Models\MailLink;
+use Webkul\Workspace\Platform\GoogleDrive;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\ClerkAuth;
@@ -69,12 +70,14 @@ class MailboxController extends Controller
         $verifier = Str::random(64);
         session()->put('workspace.mail.oauth.'.$provider, ['state' => $state, 'verifier' => $verifier, 'user_id' => $this->currentUser()->id, 'expires' => time() + 600]);
         $calendar = request()->boolean('calendar');
-        abort_if($calendar && $provider !== 'google', 422, 'Calendar connection currently supports Google.');
-        session()->put('workspace.mail.oauth.'.$provider.'.kind', $calendar ? 'calendar' : 'mailbox');
+        $drive = request()->boolean('drive');
+        abort_if(($calendar || $drive) && $provider !== 'google', 422, 'Calendar and Drive connections currently support Google.');
+        abort_if($drive && ! bouncer()->hasPermission('workspace.settings'), 403);
+        session()->put('workspace.mail.oauth.'.$provider.'.kind', $drive ? GoogleDrive::KIND : ($calendar ? 'calendar' : 'mailbox'));
         $query = [
             'client_id' => $client['client_id'], 'redirect_uri' => route('admin.workspace.mailboxes.callback', $provider),
             'response_type' => 'code', 'state' => $state, 'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
-            'scope' => $provider === 'google' ? ($calendar ? 'openid email profile https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly' : 'openid email profile https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send') : 'openid email offline_access User.Read Mail.ReadWrite Mail.Send',
+            'scope' => $provider === 'google' ? ($drive ? GoogleDrive::SCOPES : ($calendar ? 'openid email profile https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly' : 'openid email profile https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send')) : 'openid email offline_access User.Read Mail.ReadWrite Mail.Send',
             'prompt' => $provider === 'google' ? 'consent select_account' : 'select_account',
         ];
         if ($provider === 'google') {
@@ -89,8 +92,11 @@ class MailboxController extends Controller
         abort_unless(in_array($provider, ['google', 'microsoft']), 404);
         $pending = session()->pull('workspace.mail.oauth.'.$provider);
         abort_unless($pending && $pending['expires'] >= time() && $pending['user_id'] === $this->currentUser()->id && hash_equals($pending['state'], (string) request('state')), 403, 'The mailbox connection expired. Start again.');
+        $drive = ($pending['kind'] ?? null) === GoogleDrive::KIND;
         if (request('error')) {
-            return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'Mailbox access was not granted.');
+            return $drive
+                ? redirect()->route('admin.workspace.drive.index')->with('error', 'Google Drive access was not granted.')
+                : redirect()->route('admin.workspace.mailboxes.index')->with('error', 'Mailbox access was not granted.');
         }
         request()->validate(['code' => 'required|string|max:4000']);
         $client = $this->settings->settings($provider);
@@ -109,8 +115,16 @@ class MailboxController extends Controller
             $account->data = ['sync_since' => 0, 'history_import' => 'all'];
         }
         $account->credentials = array_merge($account->credentials ?? [], $tokens->json(), ['expires_at' => time() + (int) $tokens->json('expires_in', 3600)]);
-        $account->status = 'queued';
+        $account->status = $drive ? 'connected' : 'queued';
         $account->save();
+        if ($drive) {
+            $granted = explode(' ', (string) $tokens->json('scope'));
+
+            return redirect()->route('admin.workspace.drive.index')->with(
+                in_array('https://www.googleapis.com/auth/drive.readonly', $granted, true) || ! $tokens->json('scope') ? 'success' : 'error',
+                in_array('https://www.googleapis.com/auth/drive.readonly', $granted, true) || ! $tokens->json('scope') ? 'Google Drive connected as '.strtolower($address).'. Pick a sheet, CSV or folder to sync.' : 'Google Drive connected, but Google did not grant file access. Disconnect, connect again, and tick the Drive box on Google\'s screen.'
+            );
+        }
         if (($pending['kind'] ?? 'mailbox') === 'calendar') {
             SyncCalendar::dispatch($account->id)->afterCommit();
 

@@ -32,6 +32,7 @@ use Webkul\Workspace\Console\AssetsCommand;
 use Webkul\Workspace\Console\BlacksyncCallsCommand;
 use Webkul\Workspace\Console\BlacksyncRecordingsCommand;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
+use Webkul\Workspace\Console\DriveCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\LeadInsightsCommand;
@@ -170,6 +171,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 BlacksyncCallsCommand::class,
                 BlacksyncRecordingsCommand::class,
                 TimezoneCommand::class,
+                DriveCommand::class,
             ]);
         }
 
@@ -183,6 +185,8 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:mailboxes')->everyMinute()->withoutOverlapping();
 
             $schedule->command('workspace:sync --due')->everyFiveMinutes()->withoutOverlapping();
+            // Google Drive lists (Sheets, CSV, Excel, Doc tables) that auto-sync into leads and contacts.
+            $schedule->command('workspace:drive')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
             // Heartbeat for Settings → Sync status: proves the scheduler itself is running.
@@ -199,7 +203,7 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:blacksync-recordings --limit=150')->everyTenMinutes()->withoutOverlapping();
 
             // The same routine work for every self-serve workspace, plus their trials and billing.
-            foreach (['workspace:mailboxes' => 'everyMinute', 'workspace:remind' => 'everyMinute', 'workspace:platform-sync' => 'everyFiveMinutes', 'workspace:sync --due' => 'everyFiveMinutes'] as $command => $frequency) {
+            foreach (['workspace:mailboxes' => 'everyMinute', 'workspace:remind' => 'everyMinute', 'workspace:platform-sync' => 'everyFiveMinutes', 'workspace:sync --due' => 'everyFiveMinutes', 'workspace:drive' => 'everyFiveMinutes'] as $command => $frequency) {
                 $schedule->command('workspace:tenants run "'.$command.'"')->{$frequency}()->withoutOverlapping()->name('tenants '.$command);
             }
             $schedule->command('workspace:tenants billing')->hourly()->withoutOverlapping();

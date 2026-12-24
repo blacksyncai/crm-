@@ -104,6 +104,7 @@ return [
         'key' => 'workspace.settings',
         'name' => 'workspace::app.acl.settings',
         'route' => [
+            'admin.workspace.drive.index', 'admin.workspace.drive.browse', 'admin.workspace.drive.preview', 'admin.workspace.drive.status', 'admin.workspace.drive.store', 'admin.workspace.drive.update', 'admin.workspace.drive.sync', 'admin.workspace.drive.delete', 'admin.workspace.drive.disconnect',
             'admin.workspace.billing.index', 'admin.workspace.billing.connect', 'admin.workspace.billing.sync', 'admin.workspace.billing.link',
             'admin.workspace.operations.sources', 'admin.workspace.operations.sources.save', 'admin.workspace.operations.ingestion', 'admin.workspace.operations.status', 'admin.workspace.operations.ingestion.save', 'admin.workspace.operations.ingestion.website', 'admin.workspace.operations.events.retry',
             'admin.workspace.providers.update',
