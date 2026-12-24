@@ -73,7 +73,10 @@ WORKSPACE_TIMEZONE_MIGRATE=go
 Optional: `WORKSPACE_DEFAULT_TIMEZONE=America/Chicago` (or another zone).
 
 - **Logs:** the deploy logs show
-  `Backed up N tables… Loaded 419 time zones… moved N rows… to UTC.`
+  `Backed up N tables… Loaded N time zones… moved N rows… to UTC.` for the main database, then one
+  line per client workspace (`slug: …moved N rows…` or `slug: … already on UTC`). Client workspaces
+  run with `--all`, so paused or expired ones are converted too. "Loaded 0 time zones" means the
+  MySQL server already had them.
 - **Failure:** if the main database fails, `set -e` stops the deploy and the previous
   deployment keeps running. Nothing is half-done, because the data shift is one
   transaction.
@@ -82,6 +85,12 @@ Optional: `WORKSPACE_DEFAULT_TIMEZONE=America/Chicago` (or another zone).
 
 Leaving `WORKSPACE_TIMEZONE_MIGRATE=go` set is harmless: later deploys see the state
 row and skip.
+
+## Done on live
+
+Ran on 2026-12-24 after a Railway volume backup (`eea09570-1c6c-403f-a01b-03d31a4bed96`) and the
+in-database backup `railway_tzbak` (121 tables, 43,345 rows). Main database: 32,106 rows in 93 tables
+moved to UTC.
 
 ## Check
 

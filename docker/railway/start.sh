@@ -35,11 +35,11 @@ php artisan workspace:tenants migrate || echo "Workspace migrations reported a p
 case "${WORKSPACE_TIMEZONE_MIGRATE:-}" in
     go)
         php artisan workspace:timezone go
-        php artisan workspace:tenants run "workspace:timezone go"
+        php artisan workspace:tenants run "workspace:timezone go" --all
         ;;
     rollback)
         php artisan workspace:timezone rollback
-        php artisan workspace:tenants run "workspace:timezone rollback"
+        php artisan workspace:tenants run "workspace:timezone rollback" --all
         ;;
 esac
 
