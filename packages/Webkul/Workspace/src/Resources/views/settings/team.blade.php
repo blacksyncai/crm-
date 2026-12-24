@@ -36,7 +36,7 @@
     <section class="ws-section">
         <header>
             <h2>@lang('workspace::app.team.members')</h2>
-            <span class="ws-tab-count">{{ $users->count() }}</span>
+            <span class="ws-tag">{{ $users->count() }}</span>
         </header>
         <table class="ws-table">
             <thead>
@@ -104,7 +104,7 @@
     <section class="ws-section">
         <header>
             <h2>@lang('workspace::app.team.pending')</h2>
-            @if ($invitations->isNotEmpty())<span class="ws-tab-count">{{ $invitations->count() }}</span>@endif
+            @if ($invitations->isNotEmpty())<span class="ws-tag">{{ $invitations->count() }}</span>@endif
         </header>
         @if ($invitations->isEmpty())
             <div class="ws-section-body ws-muted">@lang('workspace::app.team.no-pending')</div>

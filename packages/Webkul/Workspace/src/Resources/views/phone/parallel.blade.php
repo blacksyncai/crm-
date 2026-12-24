@@ -4,11 +4,11 @@
 <div style="flex:none;min-width:0">
 <div class="ws-page-head"><h1 class="ws-page-title">Dialer</h1><p class="ws-muted">Choose your leads, pick your lines, and call. The first answer opens the lead’s record. Voicemail can answer first.</p></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin:20px 0">
-<a class="ws-btn" style="height:auto;display:block;white-space:normal;padding:26px;border-radius:24px" href="{{ route('admin.workspace.parallel.index',['source'=>'crm','pipeline'=>$pipeline]) }}"><strong style="display:block;font-size:21px">Choose a CRM list</strong><span class="ws-muted">Pipeline, stage or a saved pond</span></a>
-<a class="ws-btn" style="height:auto;display:block;white-space:normal;padding:26px;border-radius:24px" href="{{ route('admin.workspace.parallel.index',['source'=>'csv','pipeline'=>$pipeline]) }}"><strong style="display:block;font-size:21px">Upload a CSV</strong><span class="ws-muted">Preview, import, then choose who to call</span></a>
+<a class="ws-dial-start" href="{{ route('admin.workspace.parallel.index',['source'=>'crm','pipeline'=>$pipeline]) }}"><span class="ws-dial-start-icon">@include('workspace::partials.icon', ['name' => 'users', 'size' => 20])</span><strong>Call a CRM list</strong><span class="ws-muted">Pick a pipeline, a stage or a saved list of leads.</span><span class="ws-dial-start-go">Choose leads →</span></a>
+<a class="ws-dial-start" href="{{ route('admin.workspace.parallel.index',['source'=>'csv','pipeline'=>$pipeline]) }}"><span class="ws-dial-start-icon">@include('workspace::partials.icon', ['name' => 'sheet', 'size' => 20])</span><strong>Call from a spreadsheet</strong><span class="ws-muted">Upload a CSV, check the preview, then pick who to call.</span><span class="ws-dial-start-go">Upload CSV →</span></a>
 </div>
 @if($errors->any())<p class="ws-error" role="alert">{{ $errors->first() }}</p>@endif
-@if($source==='choose')<p class="ws-muted">Your phone settings are available from the phone icon. Choose This browser or Call my phone and a caller ID before starting a round.</p>@endif
+@if($source==='choose')<p class="ws-muted ws-dial-tip">@include('workspace::partials.icon', ['name' => 'phone', 'size' => 13]) Before you start, open the phone icon at the top to pick how you call (this browser or your phone) and your caller ID.</p>@endif
 @if($source==='csv')
 <section style="padding:24px;border:1px solid var(--ws-border);border-radius:24px">
 <h2>Upload your leads</h2><p>Choose a CSV, then choose the pipeline and stage for new leads. You’ll review a preview before importing.</p><a class="ws-link" href="{{ route('admin.workspace.parallel.csv.template') }}">Download CSV template</a>

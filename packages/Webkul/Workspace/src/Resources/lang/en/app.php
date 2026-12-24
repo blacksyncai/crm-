@@ -519,7 +519,7 @@ return [
             'ai-on' => 'AI is on. Lead briefs, email drafts and note clean-up are available on every lead.',
             'ai-off' => 'AI is off for this workspace. Ask BlackSync support to turn on lead briefs, AI email drafts and note clean-up.',
             'background' => 'Automatic work',
-            'background-text' => 'Syncs, reminders and notification emails run automatically in the background (queue “:queue”).',
+            'background-text' => 'Syncs, reminders and notification emails run on their own in the background. Nothing to set up.',
         ],
     ],
 

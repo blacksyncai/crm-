@@ -1002,3 +1002,21 @@ p.ws-callout{display:block}
 .ws-lead-more>summary.ws-lead-more-toggle{list-style:none;display:inline-flex;align-items:center;gap:6px;padding:10px 14px;cursor:pointer;font-size:13px;font-weight:600}
 .ws-lead-more>summary.ws-lead-more-toggle::-webkit-details-marker{display:none}
 .ws-menu>summary.ws-btn{list-style:none}.ws-menu>summary.ws-btn::-webkit-details-marker{display:none}
+/* Settings: description always sits under the title, never squeezed beside it. */
+.cb-workspace .ws-settings-main>header>p{flex:1 0 100%;max-width:none}
+.cb-workspace .ws-settings-main>header>p:not(:empty){max-width:760px}
+.cb-workspace .ws-settings-main>header::after{content:"";flex-basis:100%;order:1}
+.cb-workspace .ws-settings-main>header>p{order:2}
+/* Integrations is a normal menu item unless you are on it. */
+.cb-workspace .ws-settings-nav a.ws-settings-feature:not(.is-active){background:transparent}
+.cb-workspace .ws-hub-card .ws-hub-pill{white-space:nowrap;flex:none;max-width:none;overflow:visible}
+.ws-conn-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 0 16px}
+.ws-conn-link{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:var(--cb-glass,#fff);border:1px solid var(--cb-rim,#e5e7eb);color:inherit;text-decoration:none}
+.ws-conn-link:hover{border-color:var(--cb-text,#111)}
+.ws-conn-link span{display:flex;flex-direction:column}.ws-conn-link small{color:var(--cb-muted,#64748b);font-size:12.5px}
+.ws-dial-start{display:flex;flex-direction:column;gap:6px;padding:22px 24px;border-radius:22px;background:var(--cb-glass,#fff);border:1px solid var(--cb-rim,#e5e7eb);box-shadow:var(--cb-shadow);color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
+.ws-dial-start:hover{border-color:var(--cb-text,#111);transform:translateY(-1px)}
+.ws-dial-start strong{font-size:19px;letter-spacing:-.02em}
+.ws-dial-start-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--cb-pill,#111);color:var(--cb-on-pill,#fff);margin-bottom:6px}
+.ws-dial-start-go{margin-top:8px;font-weight:600;font-size:13px}
+.ws-dial-tip{display:flex;align-items:center;gap:6px;margin-top:14px}
