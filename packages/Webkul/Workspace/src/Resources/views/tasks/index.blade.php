@@ -37,10 +37,11 @@
                 @endif
             </div>
         </div>
-        <p class="ws-muted" style="margin: 6px 0 0; max-width: 760px;">Assign work to your team, link it to a client and move it across the board. Finishing a task earns its points, with a bonus for finishing on time.</p>
+        <p class="ws-muted" style="margin: 6px 0 0; max-width: 760px;">Keep each kind of work on its own board: Client work, Sales and follow-up, Admin work, or any board you add. Assign tasks, link them to a client and move them across. Finishing a task earns its points, with a bonus for finishing on time.</p>
     </div>
 
     <div class="ws-tasks" id="ws-tasks" data-config="{{ json_encode($wsTaskConfig) }}">
+        <nav class="ws-task-boards" data-ws-task-boards role="tablist" aria-label="Task boards"></nav>
         <div class="ws-tasks-toolbar">
             <div class="ws-btn-group" data-ws-task-view role="tablist" aria-label="Task view">
                 <button type="button" class="ws-btn is-sm" data-view="today" role="tab">Today</button>
@@ -68,7 +69,6 @@
 
         <div class="ws-tasks-layout">
             <div class="ws-task-main">
-                <div class="ws-task-boards" data-ws-task-boards role="tablist" aria-label="Task boards"></div>
                 <div class="ws-task-board" data-ws-task-board></div>
             </div>
 
@@ -222,12 +222,15 @@
         .ws-task-filter-pill button { border: 0; background: transparent; color: inherit; font-size: 16px; cursor: pointer; padding: 0 6px; }
         .ws-tasks-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
         .ws-task-main { min-width: 0; }
-        .ws-task-boards { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-        .ws-task-boards button { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--ws-border); background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ws-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .ws-task-boards { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+        .ws-task-boards button { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--ws-border); background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: var(--ws-text, #1c2230); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: var(--ws-shadow); }
+        .ws-task-boards button:hover { border-color: var(--ws-border-strong); }
         .ws-task-boards button.is-active { background: var(--ws-text, #1c2230); border-color: transparent; color: #fff; }
-        .ws-task-boards button .ws-task-board-count { font-weight: 500; opacity: .7; }
-        .ws-task-boards .is-add { border-style: dashed; }
-        .ws-task-boards .is-edit { margin-left: auto; border: 0; background: transparent; text-decoration: underline; }
+        .ws-task-boards .ws-task-board-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+        .ws-task-boards .ws-task-board-count { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--ws-surface); color: var(--ws-muted); }
+        .ws-task-boards button.is-active .ws-task-board-count { background: rgba(255, 255, 255, .16); color: #fff; }
+        .ws-task-boards .is-add { border-style: dashed; box-shadow: none; color: var(--ws-muted); background: transparent; }
+        .ws-task-boards .is-edit { margin-left: auto; border: 0; box-shadow: none; background: transparent; color: var(--ws-muted); font-size: 13px; text-decoration: underline; }
         .ws-board-stages { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
         .ws-board-stages li { display: flex; align-items: center; gap: 8px; }
         .ws-board-stages .ws-input { flex: 1; }
@@ -369,9 +372,18 @@
                 const all = (state.order || []).map((id) => state.cards[id]);
                 const onBoard = (c, b) => (c.pipeline_id ?? null) === b.id;
                 const tabs = root.querySelector('[data-ws-task-boards]');
-                tabs.innerHTML = boards().map((b) => '<button type="button" role="tab" data-board="' + (b.id ?? '') + '" class="' + (b === board ? 'is-active' : '') + '" aria-selected="' + (b === board) + '">' + escape(b.name)
-                    + ' <span class="ws-task-board-count">' + all.filter((c) => onBoard(c, b) && c.status !== 'done').length + '</span></button>').join('')
-                    + (config.canEdit ? '<button type="button" class="is-add" data-board-new>+ New board</button>' + (board.id !== null ? '<button type="button" class="is-edit" data-board-edit>Edit board</button>' : '') : '');
+                const swatches = ['#94a3b8', '#3b82f6', '#f97316', '#8b5cf6', '#10b981', '#ec4899', '#eab308', '#14b8a6'];
+                const showing = views.current === 'board';
+                // Your own boards first, General (tasks that predate boards) last.
+                tabs.innerHTML = state.pipelines.concat([general]).map((b) => {
+                    const on = showing && b === board;
+                    const color = b.id === null ? swatches[0] : swatches[1 + (state.pipelines.indexOf(b) % (swatches.length - 1))];
+
+                    return '<button type="button" role="tab" data-board="' + (b.id ?? '') + '" class="' + (on ? 'is-active' : '') + '" aria-selected="' + on + '" title="Open the ' + escape(b.name) + ' board">'
+                        + '<span class="ws-task-board-swatch" style="background: ' + color + '"></span>' + escape(b.name)
+                        + '<span class="ws-task-board-count" title="Open tasks">' + all.filter((c) => onBoard(c, b) && c.status !== 'done').length + '</span></button>';
+                }).join('')
+                    + (config.canEdit ? '<button type="button" class="is-add" data-board-new>+ New board</button>' + (showing && board.id !== null ? '<button type="button" class="is-edit" data-board-edit>Edit board</button>' : '') : '');
                 const el = root.querySelector('[data-ws-task-board]');
                 el.style.setProperty('--ws-cols', board.stages.length);
                 el.innerHTML = board.stages.map(function (stage, i) {
@@ -392,6 +404,7 @@
                 root.querySelectorAll('[data-ws-task-view] [data-view]').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
                 root.querySelector('[data-ws-task-today]').hidden = view !== 'today';
                 root.querySelector('.ws-tasks-layout').hidden = view === 'today';
+                if (state.order) renderBoard();
             }
             function renderToday() {
                 const box = root.querySelector('[data-ws-task-today]');
@@ -555,7 +568,7 @@
                 if (boardTab) {
                     boardId = boardTab.dataset.board;
                     localStorage.setItem('ws-task-board', boardId);
-                    renderBoard();
+                    setView('board');
 
                     return;
                 }

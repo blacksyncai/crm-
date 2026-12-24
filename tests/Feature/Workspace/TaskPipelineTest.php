@@ -27,7 +27,7 @@ it('creates the three default boards once, the first time Tasks opens, and never
     DB::table('workspace_records')->where('external_key', TaskPipelineRepository::SEEDED)->delete();
 
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index'))->assertOk()->assertSee('ws-board-modal', false);
-    expect(TaskPipeline::query()->orderBy('position')->pluck('name')->all())->toBe(['Client work', 'Sales and follow-up', 'Backend, production and engineering']);
+    expect(TaskPipeline::query()->orderBy('position')->pluck('name')->all())->toBe(['Client work', 'Sales and follow-up', 'Admin work']);
 
     TaskPipeline::query()->delete();
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index'))->assertOk();
@@ -104,4 +104,14 @@ it('only lets people who can edit tasks change boards', function () {
 
     test()->actingAs($viewer, 'user')->postJson(route('admin.workspace.tasks.pipelines.store'), ['name' => 'TP', 'stages' => [['name' => 'A'], ['name' => 'B']]])->assertStatus(401);
     expect(TaskPipeline::query()->where('name', 'TP')->exists())->toBeFalse();
+});
+
+it('renames an untouched Backend board from the first release to Admin work', function () {
+    $board = TaskPipeline::query()->create(['name' => 'Backend, production and engineering', 'stages' => TaskPipelineRepository::stages(['Backlog', 'In progress', 'In review', 'Shipped'])]);
+    $kept = TaskPipeline::query()->create(['name' => 'Backend, production and engineering', 'stages' => TaskPipelineRepository::stages(['Ideas', 'Done'])]);
+
+    (require base_path('packages/Webkul/Workspace/src/Database/Migrations/2026_12_24_000003_rename_engineering_task_board.php'))->up();
+
+    expect($board->fresh()->name)->toBe('Admin work')->and(array_column($board->fresh()->stages, 'name'))->toBe(['To do', 'In progress', 'Waiting', 'Done'])
+        ->and($kept->fresh()->name)->toBe('Admin work')->and(array_column($kept->fresh()->stages, 'name'))->toBe(['Ideas', 'Done']);
 });

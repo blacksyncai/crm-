@@ -12,7 +12,7 @@ class TaskPipelineRepository extends Repository
     public const DEFAULTS = [
         'Client work' => ['Requested', 'In progress', 'Waiting on client', 'Delivered'],
         'Sales and follow-up' => ['To reach out', 'Contacted', 'Follow-up scheduled', 'Done'],
-        'Backend, production and engineering' => ['Backlog', 'In progress', 'In review', 'Shipped'],
+        'Admin work' => ['To do', 'In progress', 'Waiting', 'Done'],
     ];
 
     /** Marks that a workspace got its default boards, so deleting them all never brings them back. */
