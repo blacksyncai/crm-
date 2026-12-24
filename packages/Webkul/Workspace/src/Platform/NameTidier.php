@@ -97,17 +97,22 @@ class NameTidier
             }
         }
 
+        // Removing an import ID must not leave two companies with the same name: the ID is what tells them apart.
+        $taken = DB::table('organizations')->pluck('name')->map(fn ($n) => Str::lower(trim((string) $n)))->countBy();
+        $stripped = DB::table('organizations')->pluck('name')->map(fn ($n) => self::withoutImportId((string) $n))->filter()->map(fn ($n) => Str::lower($n))->countBy();
         foreach (DB::table('organizations')->select('id', 'name')->orderBy('id')->cursor() as $org) {
             $name = (string) $org->name;
             if (! self::isPlaceholderCompany($name)) {
-                if ($clean = self::withoutImportId($name)) {
+                $clean = self::withoutImportId($name);
+                if ($clean && ! $taken->has(Str::lower($clean)) && $stripped->get(Str::lower($clean)) === 1) {
                     $changes[] = ['type' => 'organization', 'id' => (int) $org->id, 'old' => $name, 'new' => $clean, 'reason' => 'removed import ID'];
                 }
 
                 continue;
             }
             $people = DB::table('persons')->where('organization_id', $org->id)->get(['id', 'emails']);
-            $real = $people->map(fn ($p) => $personNames[$p->id] ?? null)->filter(fn ($n) => $n && ! self::isPhoneName($n))->unique()->values();
+            // Only a name that looks like one: it has a capital letter and no digits.
+            $real = $people->map(fn ($p) => $personNames[$p->id] ?? null)->filter(fn ($n) => $n && ! self::isPhoneName($n) && preg_match('/\p{Lu}/u', $n) && ! preg_match('/\d/', $n))->unique()->values();
             $domains = $people->flatMap(fn ($p) => $this->emails($p->emails))->map(fn ($e) => self::businessDomain($e))->filter()->unique()->values();
             $website = self::businessDomain(DB::table('workspace_lead_profiles')->where('organization_id', $org->id)->value('domain'));
             if ($real->count() === 1) {

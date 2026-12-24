@@ -41,6 +41,10 @@ it('renames with old names kept, skips records without good information, and und
     tidyPerson('+1 512-555-0123', $domain, ['office@brightroofing.com']);
     $suffix = tidyOrg('Lucas — zlrA7juE');
     $real = tidyOrg('Real Company Inc');
+    $dupA = tidyOrg('Premier Roofing — YE4RcxDI');
+    $dupB = tidyOrg('Premier Roofing — iDd5yKqg');
+    $lower = tidyOrg('+1 503-858-0587');
+    tidyPerson('matthew isa hire', $lower);
 
     $tidier = app(NameTidier::class);
     $plan = collect($tidier->plan());
@@ -54,6 +58,9 @@ it('renames with old names kept, skips records without good information, and und
         ->and(DB::table('organizations')->where('id', $bare)->value('name'))->toBe('Close lead ZyXw9876 — +15125550199')
         ->and(DB::table('persons')->where('id', $p2)->value('name'))->toBe('+1 512-555-0199')
         ->and(DB::table('organizations')->where('id', $real)->value('name'))->toBe('Real Company Inc')
+        ->and(DB::table('organizations')->where('id', $dupA)->value('name'))->toBe('Premier Roofing — YE4RcxDI')
+        ->and(DB::table('organizations')->where('id', $dupB)->value('name'))->toBe('Premier Roofing — iDd5yKqg')
+        ->and(DB::table('organizations')->where('id', $lower)->value('name'))->toBe('+1 503-858-0587')
         ->and(DB::table('workspace_name_changes')->where('batch', $batch)->where('record_type', 'organization')->where('record_id', $named)->value('old_name'))->toBe('Close lead AbCd1234 — +15125550100');
 
     DB::table('organizations')->where('id', $suffix)->update(['name' => 'Lucas Realty']);
