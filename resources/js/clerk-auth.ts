@@ -5,6 +5,21 @@ const root = document.querySelector<HTMLDivElement>('#clerk-root');
 const status = document.getElementById('clerk-status');
 const error = document.getElementById('clerk-error');
 const switchButton = document.getElementById('clerk-switch');
+const shell = document.getElementById('bs-auth');
+const heading = document.getElementById('bs-auth-heading');
+const sub = document.getElementById('bs-auth-sub');
+const step = (name: string) => {
+  const items = Array.from(document.querySelectorAll<HTMLLIElement>('.bs-auth-steps li'));
+  const at = items.findIndex(li => li.dataset.step === name);
+  items.forEach((li, i) => { li.classList.toggle('is-done', i < at); li.classList.toggle('is-active', i === at); });
+};
+const connecting = (on: boolean) => {
+  shell?.classList.toggle('is-connecting', on);
+  if (on) {
+    if (heading) heading.textContent = 'Opening your workspace';
+    if (sub) sub.textContent = 'This takes a second.';
+  }
+};
 
 async function start() {
   if (!element || !root) return;
@@ -16,7 +31,7 @@ async function start() {
     script.async = true;
     script.crossOrigin = 'anonymous';
     script.onload = () => resolve((window as unknown as {__internal_ClerkUICtor: unknown}).__internal_ClerkUICtor);
-    script.onerror = () => reject(new Error('Clerk could not load. Try again or use the existing CRM login.'));
+    script.onerror = () => reject(new Error('Secure sign-in could not load. Check your connection and refresh, or sign in with a password below.'));
     document.head.append(script);
   });
   await clerk.load({
@@ -27,7 +42,10 @@ async function start() {
     await clerk.signOut({redirectUrl: config.loginUrl});
     return;
   }
-  const appearance = {variables: {colorPrimary: '#14202a', borderRadius: '1rem'}};
+  const appearance = {
+    variables: {colorPrimary: '#14202a', borderRadius: '1rem', fontFamily: 'inherit'},
+    elements: {headerTitle: {display: 'none'}, headerSubtitle: {display: 'none'}, cardBox: {boxShadow: '0 24px 48px -24px #14202a33, 0 0 0 1px #14202a0d', borderRadius: '24px'}},
+  };
   let exchanging = false;
   let view = '';
   let cleanup = () => {};
@@ -45,7 +63,8 @@ async function start() {
     if (exchanging || !clerk.session || clerk.session.status !== 'active' || clerk.session.currentTask) return;
     exchanging = true;
     mount('connecting', () => {}, () => {});
-    if (status) status.textContent = 'Connecting your CRM account…';
+    connecting(true);
+    step('account');
     try {
       const token = await clerk.session.getToken();
       const response = await fetch(config.exchangeUrl, {
@@ -54,9 +73,13 @@ async function start() {
         body: JSON.stringify({token}),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'The CRM could not verify this account.');
+      if (!response.ok) throw new Error(data.message || 'We could not find a workspace for this account.');
+      step('open');
       window.location.assign(data.url);
     } catch (cause) {
+      connecting(false);
+      if (heading) heading.textContent = 'Sign-in needs a hand';
+      if (sub) sub.textContent = 'Your Clerk sign-in worked, but the CRM could not open your workspace.';
       if (status) status.textContent = '';
       if (error) {
         error.textContent = cause instanceof Error ? cause.message : 'Sign-in could not finish.';
@@ -85,7 +108,7 @@ async function start() {
     }
     if (session) {
       if (session.status !== 'active') {
-        if (status) status.textContent = 'Waiting for Clerk to finish your account setup…';
+        if (status) status.textContent = 'Finishing your account setup…';
         if (switchButton) switchButton.hidden = false;
         return;
       }
@@ -108,6 +131,8 @@ async function start() {
 }
 
 start().catch(cause => {
+  connecting(false);
+  root?.replaceChildren(Object.assign(document.createElement('span'), {hidden: true}));
   if (status) status.textContent = '';
   if (error) {
     error.textContent = cause instanceof Error ? cause.message : 'Unable to load secure sign-in.';

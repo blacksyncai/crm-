@@ -4,6 +4,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Sign-in feels finished: a card-shaped placeholder holds the place while secure sign-in loads (no text flash or layout jump), the heading matches the mode (Welcome back / Create your account), and after sign-in a short progress list shows until the dashboard opens. Errors explain what happened and offer a password sign-in.
+* [feature] New-workspace setup shows where you are (Account → Your business → Workspace) and the "Setting up" screen shows real progress steps and a clear message if something goes wrong.
+* [docs] `docs/crm-overhaul-plan.md`: audit of the CRM against the best sales and real estate CRMs, with the round-by-round plan.
 * [feature] Call recordings: the playback link blacksync.si sends with each call is stored (under any common key) and plays on the call card through the CRM, which fetches a fresh signed link when the stored one has expired. Older BlackSync calls get their recording link filled in every ten minutes (`workspace:blacksync-recordings`).
 * [feature] "Remind me" on the lead header and on call cards: one tap for in 1 hour, 3 hours, tomorrow 9 AM, 3 days, next week or a picked time, with an optional note. It creates a follow-up task, and the usual notification arrives 15 minutes before.
 * [feature] "About this lead" fills itself after a call, from the lead's recent calls and company website, and with a "Fill from calls & website" button. Only empty fields are filled; anything a person typed is kept.
