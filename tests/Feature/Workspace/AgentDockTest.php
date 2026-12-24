@@ -134,15 +134,15 @@ it('links a task to the contact named in full over a shorter company name', func
         ->assertOk()->assertJsonPath('proposal.organization_id', $team->id)->assertJsonPath('proposal.fields.1.value', 'Call AG Person AG Client Jo Merrill');
 });
 
-it('lets the browser speak when no Cartesia key is set', function () {
-    config(['workspace.voice.cartesia_key' => null]);
+it('lets the browser speak when no voice key is set', function () {
+    config(['workspace.voice.cartesia_key' => null, 'workspace.voice.deepgram_key' => null]);
 
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.speak'), ['text' => 'Hello'])->assertNoContent();
     Http::assertNothingSent();
 });
 
 it('speaks with Cartesia when its key is set', function () {
-    config(['workspace.voice.cartesia_key' => 'test-cartesia', 'workspace.voice.cartesia_voice' => 'voice-1']);
+    config(['workspace.voice.cartesia_key' => 'test-cartesia', 'workspace.voice.cartesia_voice' => 'voice-1', 'workspace.voice.deepgram_key' => null]);
     Http::fake(['api.cartesia.ai/*' => Http::response('MP3DATA', 200, ['Content-Type' => 'audio/mpeg'])]);
 
     $response = test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.speak'), ['text' => 'Start with <b>MatrixPin</b>.']);
@@ -152,8 +152,25 @@ it('speaks with Cartesia when its key is set', function () {
     Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-cartesia') && $request['transcript'] === 'Start with MatrixPin.' && $request['voice']['id'] === 'voice-1');
 });
 
+it('speaks with Deepgram first', function () {
+    config(['workspace.voice.deepgram_key' => 'test-deepgram', 'workspace.voice.deepgram_voice' => 'aura-2-draco-en', 'workspace.voice.cartesia_key' => 'test-cartesia']);
+    Http::fake(['api.deepgram.com/*' => Http::response('DGMP3', 200, ['Content-Type' => 'audio/mpeg']), 'api.cartesia.ai/*' => Http::response('CARTMP3', 200)]);
+
+    $response = test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.speak'), ['text' => 'Start with <b>MatrixPin</b>.']);
+    $response->assertOk()->assertHeader('X-Voice', 'deepgram');
+    expect($response->getContent())->toBe('DGMP3');
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'v1/speak?model=aura-2-draco-en&encoding=mp3') && $request->hasHeader('Authorization', 'Token test-deepgram') && $request['text'] === 'Start with MatrixPin.');
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'cartesia'));
+});
+
+it('falls back to Cartesia when Deepgram fails', function () {
+    config(['workspace.voice.deepgram_key' => 'test-deepgram', 'workspace.voice.cartesia_key' => 'test-cartesia']);
+    Http::fake(['api.deepgram.com/*' => Http::response(['err' => 'x'], 402), 'api.cartesia.ai/*' => Http::response('CARTMP3', 200)]);
+    expect(test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.speak'), ['text' => 'Hello'])->getContent())->toBe('CARTMP3');
+});
+
 it('falls back to the browser voice when Cartesia fails', function () {
-    config(['workspace.voice.cartesia_key' => 'test-cartesia']);
+    config(['workspace.voice.cartesia_key' => 'test-cartesia', 'workspace.voice.deepgram_key' => null]);
     Http::fake(['api.cartesia.ai/*' => Http::response(['error' => 'nope'], 401)]);
 
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.speak'), ['text' => 'Hello'])->assertNoContent();

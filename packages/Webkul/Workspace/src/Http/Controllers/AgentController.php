@@ -29,10 +29,25 @@ class AgentController extends Controller
         return response()->json(['type' => 'brief', 'reply' => $briefing['summary']] + $briefing);
     }
 
-    /** Jarvis's voice: Cartesia when its key is set; otherwise 204 and the browser speaks. */
+    /** Jarvis's voice: Deepgram Aura first, then Cartesia; with neither, 204 and the browser speaks. */
     public function speak(): Response
     {
         $text = trim(strip_tags((string) request()->validate(['text' => 'required|string|max:4000'])['text']));
+        // Deepgram is BlackSync's own account: the main workspace only, never a client workspace.
+        if ($text !== '' && ! app(Tenancy::class)->current() && ($deepgram = config('workspace.voice.deepgram_key'))) {
+            try {
+                $audio = Http::withHeaders(['Authorization' => 'Token '.$deepgram])->timeout(30)
+                    ->post('https://api.deepgram.com/v1/speak?'.http_build_query(['model' => config('workspace.voice.deepgram_voice', 'aura-2-draco-en'), 'encoding' => 'mp3']), [
+                        'text' => Str::limit($text, 1900, '…'),
+                    ]);
+                if ($audio->successful() && $audio->body() !== '') {
+                    return response($audio->body(), 200, ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'no-store', 'X-Voice' => 'deepgram']);
+                }
+                logger()->warning('Jarvis Deepgram voice failed', ['status' => $audio->status(), 'body' => Str::limit($audio->body(), 200)]);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
         $key = config('workspace.voice.cartesia_key');
         if (! $key || $text === '') {
             return response()->noContent();
