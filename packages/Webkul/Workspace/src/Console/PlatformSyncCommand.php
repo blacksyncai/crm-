@@ -17,10 +17,11 @@ class PlatformSyncCommand extends Command
 
     public function handle(ConnectionRepository $connections): int
     {
-        foreach ($connections->getModel()->newQuery()->whereIn('kind', ['native', 'calendar', 'billing'])->whereNotIn('status', ['disconnected', 'auth_expired'])->where(fn ($q) => $q->where('status', '!=', 'syncing')->orWhere('updated_at', '<', now()->subMinutes(15)))->get() as $c) {
+        foreach ($connections->getModel()->newQuery()->whereIn('kind', ['native', 'calendar', 'billing'])->whereNotIn('status', ['disconnected', 'auth_expired'])->where(fn ($q) => $q->where('status', '!=', 'syncing')->orWhere('updated_at', '<', now()->subMinutes(15))->orWhere('updated_at', '>', now()->addMinutes(2)))->get() as $c) {
             if (! ($c->data['enabled'] ?? true)) {
                 continue;
-            }if ($c->synced_at && $c->synced_at->gt(now()->subMinutes($c->kind === 'billing' ? 60 : 5)) && $c->status === 'connected') {
+            }// A sync time in the future (written in another zone during a time zone move) counts as stale.
+            if ($c->synced_at && $c->synced_at->gt(now()->subMinutes($c->kind === 'billing' ? 60 : 5)) && ! $c->synced_at->gt(now()->addMinutes(2)) && $c->status === 'connected') {
                 continue;
             }match ($c->kind) {
                 'native' => SyncNativeAccount::dispatch($c->id),'calendar' => SyncCalendar::dispatch($c->id),'billing' => SyncBilling::dispatch($c->id)
@@ -29,7 +30,7 @@ class PlatformSyncCommand extends Command
 
         // Cal.com accounts connected by API key: new and changed bookings every few minutes.
         foreach ($connections->getModel()->newQuery()->where('kind', 'ingestion')->where('provider', 'cal_com')->where('data->mode', 'api')->whereNotIn('status', ['disconnected', 'auth_expired'])->get() as $c) {
-            if (($c->data['enabled'] ?? true) && (! $c->synced_at || $c->synced_at->lt(now()->subMinutes(4)))) {
+            if (($c->data['enabled'] ?? true) && (! $c->synced_at || $c->synced_at->lt(now()->subMinutes(4)) || $c->synced_at->gt(now()->addMinutes(2)))) {
                 rescue(fn () => app(CalCom::class)->sync($c));
             }
         }

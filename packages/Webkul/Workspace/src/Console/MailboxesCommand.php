@@ -15,7 +15,7 @@ class MailboxesCommand extends Command
     public function handle(): int
     {
         Connection::query()->where('kind', 'mailbox')->where(function ($query) {
-            $query->where('status', 'connected')->orWhere(fn ($stale) => $stale->whereIn('status', ['queued', 'syncing'])->where('updated_at', '<', now()->subMinutes(10)));
+            $query->where('status', 'connected')->orWhere(fn ($stale) => $stale->whereIn('status', ['queued', 'syncing'])->where(fn ($t) => $t->where('updated_at', '<', now()->subMinutes(10))->orWhere('updated_at', '>', now()->addMinutes(2))));
         })->each(function ($account) {
             $account->update(['status' => 'queued']);
             SyncMailbox::dispatch($account->id)->onQueue('mail-history');

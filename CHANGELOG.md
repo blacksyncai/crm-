@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] A last-sync time in the future (written in India time by the old server during the time zone switch) no longer pauses calendar, CRM, billing, Cal.com or stuck Gmail syncs for hours: it counts as stale and syncs again.
 * [fix] Calendar showed raw template code instead of each meeting's time. The page is rebuilt: agenda, day and week views, meeting cards with local time, length, guests, Join and a menu for edit or cancel, one connection line ("Synced 4 minutes ago"), and New meeting, Edit and Cancel in sheets.
 * [feature] Phones: pages scroll as one page instead of inside a box, buttons and inputs are thumb sized, inputs use 16px so iPhone does not zoom, tables turn into cards, modals open as bottom sheets, task board tabs scroll sideways.
 * [fix] `workspace:tenants run` prints each workspace's command output and exit code in the logs, and takes `--all` to include paused or expired workspaces; the time zone steps in the Railway start script use it.

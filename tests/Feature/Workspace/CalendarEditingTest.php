@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Webkul\Workspace\Jobs\SyncCalendar;
 use Webkul\Workspace\Platform\GoogleCalendar;
 use Webkul\Workspace\Platform\NativeClient;
 use Webkul\Workspace\Repositories\ConnectionRepository;
@@ -68,4 +69,16 @@ it('shows synced meetings with a readable local time and never raw template code
         ->assertSee('BlackSync | Maxwell Jones')->assertSee('3:30 PM')->assertSee('30 min')->assertSee('Maxwell Jones')->assertSee('Join')
         ->assertSee('Edit time or title')->assertDontSee('Connect Google Calendar')->getContent();
     expect($html)->not->toContain('@__raw_block')->not->toContain('{{ $')->not->toContain('@php')->not->toContain('Last successful sync');
+});
+
+it('re-syncs a calendar whose last sync time is in the future instead of waiting for it', function () {
+    [$account] = editingCalendar();
+    $account->forceFill(['synced_at' => now()->addHours(5)->addMinutes(30)])->save();
+    test()->artisan('workspace:platform-sync')->assertSuccessful();
+    Queue::assertPushed(SyncCalendar::class);
+
+    Queue::fake();
+    $account->forceFill(['synced_at' => now()->subMinute()])->save();
+    test()->artisan('workspace:platform-sync')->assertSuccessful();
+    Queue::assertNotPushed(SyncCalendar::class);
 });
