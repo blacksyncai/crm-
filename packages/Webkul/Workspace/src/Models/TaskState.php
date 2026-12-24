@@ -23,9 +23,9 @@ class TaskState extends Model implements TaskStateContract
 
     protected $table = 'workspace_task_states';
 
-    protected $fillable = ['activity_id', 'status', 'priority', 'points', 'position', 'points_awarded', 'awarded_to', 'completed_by', 'completed_at', 'created_by'];
+    protected $fillable = ['activity_id', 'status', 'pipeline_id', 'stage', 'priority', 'points', 'position', 'points_awarded', 'awarded_to', 'completed_by', 'completed_at', 'created_by'];
 
-    protected $casts = ['points' => 'integer', 'position' => 'integer', 'points_awarded' => 'integer', 'completed_at' => 'datetime'];
+    protected $casts = ['pipeline_id' => 'integer', 'points' => 'integer', 'position' => 'integer', 'points_awarded' => 'integer', 'completed_at' => 'datetime'];
 
     public function activity(): BelongsTo
     {

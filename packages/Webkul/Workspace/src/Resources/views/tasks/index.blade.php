@@ -12,7 +12,11 @@
                 'update' => route('admin.workspace.tasks.update', '__ID__'),
                 'move' => route('admin.workspace.tasks.move', '__ID__'),
                 'delete' => route('admin.workspace.tasks.delete', '__ID__'),
+                'pipelineStore' => route('admin.workspace.tasks.pipelines.store'),
+                'pipelineUpdate' => route('admin.workspace.tasks.pipelines.update', '__ID__'),
+                'pipelineDelete' => route('admin.workspace.tasks.pipelines.delete', '__ID__'),
             ],
+            'pipelines' => $pipelines,
             'statuses' => $statuses,
             'priorities' => $priorities,
             'defaultPoints' => $defaultPoints,
@@ -63,24 +67,9 @@
         <div class="ws-task-today" data-ws-task-today hidden aria-live="polite"></div>
 
         <div class="ws-tasks-layout">
-            <div class="ws-task-board" data-ws-task-board>
-                @foreach ($statuses as $key => $label)
-                    <section class="ws-task-col" data-status="{{ $key }}">
-                        <header class="ws-task-col-head">
-                            <span class="ws-task-col-dot is-{{ $key }}"></span>
-                            <span class="ws-task-col-title">{{ $label }}</span>
-                            <span class="ws-task-col-count" data-count>0</span>
-                            @if ($canEdit && $key !== 'done')
-                                <button type="button" class="ws-btn is-ghost is-sm is-icon" data-ws-task-new="{{ $key }}" aria-label="Add a task to {{ $label }}">
-                                    @include('workspace::partials.icon', ['name' => 'plus', 'size' => 14])
-                                </button>
-                            @endif
-                        </header>
-                        <div class="ws-task-list" data-list>
-                            <div class="ws-task-empty">Loading…</div>
-                        </div>
-                    </section>
-                @endforeach
+            <div class="ws-task-main">
+                <div class="ws-task-boards" data-ws-task-boards role="tablist" aria-label="Task boards"></div>
+                <div class="ws-task-board" data-ws-task-board></div>
             </div>
 
             <aside class="ws-task-side">
@@ -160,13 +149,13 @@
                         <input class="ws-input is-full" type="date" id="ws-task-due" name="due">
                     </div>
                     <div class="ws-field">
-                        <label for="ws-task-status">Column</label>
-                        <select class="ws-select is-full" id="ws-task-status" name="status">
-                            @foreach ($statuses as $key => $label)
-                                <option value="{{ $key }}">{{ $label }}</option>
-                            @endforeach
-                        </select>
+                        <label for="ws-task-pipeline">Board</label>
+                        <select class="ws-select is-full" id="ws-task-pipeline" name="pipeline_id"></select>
                     </div>
+                </div>
+                <div class="ws-field" data-ws-task-column-field>
+                    <label for="ws-task-status">Column</label>
+                    <select class="ws-select is-full" id="ws-task-status" name="status"></select>
                 </div>
                 <div class="ws-field-row">
                     <div class="ws-field">
@@ -193,6 +182,33 @@
             </div>
         </form>
     </div>
+
+    <div class="ws-modal-backdrop" id="ws-board-modal" hidden>
+        <form class="ws-modal" style="width: min(520px, 100%);" data-ws-board-form novalidate>
+            <div class="ws-modal-head">
+                <h2 data-ws-board-title>New board</h2>
+                <button type="button" class="ws-btn is-ghost is-icon" data-ws-close aria-label="Close">@include('workspace::partials.icon', ['name' => 'x'])</button>
+            </div>
+            <div class="ws-modal-body">
+                <div class="ws-field">
+                    <label for="ws-board-name">Board name</label>
+                    <input class="ws-input is-full" id="ws-board-name" name="name" required maxlength="100" placeholder="Client work, Hiring, Product launch…">
+                </div>
+                <div class="ws-field">
+                    <label>Columns, left to right</label>
+                    <ol class="ws-board-stages" data-ws-board-stages></ol>
+                    <button type="button" class="ws-btn is-sm is-ghost" data-ws-board-add>+ Add a column</button>
+                    <p class="ws-faint" style="margin: 6px 0 0; font-size: 12px;">Pick the column that means done. Moving a task there finishes it and awards its points.</p>
+                </div>
+                <p class="ws-error" data-ws-board-error hidden></p>
+            </div>
+            <div class="ws-modal-foot">
+                <button type="button" class="ws-btn is-danger" data-ws-board-delete hidden style="margin-right: auto;">Delete board</button>
+                <button type="button" class="ws-btn" data-ws-close>Cancel</button>
+                <button type="submit" class="ws-btn is-primary">Save board</button>
+            </div>
+        </form>
+    </div>
 @endsection
 
 @push('styles')
@@ -205,7 +221,19 @@
         .ws-task-filter-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 10px; border-radius: 999px; background: var(--ws-accent-soft); color: var(--ws-accent); font-size: 12.5px; font-weight: 600; }
         .ws-task-filter-pill button { border: 0; background: transparent; color: inherit; font-size: 16px; cursor: pointer; padding: 0 6px; }
         .ws-tasks-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
-        .ws-task-board { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+        .ws-task-main { min-width: 0; }
+        .ws-task-boards { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+        .ws-task-boards button { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--ws-border); background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ws-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .ws-task-boards button.is-active { background: var(--ws-text, #1c2230); border-color: transparent; color: #fff; }
+        .ws-task-boards button .ws-task-board-count { font-weight: 500; opacity: .7; }
+        .ws-task-boards .is-add { border-style: dashed; }
+        .ws-task-boards .is-edit { margin-left: auto; border: 0; background: transparent; text-decoration: underline; }
+        .ws-board-stages { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+        .ws-board-stages li { display: flex; align-items: center; gap: 8px; }
+        .ws-board-stages .ws-input { flex: 1; }
+        .ws-board-stages label { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--ws-muted); white-space: nowrap; }
+        .ws-board-stages .ws-board-move { border: 0; background: transparent; cursor: pointer; color: var(--ws-faint); font-size: 14px; padding: 0 2px; }
+        .ws-task-board { display: grid; grid-template-columns: repeat(var(--ws-cols, 4), minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
         .ws-task-col { background: var(--ws-surface); border: 1px solid var(--ws-border); border-radius: var(--ws-radius); display: flex; flex-direction: column; min-height: 420px; max-height: calc(100vh - 210px); }
         .ws-task-col.is-over { border-color: var(--ws-accent); background: var(--ws-accent-soft); }
         .ws-task-col-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 12px; font-weight: 600; font-size: 13px; }
@@ -264,7 +292,7 @@
         .ws-task-burst { position: fixed; z-index: 120; pointer-events: none; font-weight: 800; font-size: 22px; color: #7c3aed; text-shadow: 0 2px 8px rgba(124, 58, 237, .25); animation: ws-task-burst 1.4s ease-out forwards; }
         @keyframes ws-task-burst { 0% { opacity: 0; transform: translateY(10px) scale(.7); } 15% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-70px) scale(1); } }
         @media (max-width: 1100px) { .ws-tasks-layout { grid-template-columns: 1fr; } .ws-task-side { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); } }
-        @media (max-width: 720px) { .ws-tasks { padding: 12px; } .ws-task-board { grid-template-columns: repeat(4, 82vw); scroll-snap-type: x mandatory; } .ws-task-col { scroll-snap-align: start; max-height: none; } }
+        @media (max-width: 720px) { .ws-tasks { padding: 12px; } .ws-task-board { grid-template-columns: repeat(var(--ws-cols, 4), 82vw); scroll-snap-type: x mandatory; } .ws-task-col { scroll-snap-align: start; max-height: none; } }
     </style>
 @endpush
 
@@ -281,6 +309,16 @@
             const state = { scope: 'me', person: '', q: '', client: null, period: 'week', cards: {}, dragging: null, busy: false, version: 0 };
             let pollTimer = null;
             let searchTimer = null;
+
+            /* ---------- Boards: General (the four built-in columns) plus the workspace's own ---------- */
+            const general = { id: null, name: 'General', stages: order.map((k) => ({ key: k, name: config.statuses[k], done: k === 'done' })) };
+            state.pipelines = config.pipelines || [];
+            const boards = () => [general].concat(state.pipelines);
+            let boardId = localStorage.getItem('ws-task-board') || '';
+            const boardOf = (id) => boards().find((b) => String(b.id ?? '') === String(id ?? '')) || general;
+            const currentBoard = () => boardOf(boardId);
+            const doneKey = (board) => (board.stages.find((st) => st.done) || board.stages[board.stages.length - 1]).key;
+            const dotClass = (board, stage, i) => board.id === null ? stage.key : (stage.done ? 'done' : (i === 0 ? 'todo' : 'in_progress'));
 
             const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -311,14 +349,10 @@
 
             function render(data) {
                 state.cards = {};
-                order.forEach(function (status) {
-                    const column = root.querySelector('.ws-task-col[data-status="' + status + '"]');
-                    const cards = data.columns[status] || [];
-                    column.querySelector('[data-count]').textContent = cards.length;
-                    const list = column.querySelector('[data-list]');
-                    cards.forEach((card) => { state.cards[card.id] = card; });
-                    list.innerHTML = cards.length ? cards.map(cardHtml).join('') : '<div class="ws-task-empty">' + (status === 'done' ? 'Finished tasks land here' : 'Nothing here') + '</div>';
-                });
+                state.order = [];
+                state.pipelines = data.pipelines || state.pipelines;
+                (data.cards || []).forEach((card) => { state.cards[card.id] = card; state.order.push(card.id); });
+                renderBoard();
                 renderProfile(data.profile);
                 renderLeaders(data.leaderboard);
                 renderToday();
@@ -327,6 +361,27 @@
                     edit(state.cards[config.open]);
                     config.open = null;
                 }
+            }
+
+            function renderBoard() {
+                const board = currentBoard();
+                boardId = board.id === null ? '' : String(board.id);
+                const all = (state.order || []).map((id) => state.cards[id]);
+                const onBoard = (c, b) => (c.pipeline_id ?? null) === b.id;
+                const tabs = root.querySelector('[data-ws-task-boards]');
+                tabs.innerHTML = boards().map((b) => '<button type="button" role="tab" data-board="' + (b.id ?? '') + '" class="' + (b === board ? 'is-active' : '') + '" aria-selected="' + (b === board) + '">' + escape(b.name)
+                    + ' <span class="ws-task-board-count">' + all.filter((c) => onBoard(c, b) && c.status !== 'done').length + '</span></button>').join('')
+                    + (config.canEdit ? '<button type="button" class="is-add" data-board-new>+ New board</button>' + (board.id !== null ? '<button type="button" class="is-edit" data-board-edit>Edit board</button>' : '') : '');
+                const el = root.querySelector('[data-ws-task-board]');
+                el.style.setProperty('--ws-cols', board.stages.length);
+                el.innerHTML = board.stages.map(function (stage, i) {
+                    const cards = all.filter((c) => onBoard(c, board) && c.column === stage.key);
+
+                    return '<section class="ws-task-col" data-status="' + escape(stage.key) + '"><header class="ws-task-col-head"><span class="ws-task-col-dot is-' + dotClass(board, stage, i) + '"></span>'
+                        + '<span class="ws-task-col-title">' + escape(stage.name) + '</span><span class="ws-task-col-count" data-count>' + cards.length + '</span>'
+                        + (config.canEdit && ! stage.done ? '<button type="button" class="ws-btn is-ghost is-sm is-icon" data-ws-task-new="' + escape(stage.key) + '" aria-label="Add a task to ' + escape(stage.name) + '">+</button>' : '')
+                        + '</header><div class="ws-task-list" data-list>' + (cards.length ? cards.map(cardHtml).join('') : '<div class="ws-task-empty">' + (stage.done ? 'Finished tasks land here' : 'Nothing here') + '</div>') + '</div></section>';
+                }).join('');
             }
 
             /* ---------- Today view: open tasks grouped by when they're due ---------- */
@@ -366,24 +421,26 @@
                     return;
                 }
                 box.innerHTML = counts + groups.filter((g) => g.cards.length).map((g) => '<section class="ws-today-group is-' + g.key + '"><h3>' + g.label + ' <span>' + g.cards.length + '</span></h3>'
-                    + g.cards.map((c) => cardHtml(c).replace('class="ws-task-card', 'class="ws-task-card is-row').replace(/<button type="button" class="ws-task-advance" data-advance="[a-z_]+">[^<]*<\/button>/, config.canEdit ? '<button type="button" class="ws-task-advance" data-advance="done">✓ Done</button>' : '')).join('') + '</section>').join('');
+                    + g.cards.map((c) => cardHtml(c, true).replace('class="ws-task-card', 'class="ws-task-card is-row').replace(/<button type="button" class="ws-task-advance" data-advance="[a-z0-9_]+">[^<]*<\/button>/, config.canEdit ? '<button type="button" class="ws-task-advance" data-advance="done">✓ Done</button>' : '')).join('') + '</section>').join('');
             }
             root.querySelectorAll('[data-ws-task-view] [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
             setView(views.current);
 
-            function cardHtml(card) {
-                const next = order[order.indexOf(card.status) + 1];
+            function cardHtml(card, today) {
+                const board = boardOf(card.pipeline_id);
+                const next = board.stages[board.stages.findIndex((st) => st.key === card.column) + 1];
+                const where = today && card.pipeline_id ? '<span class="ws-task-chip">' + escape(board.name) + '</span>' : '';
                 const due = card.due_label ? '<span class="ws-task-chip ' + (card.overdue ? 'is-overdue' : (card.due_label === 'Today' ? 'is-today' : '')) + '">' + (card.overdue ? 'Overdue · ' : 'Due ') + escape(card.due_label) + '</span>' : '';
                 const client = card.client ? '<span class="ws-task-chip is-client" data-client="' + card.client.id + '" data-name="' + escape(card.client.name) + '" title="Show this client\'s tasks">' + escape(card.client.name) + '</span>' : '';
                 const points = card.points_awarded !== null && card.points_awarded !== undefined
                     ? '<span class="ws-task-chip is-earned">+' + card.points_awarded + ' pts</span>'
                     : '<span class="ws-task-chip is-points">' + card.points + ' pts</span>';
                 const avatar = card.assignee ? '<span class="ws-avatar is-sm" style="background: ' + escape(card.assignee.color) + '" title="' + escape(card.assignee.name) + '">' + escape(card.assignee.initials) + '</span>' : '<span class="ws-faint">Unassigned</span>';
-                const advance = config.canEdit && next ? '<button type="button" class="ws-task-advance" data-advance="' + next + '">' + (next === 'done' ? '✓ Done' : '→ ' + escape(config.statuses[next])) + '</button>' : '';
+                const advance = config.canEdit && next ? '<button type="button" class="ws-task-advance" data-advance="' + escape(next.key) + '">' + (next.done ? '✓ Done' : '→ ' + escape(next.name)) + '</button>' : '';
 
                 return '<article class="ws-task-card is-' + card.priority + (card.status === 'done' ? ' is-done' : '') + '" data-id="' + card.id + '" draggable="' + (config.canEdit ? 'true' : 'false') + '" tabindex="0">'
                     + '<div class="ws-task-title"><span class="ws-task-prio is-' + card.priority + '" title="' + escape(config.priorities[card.priority]) + ' priority"></span>' + escape(card.title) + '</div>'
-                    + ((client || due) ? '<div class="ws-task-row">' + client + due + '</div>' : '')
+                    + ((client || due || where) ? '<div class="ws-task-row">' + where + client + due + '</div>' : '')
                     + '<div class="ws-task-foot"><div class="ws-task-row">' + avatar + points + '</div>' + advance + '</div>'
                     + '</article>';
             }
@@ -424,13 +481,15 @@
                 setTimeout(() => node.remove(), 1500);
             }
 
-            async function move(id, status, anchor) {
-                const list = root.querySelector('.ws-task-col[data-status="' + status + '"] [data-list]');
-                const ids = Array.from(list.querySelectorAll('.ws-task-card')).map((node) => Number(node.dataset.id));
+            async function move(id, column, anchor, pipelineId) {
+                const elsewhere = pipelineId !== undefined;
+                const pid = elsewhere ? pipelineId : currentBoard().id;
+                const list = elsewhere ? null : root.querySelector('.ws-task-col[data-status="' + column + '"] [data-list]');
+                const ids = list ? Array.from(list.querySelectorAll('.ws-task-card')).map((node) => Number(node.dataset.id)) : [];
                 if (! ids.includes(id)) ids.unshift(id);
                 state.busy = true;
                 try {
-                    const data = await ws.request('PUT', url('move', id), { status: status, order: ids });
+                    const data = await ws.request('PUT', url('move', id), { pipeline_id: pid, column: column, order: ids });
                     if (data.earned) {
                         burst(data.earned, anchor);
                     }
@@ -492,11 +551,25 @@
                 const client = event.target.closest('[data-client]');
                 const card = event.target.closest('.ws-task-card');
 
+                const boardTab = event.target.closest('[data-board]');
+                if (boardTab) {
+                    boardId = boardTab.dataset.board;
+                    localStorage.setItem('ws-task-board', boardId);
+                    renderBoard();
+
+                    return;
+                }
+                if (event.target.closest('[data-board-new]')) { openBoardForm(null); return; }
+                if (event.target.closest('[data-board-edit]')) { openBoardForm(currentBoard()); return; }
+                const add = event.target.closest('[data-ws-task-new]');
+                if (add && add.closest('[data-ws-task-board]')) { openForm(null, add.dataset.wsTaskNew); return; }
                 if (advance && advance.closest('[data-ws-task-today]')) {
                     event.stopPropagation();
                     const node = advance.closest('.ws-task-card');
+                    const task = state.cards[node.dataset.id];
+                    const board = boardOf(task && task.pipeline_id);
                     node.classList.add('is-leaving');
-                    move(Number(node.dataset.id), advance.dataset.advance, node);
+                    move(Number(node.dataset.id), doneKey(board), node, board.id);
 
                     return;
                 }
@@ -584,9 +657,11 @@
                 if (! field('user_id').value && field('user_id').options.length) field('user_id').selectedIndex = 0;
                 setClient(card ? card.client : state.client);
                 field('due').value = card && card.due ? card.due.slice(0, 10) : '';
-                field('status').value = card ? card.status : (status || 'todo');
+                field('pipeline_id').innerHTML = boards().map((b) => '<option value="' + (b.id ?? '') + '">' + escape(b.name) + '</option>').join('');
+                field('pipeline_id').value = card ? String(card.pipeline_id ?? '') : String(currentBoard().id ?? '');
+                fillColumns(card ? card.column : status);
                 field('status').disabled = !! card;
-                field('status').closest('.ws-field').style.display = card ? 'none' : '';
+                form.querySelector('[data-ws-task-column-field]').style.display = card ? 'none' : '';
                 field('priority').value = card ? card.priority : 'normal';
                 field('points').value = card ? card.points : config.defaultPoints.normal;
                 form.querySelector('[data-ws-task-meta]').textContent = card && card.points_awarded !== null && card.points_awarded !== undefined ? 'Finished: ' + card.points_awarded + ' points were awarded to ' + (card.assignee ? card.assignee.name : 'the assignee') + '.' : '';
@@ -597,6 +672,13 @@
             function edit(card) {
                 if (card) openForm(card);
             }
+
+            function fillColumns(selected) {
+                const board = boardOf(field('pipeline_id').value);
+                field('status').innerHTML = board.stages.map((st) => '<option value="' + escape(st.key) + '">' + escape(st.name) + '</option>').join('');
+                field('status').value = board.stages.some((st) => st.key === selected) ? selected : board.stages[0].key;
+            }
+            field('pipeline_id').addEventListener('change', () => fillColumns(null));
 
             document.querySelectorAll('[data-ws-task-new]').forEach((button) => button.addEventListener('click', () => openForm(null, button.dataset.wsTaskNew || 'todo')));
 
@@ -643,16 +725,24 @@
                     due: field('due').value || null,
                     priority: field('priority').value,
                     points: field('points').value ? Number(field('points').value) : null,
+                    pipeline_id: field('pipeline_id').value || null,
                 };
-                if (! editing) body.status = field('status').value === 'done' ? 'todo' : field('status').value;
+                const board = boardOf(body.pipeline_id);
+                const chosen = board.stages.find((st) => st.key === field('status').value) || board.stages[0];
+                if (! editing && board.id === null) body.status = chosen.done ? 'todo' : chosen.key;
+                if (! editing && board.id !== null) body.stage = chosen.key;
                 const button = form.querySelector('[type=submit]');
                 button.disabled = true;
                 try {
                     const data = editing ? await ws.request('PUT', url('update', editing.id), body) : await ws.request('POST', config.urls.store, body);
                     ws.closeModals();
                     ws.toast(data.message);
-                    if (! editing && field('status').value === 'done' && data.id) {
-                        await ws.request('PUT', url('move', data.id), { status: 'done' }).then((result) => result.earned && burst(result.earned));
+                    if (! editing && chosen.done && data.id) {
+                        await ws.request('PUT', url('move', data.id), { pipeline_id: board.id, column: chosen.key }).then((result) => result.earned && burst(result.earned));
+                    }
+                    if (! editing && board.id !== currentBoard().id) {
+                        boardId = board.id === null ? '' : String(board.id);
+                        localStorage.setItem('ws-task-board', boardId);
                     }
                     load(true);
                 } catch (error) {
@@ -671,6 +761,74 @@
                     load(true);
                 } catch (error) {
                     ws.toast(error.message, true);
+                }
+            });
+
+            /* ---------- Create / edit / delete a board ---------- */
+            const boardForm = document.querySelector('[data-ws-board-form]');
+            const stageList = boardForm.querySelector('[data-ws-board-stages]');
+            let editingBoard = null;
+            const stageRow = (stage) => '<li><button type="button" class="ws-board-move" data-up title="Move left" aria-label="Move left">↑</button>'
+                + '<input class="ws-input" value="' + escape(stage.name || '') + '" data-key="' + escape(stage.key || '') + '" maxlength="40" placeholder="Column name" aria-label="Column name">'
+                + '<label><input type="radio" name="done"' + (stage.done ? ' checked' : '') + '> Done</label>'
+                + '<button type="button" class="ws-btn is-ghost is-sm is-icon" data-remove aria-label="Remove column">&times;</button></li>';
+            function boardError(message) { const el = boardForm.querySelector('[data-ws-board-error]'); el.textContent = message || ''; el.hidden = ! message; }
+            function openBoardForm(board) {
+                editingBoard = board;
+                boardForm.reset();
+                boardError('');
+                boardForm.querySelector('[data-ws-board-title]').textContent = board ? 'Edit ' + board.name : 'New board';
+                boardForm.elements.name.value = board ? board.name : '';
+                stageList.innerHTML = (board ? board.stages : [{ name: 'To do' }, { name: 'In progress' }, { name: 'Done', done: true }]).map(stageRow).join('');
+                boardForm.querySelector('[data-ws-board-delete]').hidden = ! board;
+                ws.openModal('ws-board-modal');
+            }
+            boardForm.querySelector('[data-ws-board-add]').addEventListener('click', function () {
+                // New columns go before the finish line when it is last, so Done stays at the end.
+                const last = stageList.lastElementChild;
+                const before = last && last.querySelector('[type=radio]').checked;
+                if (before) last.insertAdjacentHTML('beforebegin', stageRow({ name: '' })); else stageList.insertAdjacentHTML('beforeend', stageRow({ name: '' }));
+                (before ? last.previousElementSibling : stageList.lastElementChild).querySelector('.ws-input').focus();
+            });
+            stageList.addEventListener('click', function (event) {
+                const li = event.target.closest('li');
+                if (event.target.closest('[data-remove]') && stageList.children.length > 2) li.remove();
+                if (event.target.closest('[data-up]') && li.previousElementSibling) stageList.insertBefore(li, li.previousElementSibling);
+            });
+            boardForm.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                const name = boardForm.elements.name.value.trim();
+                const stages = Array.from(stageList.children).map((li) => ({ key: li.querySelector('.ws-input').dataset.key || null, name: li.querySelector('.ws-input').value.trim(), done: li.querySelector('[type=radio]').checked }));
+                if (! name) { boardError('Give the board a name.'); return; }
+                if (stages.some((st) => ! st.name)) { boardError('Give every column a name, or remove the empty one.'); return; }
+                const button = boardForm.querySelector('[type=submit]');
+                button.disabled = true;
+                try {
+                    const data = editingBoard
+                        ? await ws.request('PUT', config.urls.pipelineUpdate.replace('__ID__', editingBoard.id), { name, stages })
+                        : await ws.request('POST', config.urls.pipelineStore, { name, stages });
+                    ws.closeModals();
+                    ws.toast(data.message);
+                    boardId = String(data.pipeline.id);
+                    localStorage.setItem('ws-task-board', boardId);
+                    load(true);
+                } catch (error) {
+                    boardError(error.message);
+                } finally {
+                    button.disabled = false;
+                }
+            });
+            boardForm.querySelector('[data-ws-board-delete]').addEventListener('click', async function () {
+                if (! editingBoard || ! window.confirm('Delete the ' + editingBoard.name + ' board? Its tasks move to General; nothing is deleted.')) return;
+                try {
+                    const data = await ws.request('DELETE', config.urls.pipelineDelete.replace('__ID__', editingBoard.id));
+                    ws.closeModals();
+                    ws.toast(data.message);
+                    boardId = '';
+                    localStorage.setItem('ws-task-board', '');
+                    load(true);
+                } catch (error) {
+                    boardError(error.message);
                 }
             });
 

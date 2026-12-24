@@ -25,6 +25,7 @@ use Webkul\Workspace\Models\SmartView;
 use Webkul\Workspace\Models\Subscription;
 use Webkul\Workspace\Models\SyncLink;
 use Webkul\Workspace\Models\SyncRun;
+use Webkul\Workspace\Models\TaskPipeline;
 use Webkul\Workspace\Models\TaskState;
 
 class ModuleServiceProvider extends BaseModuleServiceProvider
@@ -42,6 +43,7 @@ class ModuleServiceProvider extends BaseModuleServiceProvider
 
         Industry::class,
         TaskState::class,
+        TaskPipeline::class,
         Record::class,
         Connection::class,
         Communication::class,

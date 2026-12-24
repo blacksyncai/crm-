@@ -8,11 +8,14 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\User\Repositories\UserRepository;
+use Webkul\Workspace\Models\TaskPipeline;
 use Webkul\Workspace\Models\TaskState;
+use Webkul\Workspace\Repositories\TaskPipelineRepository;
 use Webkul\Workspace\Repositories\TaskStateRepository;
 use Webkul\Workspace\Services\Presenter;
 use Webkul\Workspace\Services\TaskBoard;
@@ -29,11 +32,15 @@ class TaskController extends Controller
         protected OrganizationRepository $organizations,
         protected UserRepository $users,
         protected TaskBoard $board,
+        protected TaskPipelineRepository $pipelines,
     ) {}
 
     public function index(): View
     {
+        $this->pipelines->ensureDefaults($this->currentUser()->id);
+
         return view('workspace::tasks.index', [
+            'pipelines' => $this->pipelineList(),
             'assignees' => $this->assignees(),
             'statuses' => TaskState::STATUSES,
             'priorities' => TaskState::PRIORITIES,
@@ -71,14 +78,17 @@ class TaskController extends Controller
         $states = $this->states->getModel()->newQuery()->whereIn('activity_id', $activities->pluck('id'))->get()->keyBy('activity_id');
         $clients = $this->clientsFor($activities->pluck('id'));
 
-        $cards = $activities->map(fn ($activity) => $this->card($activity, $states->get($activity->id), $clients->get($activity->id)));
+        $pipelines = $this->pipelines->ordered()->keyBy('id');
+        $cards = $activities->map(fn ($activity) => $this->card($activity, $states->get($activity->id), $clients->get($activity->id), $pipelines));
         $columns = [];
         foreach (TaskState::STATUSES as $status => $label) {
-            $columns[$status] = $cards->where('status', $status)->sortBy([['position', 'asc'], ['due_sort', 'asc']])->values()->map(fn ($card) => collect($card)->except('due_sort'))->all();
+            $columns[$status] = $cards->whereNull('pipeline_id')->where('status', $status)->sortBy([['position', 'asc'], ['due_sort', 'asc']])->values()->map(fn ($card) => collect($card)->except('due_sort'))->all();
         }
 
         return response()->json([
             'columns' => $columns,
+            'cards' => $cards->sortBy([['position', 'asc'], ['due_sort', 'asc']])->values()->map(fn ($card) => collect($card)->except('due_sort'))->all(),
+            'pipelines' => $this->pipelineList($pipelines->values()),
             'profile' => $this->board->profile($this->currentUser()->id),
             'leaderboard' => $this->board->leaderboard($filters['period'] ?? 'week', $this->authorizedUserIds()),
         ]);
@@ -101,8 +111,15 @@ class TaskController extends Controller
             ]);
             $this->attachClient($activity->id, $data['organization_id'] ?? null);
             $state = $this->board->state($activity);
+            $pipeline = ! empty($data['pipeline_id']) ? $this->pipeline($data['pipeline_id']) : null;
+            $stage = $pipeline ? ($pipeline->stage($data['stage'] ?? null) ?? $pipeline->fallback(false)) : null;
+            if ($stage && $stage['done']) {
+                $stage = $pipeline->fallback(false);
+            }
             $state->fill([
-                'status' => $data['status'] ?? 'todo',
+                'pipeline_id' => $pipeline?->id,
+                'stage' => $stage['key'] ?? null,
+                'status' => $pipeline ? $this->statusFor($pipeline, $stage) : ($data['status'] ?? 'todo'),
                 'priority' => $data['priority'] ?? 'normal',
                 'points' => $data['points'] ?? TaskState::DEFAULT_POINTS[$data['priority'] ?? 'normal'],
                 'position' => (int) $this->states->getModel()->newQuery()->min('position') - 1,
@@ -136,7 +153,18 @@ class TaskController extends Controller
                 $this->attachClient($activity->id, $data['organization_id']);
             }
             $state = $this->board->state($activity);
-            $state->fill(array_intersect_key($data, array_flip(['priority', 'points'])))->save();
+            $state->fill(array_intersect_key($data, array_flip(['priority', 'points'])));
+            if (array_key_exists('pipeline_id', $data) && (int) $data['pipeline_id'] !== (int) $state->pipeline_id) {
+                // Another board: the task keeps being done or open, and lands in that board's first open column.
+                $pipeline = $data['pipeline_id'] ? $this->pipeline($data['pipeline_id']) : null;
+                $done = (bool) $activity->is_done;
+                $stage = $pipeline?->fallback($done);
+                $state->fill(['pipeline_id' => $pipeline?->id, 'stage' => $stage['key'] ?? null]);
+                if (! $done) {
+                    $state->status = $pipeline ? $this->statusFor($pipeline, $stage) : 'todo';
+                }
+            }
+            $state->save();
         });
 
         return response()->json(['message' => 'Task saved.']);
@@ -147,14 +175,27 @@ class TaskController extends Controller
     {
         $activity = $this->task($id);
         $data = request()->validate([
-            'status' => ['required', Rule::in(array_keys(TaskState::STATUSES))],
+            'pipeline_id' => 'nullable|integer',
+            'column' => 'nullable|string|max:40',
+            'status' => ['required_without:column', 'nullable', Rule::in(array_keys(TaskState::STATUSES))],
             'order' => 'nullable|array|max:500',
             'order.*' => 'integer',
         ]);
         $before = $this->board->state($activity);
         $earned = 0;
+        // A custom board's column decides the task's state: its finish line means done; the rest are open.
+        $pipeline = ! empty($data['pipeline_id']) ? $this->pipeline($data['pipeline_id']) : null;
+        $stage = null;
+        if ($pipeline) {
+            $stage = $pipeline->stage($data['column'] ?? null);
+            abort_unless($stage, 422, 'That column is not on this board any more. Refresh the page.');
+            $data['status'] = $this->statusFor($pipeline, $stage);
+        } elseif (! empty($data['column'])) {
+            abort_unless(array_key_exists($data['column'], TaskState::STATUSES), 422, 'Unknown column.');
+            $data['status'] = $data['column'];
+        }
 
-        DB::transaction(function () use ($activity, $data, $before, &$earned) {
+        DB::transaction(function () use ($activity, $data, $before, $pipeline, $stage, &$earned) {
             $finishing = $data['status'] === 'done' && ! $activity->is_done;
             $reopening = $data['status'] !== 'done' && $activity->is_done;
             if ($finishing || $reopening) {
@@ -171,6 +212,7 @@ class TaskController extends Controller
             } else {
                 $this->board->state($activity)->update(['status' => $data['status']]);
             }
+            $this->board->state($activity)->update(['pipeline_id' => $pipeline?->id, 'stage' => $stage['key'] ?? null]);
 
             if (! empty($data['order'])) {
                 $visible = $this->visibleTaskIds($data['order']);
@@ -226,7 +268,12 @@ class TaskController extends Controller
             'priority' => ['sometimes', Rule::in(array_keys(TaskState::PRIORITIES))],
             'points' => 'sometimes|nullable|integer|min:1|max:500',
             'status' => ['sometimes', Rule::in(['todo', 'in_progress', 'review'])],
+            'pipeline_id' => 'sometimes|nullable|integer',
+            'stage' => 'sometimes|nullable|string|max:40',
         ]);
+        if (! empty($data['pipeline_id'])) {
+            $this->pipeline($data['pipeline_id']);
+        }
         if (! empty($data['user_id'])) {
             abort_unless($this->assignees()->contains('id', (int) $data['user_id']), 422, 'Pick a teammate you can assign work to.');
         } else {
@@ -297,9 +344,16 @@ class TaskController extends Controller
         return $direct->union($viaContact);
     }
 
-    protected function card($activity, ?TaskState $state, $client): array
+    protected function card($activity, ?TaskState $state, $client, ?Collection $pipelines = null): array
     {
         $status = $activity->is_done ? 'done' : (($state && $state->status !== 'done') ? $state->status : 'todo');
+        $pipeline = $state?->pipeline_id ? $pipelines?->get($state->pipeline_id) : null;
+        // A task on a custom board sits in its saved column; a removed column, or a finish that happened
+        // elsewhere (a reminder ticked off on the dashboard), puts it where its state says.
+        $stage = $pipeline ? ($pipeline->stage($state->stage) ?? $pipeline->fallback($status === 'done')) : null;
+        if ($stage && $stage['done'] !== ($status === 'done')) {
+            $stage = $pipeline->fallback($status === 'done');
+        }
         $due = $activity->schedule_from ? Carbon::parse($activity->schedule_from) : null;
         $priority = $state->priority ?? 'normal';
 
@@ -308,6 +362,8 @@ class TaskController extends Controller
             'title' => $activity->title ?: 'Task',
             'comment' => (string) $activity->comment,
             'status' => $status,
+            'pipeline_id' => $pipeline?->id,
+            'column' => $stage['key'] ?? $status,
             'priority' => $priority,
             'points' => $state->points ?? TaskState::DEFAULT_POINTS[$priority],
             'points_awarded' => $state?->points_awarded,
@@ -319,5 +375,81 @@ class TaskController extends Controller
             'assignee' => $activity->user ? ['id' => $activity->user->id, 'name' => $activity->user->name, 'initials' => Presenter::initials($activity->user->name), 'color' => Presenter::avatarColor($activity->user->name)] : null,
             'client' => $client ? ['id' => (int) $client->id, 'name' => $client->name, 'url' => route('admin.workspace.leads.view', $client->id)] : null,
         ];
+    }
+
+    /* ---------- Task boards (pipelines) ---------- */
+
+    public function storePipeline(): JsonResponse
+    {
+        $data = $this->pipelineData();
+        $pipeline = $this->pipelines->getModel()->newQuery()->create($data + ['position' => (int) $this->pipelines->getModel()->newQuery()->max('position') + 1, 'created_by' => $this->currentUser()->id]);
+
+        return response()->json(['message' => 'Board created.', 'pipeline' => $this->pipelineList(collect([$pipeline]))[0]]);
+    }
+
+    public function updatePipeline(int $id): JsonResponse
+    {
+        $pipeline = $this->pipeline($id);
+        $pipeline->fill($this->pipelineData())->save();
+
+        return response()->json(['message' => 'Board saved.', 'pipeline' => $this->pipelineList(collect([$pipeline]))[0]]);
+    }
+
+    /** Deleting a board keeps its tasks: they go back to the General board, done or not as they were. */
+    public function destroyPipeline(int $id): JsonResponse
+    {
+        $pipeline = $this->pipeline($id);
+        DB::transaction(function () use ($pipeline) {
+            $this->states->getModel()->newQuery()->where('pipeline_id', $pipeline->id)->where('status', '!=', 'done')->update(['pipeline_id' => null, 'stage' => null, 'status' => 'todo']);
+            $this->states->getModel()->newQuery()->where('pipeline_id', $pipeline->id)->update(['pipeline_id' => null, 'stage' => null]);
+            $pipeline->delete();
+        });
+
+        return response()->json(['message' => 'Board deleted. Its tasks moved to General.']);
+    }
+
+    protected function pipelineData(): array
+    {
+        $data = request()->validate([
+            'name' => 'required|string|max:100',
+            'stages' => 'required|array|min:2|max:12',
+            'stages.*.name' => 'required|string|max:40',
+            'stages.*.key' => 'nullable|string|max:40',
+            'stages.*.done' => 'nullable|boolean',
+        ], [
+            'stages.min' => 'A board needs at least two columns: one to start in and one for done.',
+            'stages.*.name.required' => 'Give every column a name.',
+        ]);
+        if (collect($data['stages'])->where('done', true)->count() > 1) {
+            throw ValidationException::withMessages(['stages' => 'Only one column can mean done.']);
+        }
+
+        return ['name' => trim($data['name']), 'stages' => TaskPipelineRepository::stages($data['stages'])];
+    }
+
+    protected function pipeline($id): TaskPipeline
+    {
+        return $this->pipelines->getModel()->newQuery()->findOrFail((int) $id);
+    }
+
+    /** Boards for the page: General first (the four built-in columns), then the workspace's own. */
+    protected function pipelineList(?Collection $pipelines = null): array
+    {
+        $pipelines ??= $this->pipelines->ordered();
+
+        return $pipelines->map(fn (TaskPipeline $p) => ['id' => $p->id, 'name' => $p->name, 'stages' => $p->stages])->values()->all();
+    }
+
+    /** The state a custom column means: its finish line is done, its first open column is to do, the rest in progress. */
+    protected function statusFor(TaskPipeline $pipeline, ?array $stage): string
+    {
+        if (! $stage) {
+            return 'todo';
+        }
+        if ($stage['done']) {
+            return 'done';
+        }
+
+        return ($pipeline->fallback(false)['key'] ?? null) === $stage['key'] ? 'todo' : 'in_progress';
     }
 }

@@ -123,6 +123,9 @@ Route::controller(TaskController::class)->prefix('tasks')->group(function () {
     Route::put('{id}', 'update')->whereNumber('id')->name('admin.workspace.tasks.update');
     Route::put('{id}/move', 'move')->whereNumber('id')->name('admin.workspace.tasks.move');
     Route::delete('{id}', 'destroy')->whereNumber('id')->name('admin.workspace.tasks.delete');
+    Route::post('pipelines', 'storePipeline')->name('admin.workspace.tasks.pipelines.store');
+    Route::put('pipelines/{id}', 'updatePipeline')->whereNumber('id')->name('admin.workspace.tasks.pipelines.update');
+    Route::delete('pipelines/{id}', 'destroyPipeline')->whereNumber('id')->name('admin.workspace.tasks.pipelines.delete');
 });
 
 Route::controller(ActivityController::class)->prefix('activities')->group(function () {
