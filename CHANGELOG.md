@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Wholesale pages no longer end in a 404 when the wholesaling tools are off: they explain the four steps (find sellers, reach them, make the offer, sell the contract) and offer a "Turn on wholesaling" button to admins, which lands straight on the Wholesale deals board.
+* [fix] File pickers (such as the cash buyer import) match the rest of the app instead of showing the browser's plain button.
 * [feature] Tasks open on a Today view: open tasks grouped into Overdue, Today, Tomorrow, Later this week, Later and No due date, with counts on top and one-tap Done. The Board is one click away and the choice is remembered.
 * [feature] Lead routing: a website form or booking source can hand new leads to chosen teammates in turn (round robin). Returning contacts stay with whoever already has them, and the follow-up task and reminder go to the person who got the lead.
 * [fix] Company logos load once and stay cached (versioned URLs are kept by the browser, repeat requests answer "not modified"), so the Leads board stops waiting on dozens of logo requests.

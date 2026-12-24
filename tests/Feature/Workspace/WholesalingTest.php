@@ -60,8 +60,10 @@ it('shows wholesaling only in real estate workspaces, with a switch that wins', 
     wsAdmin();
     DB::table('workspace_records')->whereIn('kind', ['onboarding', 're_wholesaling'])->delete();
     expect(Wholesaling::enabled())->toBeFalse();
-    test()->get(route('admin.workspace.real_estate.wholesale'))->assertNotFound();
-    test()->get(route('admin.workspace.real_estate.buyers'))->assertNotFound();
+    // A link to a wholesale page while the tools are off explains them and offers the switch, never a dead end.
+    test()->get(route('admin.workspace.real_estate.wholesale'))->assertOk()->assertSee('Wholesaling tools are off')->assertSee('Turn on wholesaling');
+    test()->get(route('admin.workspace.real_estate.buyers'))->assertOk()->assertSee('Turn on wholesaling');
+    test()->postJson(route('admin.workspace.real_estate.buyers.store'), ['name' => 'X'])->assertNotFound();
     test()->get(route('admin.workspace.real_estate.index'))->assertOk()->assertDontSee('Cash buyers')->assertDontSee('Most motivated');
     test()->post(route('admin.workspace.real_estate.pipelines.install', 'wholesaling'))->assertNotFound();
 

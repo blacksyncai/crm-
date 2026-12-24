@@ -24,7 +24,13 @@ class WholesaleController extends Controller
     public function callAction($method, $parameters)
     {
         // The switch itself stays reachable so a real estate workspace can turn the tools on or off.
-        abort_unless(config('workspace.real_estate.enabled') && ($method === 'toggle' || Wholesaling::enabled()), 404);
+        abort_unless(config('workspace.real_estate.enabled'), 404);
+        if ($method !== 'toggle' && ! Wholesaling::enabled()) {
+            // A link to a wholesale page while the tools are off explains them instead of ending in a 404.
+            abort_unless(request()->isMethod('GET') && ! request()->expectsJson(), 404);
+
+            return response()->view('workspace::real-estate.wholesale-off');
+        }
 
         return parent::callAction($method, $parameters);
     }
@@ -314,6 +320,10 @@ class WholesaleController extends Controller
     {
         $data = request()->validate(['on' => 'required|boolean']);
         Wholesaling::setEnabled((bool) $data['on'], $this->currentUser()->id);
+
+        if ($data['on'] && str_contains((string) url()->previous(), '/real-estate/wholesale')) {
+            return redirect()->route('admin.workspace.real_estate.wholesale')->with('success', 'Wholesaling tools are on.');
+        }
 
         return back()->with('success', $data['on'] ? 'Wholesaling tools are on.' : 'Wholesaling tools are off.');
     }
