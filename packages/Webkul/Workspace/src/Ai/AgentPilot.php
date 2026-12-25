@@ -91,6 +91,7 @@ class AgentPilot
                 'Once the page shows what the goal asked to see, finish right away; never open the page you are already on again.',
                 Wholesaling::enabled() ? 'This workspace wholesales properties: for counts and rankings of wholesale leads (no phone, not contacted, title checks, free and clear, deadlines, value) use wholesale_leads; its totals are exact. Tags such as tax-forfeit-2027 come back from search_crm with a url to the tagged leads.' : null,
                 'Buttons and links on the page (Done, Complete, Reply, Archive) are actions someone could take, not the state of a record; take facts from lookups and the page text.',
+                'A task\'s status comes only from list_tasks: the tasks page always shows a Done column and a Done button for every open task, so never call tasks done because of that page.',
             ]))],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
                 ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
