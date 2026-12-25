@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Webkul\Contact\Models\Person;
 use Webkul\Email\Models\Email;
@@ -296,7 +297,7 @@ it('refuses a draft linking another user lead and parent mail next to the caller
     $victimMail = makeOwnedMail($owner);
     $ownPerson = makeOwnedPerson($agent);
 
-    $count = Email::query()->count();
+    $count = DB::table('emails')->count();
 
     $response = test()
         ->actingAs($agent, 'user')
@@ -307,7 +308,7 @@ it('refuses a draft linking another user lead and parent mail next to the caller
         ]));
 
     expect($response->getStatusCode())->toBe(401)
-        ->and(Email::query()->count())->toBe($count);
+        ->and(DB::table('emails')->count())->toBe($count);
 });
 
 it('refuses to link a new mail to a record outside the caller scope', function (string $field) {
@@ -322,7 +323,7 @@ it('refuses to link a new mail to a record outside the caller scope', function (
         'parent_id' => $victimMail->id,
     ];
 
-    $count = Email::query()->count();
+    $count = DB::table('emails')->count();
 
     $response = test()
         ->actingAs($agent, 'user')
@@ -330,7 +331,7 @@ it('refuses to link a new mail to a record outside the caller scope', function (
         ->post('/admin/mail/create', draftPayload([$field => $links[$field]]));
 
     expect($response->getStatusCode())->toBe(401)
-        ->and(Email::query()->count())->toBe($count)
+        ->and(DB::table('emails')->count())->toBe($count)
         ->and($response->getContent())->not->toContain('The agreed figure is 48,000 for the year.');
 })->with(['lead_id', 'person_id', 'parent_id']);
 

@@ -92,6 +92,8 @@ function notificationsFor(User $user, ?string $action = null)
 
 it('notifies a teammate when a company and opportunity are assigned to them, but not the person assigning', function () {
     $rep = platformUser();
+    // The admin's existing notifications don't matter: only new ones would mean the assigner was told.
+    $adminBefore = notificationsFor(getDefaultAdmin())->count();
 
     test()->actingAs(getDefaultAdmin(), 'user');
 
@@ -103,11 +105,11 @@ it('notifies a teammate when a company and opportunity are assigned to them, but
         ->and(notificationsFor($rep, 'opportunity_assigned')->first()->title)->toContain($lead->title)
         ->and(notificationsFor($rep)->first()->causer_id)->toBe(getDefaultAdmin()->id);
 
-    expect(notificationsFor(getDefaultAdmin())->count())->toBe(0);
+    expect(notificationsFor(getDefaultAdmin())->count())->toBe($adminBefore);
 
     platformCompany(getDefaultAdmin());
 
-    expect(notificationsFor(getDefaultAdmin())->count())->toBe(0);
+    expect(notificationsFor(getDefaultAdmin())->count())->toBe($adminBefore);
 });
 
 it('tells the owner when a deal is won', function () {

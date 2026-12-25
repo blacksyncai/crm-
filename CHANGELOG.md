@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [fix] Test suite is green: tests now run on the in-memory cache (`CACHE_DRIVER`, which the app reads, was unset, so rate-limit counts leaked between tests and runs), mail-count assertions read the table instead of the per-mailbox scoped model, and the Gmail-attach and notification tests no longer depend on rows left by earlier runs. No application behaviour changed.
 * [feature] Jarvis speaks with a Deepgram Aura-2 voice (Draco, a warm British baritone; set `DEEPGRAM_VOICE` to change it) in the main workspace, falling back to Cartesia, then the browser voice. Client workspaces never use the Deepgram key.
 * [feature] Urgent tasks and tasks on the Admin work board send their assignee a CRM notification when created, made urgent, moved onto the board or reassigned, even when the assignee created the task (for example through the AI tools). The notification setting "A task of mine is urgent or on the Admin work board" mutes it. `workspace:notify-flagged-tasks` alerts existing tasks once.
 * [fix] The legacy deals board (`/admin/leads`) no longer renders blank: the workspace layout now carries the language tag the price formatter reads.
