@@ -3,6 +3,7 @@
 Reads one JSON request on stdin and writes one JSON answer on stdout:
   {"mode": "address", "address": "123 Main St, Austin, TX 78701"}
   {"mode": "area", "location": "Austin, TX", "listing_type": "for_sale", "past_days": 30, "limit": 100}
+  {"mode": "comps", "address": "123 Main St, Austin, TX 78701", "radius": 1, "past_days": 180, "limit": 20}
 Errors are written as {"error": "..."} with a non-zero exit code. No secrets pass through here.
 """
 import json
@@ -14,7 +15,7 @@ FIELDS = [
     "zip_code", "county", "fips_code", "latitude", "longitude", "beds", "full_baths", "half_baths", "sqft", "lot_sqft",
     "year_built", "list_price", "list_date", "pending_date", "sold_price", "last_sold_date", "last_sold_price",
     "assessed_value", "estimated_value", "days_on_mls", "last_status_change_date", "price_per_sqft", "hoa_fee",
-    "tax", "tax_history", "agent_name", "broker_name",
+    "tax", "tax_history", "agent_name", "broker_name", "primary_photo", "alt_photos", "text",
 ]
 TYPES = {"for_sale", "for_rent", "sold", "pending", "off_market"}
 
@@ -69,6 +70,17 @@ def main():
             if "foreclosure" in str(error):
                 raise ValueError("Foreclosure search needs a newer HomeHarvest on this server.") from None
             raise
+    elif request.get("mode") == "comps":
+        address = str(request.get("address", ""))[:200]
+        if len(address) < 5:
+            raise ValueError("Address is too short.")
+        frame = scrape_property(
+            location=address,
+            radius=max(0.1, min(float(request.get("radius") or 1), 5)),
+            listing_type="sold",
+            past_days=max(30, min(int(request.get("past_days") or 180), 730)),
+            limit=max(1, min(int(request.get("limit") or 20), 50)),
+        )
     else:
         raise ValueError("Unknown mode.")
 

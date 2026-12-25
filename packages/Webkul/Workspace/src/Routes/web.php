@@ -436,6 +436,11 @@ Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->
     Route::post('buyers/found', 'saveFoundBuyers')->name('admin.workspace.real_estate.buyers.save_found');
     Route::post('buyers/import', 'importBuyers')->name('admin.workspace.real_estate.buyers.import');
     Route::get('scout', 'scout')->name('admin.workspace.real_estate.scout');
+    Route::get('swarm', 'swarm')->name('admin.workspace.real_estate.swarm');
+    Route::post('swarm/run', 'swarmRun')->middleware('throttle:20,1')->name('admin.workspace.real_estate.swarm.run');
+    Route::post('swarm/comps', 'swarmComps')->middleware('throttle:30,1')->name('admin.workspace.real_estate.swarm.comps');
+    Route::post('swarm/repairs', 'swarmRepairs')->middleware('throttle:12,1')->name('admin.workspace.real_estate.swarm.repairs');
+    Route::post('swarm/save', 'swarmSave')->name('admin.workspace.real_estate.swarm.save');
     Route::post('scout', 'storeScout')->name('admin.workspace.real_estate.scout.store');
 });
 

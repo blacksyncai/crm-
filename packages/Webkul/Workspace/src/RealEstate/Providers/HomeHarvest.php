@@ -78,6 +78,19 @@ class HomeHarvest implements PropertyProvider
         return array_slice(array_map(fn ($r) => $this->normalise($r), array_values($rows)), 0, $limit);
     }
 
+    /**
+     * Homes that sold near an address (Realtor.com, free): the comparable sales for an ARV.
+     *
+     * @return array<int, array> normalised records with sold price and date
+     */
+    public function comps(string $address, float $radius = 1.0, int $days = 180, int $limit = 20): array
+    {
+        $rows = $this->run(['mode' => 'comps', 'address' => $address, 'radius' => $radius, 'past_days' => $days, 'limit' => $limit], 'comps');
+
+        return array_values(array_filter(array_map(fn ($r) => $this->normalise($r) + ['sold_price' => $this->int($r['sold_price'] ?? null), 'sold_date' => $this->date($r['last_sold_date'] ?? null)], $rows),
+            fn ($c) => $c['sold_price'] && $c['address_line']));
+    }
+
     /** One Realtor.com record in the shape PropertyStore stores, plus its estimate and listing. */
     public function normalise(array $r): array
     {
@@ -103,6 +116,8 @@ class HomeHarvest implements PropertyProvider
             'last_sale_date' => $this->date($r['last_sold_date'] ?? null), 'last_sale_price' => $this->int($r['last_sold_price'] ?? $r['sold_price'] ?? null),
             'assessed_value' => $this->int($r['assessed_value'] ?? null), 'events' => $events,
             'estimate' => $this->int($r['estimated_value'] ?? null),
+            // Listing photos (Realtor.com's CDN, https only) and the seller's own description.
+            'photos' => $this->photos($r), 'description' => is_string($r['text'] ?? null) ? mb_substr(trim($r['text']), 0, 2000) : null,
             'listing' => [
                 'status' => match (true) {
                     $mls === 'expired' => 'expired',
@@ -150,6 +165,15 @@ class HomeHarvest implements PropertyProvider
         Cache::put($cacheKey, $answer['rows'], now()->addHours(6));
 
         return $answer['rows'];
+    }
+
+    /** @return array<int, string> */
+    protected function photos(array $r): array
+    {
+        $all = array_merge([$r['primary_photo'] ?? null], is_string($r['alt_photos'] ?? null) ? explode(',', $r['alt_photos']) : (array) ($r['alt_photos'] ?? []));
+        $clean = array_filter(array_map(fn ($u) => is_string($u) ? trim($u) : null, $all), fn ($u) => $u && preg_match('#^https://[a-z0-9.-]+\.rdcpix\.com/#i', $u));
+
+        return array_slice(array_values(array_unique($clean)), 0, 16);
     }
 
     protected function python(): string

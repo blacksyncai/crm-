@@ -5,13 +5,17 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Webkul\Workspace\Ai\AiException;
+use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\RealEstate\BuyerFinder;
 use Webkul\Workspace\RealEstate\Estates\WholesaleCommand;
 use Webkul\Workspace\RealEstate\PropertySearch;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
+use Webkul\Workspace\RealEstate\Providers\HomeHarvest;
 use Webkul\Workspace\RealEstate\Providers\ProviderException;
 use Webkul\Workspace\RealEstate\Providers\Registry;
+use Webkul\Workspace\RealEstate\Swarm;
 use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\RecordRepository;
 
@@ -265,6 +269,101 @@ class WholesaleController extends Controller
     }
 
     // ── Field Scout (driving for dollars) ────────────────────────────────
+
+    // ── Swarm analysis: many listings at once, each with a quick wholesale read ──
+
+    public function swarm()
+    {
+        return view('workspace::real-estate.swarm', ['config' => [
+            'routes' => ['run' => route('admin.workspace.real_estate.swarm.run'), 'comps' => route('admin.workspace.real_estate.swarm.comps'), 'repairs' => route('admin.workspace.real_estate.swarm.repairs'),
+                'save' => route('admin.workspace.real_estate.swarm.save')],
+            'rehab' => Swarm::REHAB, 'pct' => Swarm::OFFER_PCT, 'canSave' => bouncer()->hasPermission('workspace.real_estate.edit'), 'ai' => app(Mistral::class)->configured(),
+            'place' => DB::table('re_properties')->whereNotNull('city')->where('is_demo', false)->orderByDesc('id')->value(DB::raw("CONCAT(city, ', ', state)")),
+        ]]);
+    }
+
+    /** One batch: for sale (on market) or off market (expired, withdrawn) plus foreclosures, read as deals. Saves nothing. */
+    public function swarmRun(HomeHarvest $harvest)
+    {
+        $data = request()->validate(['location' => 'required|string|min:2|max:120', 'market' => 'required|in:on,off', 'batch' => 'required|in:for_sale,stale,foreclosure,expired',
+            'limit' => 'required|integer|min:1|max:250']);
+        if (! $harvest->configured()) {
+            return response()->json(['message' => 'Realtor.com listings are not installed on this server.'], 409);
+        }
+        try {
+            $records = $harvest->area($data['location'], $data['batch'], $data['batch'] === 'expired' ? 365 : 120, (int) $data['limit']);
+        } catch (ProviderException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status);
+        }
+        // Houses only: land, lots and mobile homes skew the numbers (a lot has no size to repair).
+        $deals = collect($records)->filter(fn ($r) => $r['address_line'] && $r['lat'] !== null && ! preg_match('/land|lot|mobile|farm/i', (string) $r['property_type']))
+            ->map(fn ($r) => Swarm::deal($r + ['foreclosure' => $data['batch'] === 'foreclosure'], $data['market']))->values()->all();
+        Swarm::remember($deals);
+
+        return response()->json(['deals' => $deals, 'count' => count($deals)]);
+    }
+
+    /** Sold homes near one deal, with an ARV from the median price per square foot. Free. */
+    public function swarmComps(HomeHarvest $harvest)
+    {
+        $deal = Swarm::find((string) request()->validate(['key' => 'required|string|size:16'])['key']);
+        abort_unless($deal, 404, 'Run the swarm again: this property is no longer in memory.');
+        $radius = (float) request()->input('radius', 1);
+        try {
+            $comps = $harvest->comps($deal['full'], max(0.25, min(3, $radius)), 180, 24);
+        } catch (ProviderException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status);
+        }
+        $rows = collect($comps)->reject(fn ($c) => strtolower($c['address_line']) === strtolower($deal['address']))
+            ->map(fn ($c) => ['address' => $c['address_line'], 'city' => $c['city'], 'zip' => $c['zip'], 'lat' => $c['lat'] !== null ? (float) $c['lat'] : null, 'lng' => $c['lng'] !== null ? (float) $c['lng'] : null,
+                'beds' => $c['beds'], 'baths' => $c['baths'], 'sqft' => $c['sqft'], 'sold_price' => $c['sold_price'], 'sold_date' => $c['sold_date'], 'photo' => $c['photos'][0] ?? null,
+                'miles' => Swarm::miles($deal['lat'], $deal['lng'], $c['lat'] !== null ? (float) $c['lat'] : null, $c['lng'] !== null ? (float) $c['lng'] : null),
+                'per_sqft' => $c['sqft'] ? (int) round($c['sold_price'] / $c['sqft']) : null])
+            ->sortBy(fn ($c) => abs(($c['sqft'] ?? 0) - ($deal['sqft'] ?? 0)) + ($c['miles'] ?? 1) * 400)->take(12)->values()->all();
+
+        return response()->json(['comps' => $rows, 'arv' => Swarm::arvFromComps($deal['sqft'], array_slice($rows, 0, 6)), 'radius' => $radius]);
+    }
+
+    /** AI repair list from the listing photos (a few cents of AI at most, cached for a week). */
+    public function swarmRepairs(Mistral $ai)
+    {
+        $deal = Swarm::find((string) request()->validate(['key' => 'required|string|size:16'])['key']);
+        abort_unless($deal, 404, 'Run the swarm again: this property is no longer in memory.');
+        if (! $ai->configured()) {
+            return response()->json(['message' => 'The AI model is not set up for this workspace.'], 409);
+        }
+        try {
+            return response()->json(Swarm::repairs($deal, $ai));
+        } catch (AiException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Keep one property: it joins Explore and the deal analyzer with its photos and the numbers chosen here. */
+    public function swarmSave()
+    {
+        abort_unless(bouncer()->hasPermission('workspace.real_estate.edit'), 403, 'You need Real Estate edit access to save properties.');
+        $data = request()->validate(['key' => 'required|string|size:16', 'arv' => 'nullable|integer|min:0|max:100000000', 'rehab' => 'nullable|integer|min:0|max:10000000', 'pct' => 'nullable|integer|min:30|max:100']);
+        $deal = Swarm::find($data['key']);
+        abort_unless($deal, 404, 'Run the swarm again: this property is no longer in memory.');
+        $store = app(PropertyStore::class);
+        $id = $store->upsert('homeharvest', ['provider_id' => null, 'address_line' => $deal['address'], 'unit' => null, 'city' => $deal['city'], 'state' => $deal['state'], 'zip' => $deal['zip'],
+            'county' => null, 'fips' => null, 'lat' => $deal['lat'], 'lng' => $deal['lng'], 'property_type' => null, 'beds' => $deal['beds'], 'baths' => $deal['baths'], 'sqft' => $deal['sqft'],
+            'lot_sqft' => null, 'year_built' => $deal['year_built'], 'last_sale_date' => $deal['last_sale_date'], 'last_sale_price' => $deal['last_sale_price'], 'assessed_value' => null, 'events' => []]);
+        if ($deal['arv']) {
+            $store->valuation($id, 'homeharvest', ['value' => (int) ($data['arv'] ?? $deal['arv'])]);
+        }
+        if ($deal['status']) {
+            $store->listing($id, 'homeharvest', ['status' => $deal['status'], 'price' => $deal['price'], 'listed_at' => null, 'days_on_market' => $deal['days_on_market'], 'url' => $deal['url'], 'events' => []]);
+        }
+        $row = DB::table('re_properties')->where('id', $id)->first(['fields']);
+        $fields = json_decode((string) ($row->fields ?? '[]'), true) ?: [];
+        $fields['swarm'] = ['photos' => array_slice($deal['photos'], 0, 16), 'description' => $deal['description'], 'signals' => $deal['signals'],
+            'arv' => $data['arv'] ?? $deal['arv'], 'rehab' => $data['rehab'] ?? $deal['rehab'], 'pct' => $data['pct'] ?? Swarm::OFFER_PCT, 'saved_at' => now()->toIso8601String()];
+        DB::table('re_properties')->where('id', $id)->update(['fields' => json_encode($fields), 'updated_at' => now()]);
+
+        return response()->json(['id' => $id, 'message' => 'Saved. It is on the Explore map and in the deal analyzer.', 'analyze' => route('admin.workspace.real_estate.analyze', $id)]);
+    }
 
     public function scout()
     {
