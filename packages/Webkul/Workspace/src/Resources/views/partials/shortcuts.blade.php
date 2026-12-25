@@ -4,6 +4,7 @@
         'Anywhere' => [[[$mod, 'K', 'or', '/'], 'Search'], [[$mod, 'J'], 'Open Jarvis'], [['?'], 'Show these shortcuts'], [['Esc'], 'Close a window or menu']],
         'Go to' => [[['g', 'h'], 'Home'], [['g', 'i'], 'Inbox'], [['g', 'l'], 'Leads'], [['g', 'p'], 'Pipeline'], [['g', 't'], 'Tasks'], [['g', 'c'], 'Calendar']],
         'Inbox' => [[['j'], 'Next conversation'], [['k'], 'Previous conversation'], [['Enter'], 'Open it'], [['e'], 'Mark done']],
+        'Jarvis on screen' => [[['help'], 'How to use Jarvis: type it in his bar, or press the ? button there'], [['Esc'], 'Stop a Jarvis run']],
     ];
     $go = ['h' => route('admin.dashboard.index'), 'i' => route('admin.workspace.inbox.index'), 'l' => route('admin.workspace.leads.index'), 'p' => route('admin.workspace.opportunities.index'), 't' => route('admin.workspace.tasks.index'), 'c' => route('admin.workspace.calendar.index')];
 @endphp

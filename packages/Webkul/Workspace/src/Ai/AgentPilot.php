@@ -171,7 +171,10 @@ class AgentPilot
 
                         continue;
                     }
-                    if ($name === 'finish' && $wantsScreen && ! $shown && ! isset($pushed['screen'])) {
+                    // Records to show one after another: the screen opens them in turn, no model turn each.
+                    $open = $name === 'finish' ? collect((array) ($args['open'] ?? []))->filter(fn ($u) => is_string($u) && trim($u) !== '')->map(fn ($u) => trim($u))
+                        ->filter(fn ($u) => PilotPolicy::check(['type' => 'navigate', 'url' => $u], [])['gate'] === 'run')->unique()->take(8)->values()->all() : [];
+                    if ($name === 'finish' && $wantsScreen && ! $shown && ! $open && ! isset($pushed['screen'])) {
                         $pushed['screen'] = true;
                         $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
                         $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Not yet: the goal asks to open or show something on screen. Use screen_action (navigate to the record url) first; finish after the last one is open.'];
@@ -182,7 +185,7 @@ class AgentPilot
                     $headline = trim((string) ($args['headline'] ?? ''));
 
                     return $this->reply($name === 'finish' ? 'done' : 'ask', $text ?: 'I could not put an answer together. Try asking in another way.', $step, $limit, $notes,
-                        ['speak' => mb_substr($headline !== '' ? $headline : $this->firstSentence($text), 0, 300)] + $this->timed($started, $timings), $looked);
+                        ['speak' => mb_substr($headline !== '' ? $headline : $this->firstSentence($text), 0, 300)] + ($open ? ['open' => $open] : []) + $this->timed($started, $timings), $looked);
                 }
                 $action = ['type' => (string) ($args['type'] ?? ''), 'target' => isset($args['target']) && is_numeric($args['target']) ? (int) $args['target'] : null,
                     'text' => mb_substr((string) ($args['text'] ?? ''), 0, 600), 'url' => mb_substr((string) ($args['url'] ?? ''), 0, 300)];
@@ -333,6 +336,7 @@ class AgentPilot
             $fn('finish', 'The goal is done: give the answer.', [
                 'headline' => ['type' => 'string', 'description' => 'One short sentence said out loud: the key fact'],
                 'answer' => ['type' => 'string', 'description' => 'The full answer in 1 to 6 short sentences or a short list, with real names, numbers, dates and why'],
+                'open' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'When the goal says to open or show several records: their CRM urls, in order. The screen opens each in turn and stays on the last.'],
             ], ['headline', 'answer']),
             $fn('ask_user', 'You need the user to decide or clarify.', ['question' => ['type' => 'string']], ['question']),
         ];

@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { Check, Hand, ListChecks, MessageSquare, Mic, Square, Undo2, X } from 'lucide-react';
+import { Check, Hand, HelpCircle, ListChecks, MessageSquare, Mic, Square, Undo2, X } from 'lucide-react';
 import { stageTo } from '@/components/ui/agent-dock';
+import { createFence, installFence } from '@/components/ui/jarvis-fence';
 
 /**
  * Jarvis on screen: a small bar at the top of the CRM that can be dragged anywhere, with its own cursor that moves,
@@ -15,7 +16,7 @@ interface Rec { kind: string; name: string; label: string; detail: string | null
 interface ChangeLine { label: string; from?: string; to: string }
 interface Change { kind: string; title: string; lines: ChangeLine[]; token: string; url?: string | null }
 interface Applied { message: string; audit_id: number | null; url?: string | null; undone?: boolean }
-interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number; limit?: number; notes?: string[]; records?: Rec[]; looked?: string[]; cap?: boolean; change?: Change; speak?: string; ms?: number }
+interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number; limit?: number; notes?: string[]; records?: Rec[]; looked?: string[]; cap?: boolean; change?: Change; speak?: string; ms?: number; open?: string[] }
 interface Run { goal: string; done: { action: Action; result: string }[]; status: 'running' | 'confirm' | 'finished' | 'stopped' | 'error'; caption: string; pending?: Step | null; answer?: string; headline?: string; notes?: string[]; records?: Rec[]; count?: number; limit?: number; stretches?: number; cap?: boolean; started?: number; seconds?: number; trail?: string[]; applied?: Applied[]; voice?: boolean }
 
 export const BRIEF_GOAL = 'Brief me: today\'s plan from the CRM, ranked, with links.';
@@ -150,6 +151,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const [cursor, setCursor] = React.useState<{ x: number; y: number; click: number; ring: DOMRect | null; on: boolean }>({ x: window.innerWidth / 2, y: 80, click: 0, ring: null, on: false });
   const [mic, setMic] = React.useState<'off' | 'on' | 'busy'>('off');
   const [talking, setTalking] = React.useState(false);
+  const [help, setHelp] = React.useState(false);
   const runRef = React.useRef(run);
   const looping = React.useRef(false);
   const recorder = React.useRef<MediaRecorder | null>(null);
@@ -157,9 +159,14 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const audio = React.useRef<HTMLAudioElement | null>(null);
   const bargeIn = React.useRef<(() => void) | null>(null);
   const pressed = React.useRef(0);
+  // Holds back any save the page tries to make during a Jarvis step that was not allowed (see jarvis-fence.ts).
+  const fence = React.useRef(createFence([config.pilotUrl, config.pilotStreamUrl, config.pilotApplyUrl, config.pilotUndoUrl, config.speakUrl, config.transcribeUrl || undefined]));
+  const heldSeen = React.useRef(0);
+  const lastStep = React.useRef<Step | null>(null);
 
   const setRun = React.useCallback((next: Run | null) => {
     runRef.current = next; setRunState(next);
+    fence.current.armed = !!next && ['running', 'confirm'].includes(next.status);
     try { next ? sessionStorage.setItem(RUN_KEY, JSON.stringify(next)) : sessionStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
   }, []);
   const patch = (p: Partial<Run>) => runRef.current && setRun({ ...runRef.current, ...p });
@@ -203,15 +210,32 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   }, [config.voice, config.speakUrl, hush]);
 
   /** Glide the cursor to a control, ring it, then act on it. */
-  const perform = React.useCallback(async (step: Step): Promise<string> => {
+  const perform = React.useCallback(async (step: Step, allowed = false): Promise<string> => {
+    const f = fence.current;
+    installFence(surface().win as Window & typeof globalThis, f);
+    if (allowed) f.passUntil = Number.POSITIVE_INFINITY; else f.actingUntil = Number.POSITIVE_INFINITY;
+    lastStep.current = step;
     try {
       const result = await act(step);
+      installFence(surface().win as Window & typeof globalThis, f);
       const title = surface().doc.title || '';
       return ERROR_TITLE.test(title) ? 'page failed: ' + title.slice(0, 80) : result;
     } catch (e) {
       return 'failed: ' + (e instanceof Error ? e.message : 'unknown error').slice(0, 120);
+    } finally {
+      if (allowed) { f.passUntil = Date.now() + 2500; heldSeen.current = f.held.length; } else f.actingUntil = Date.now() + 2500;
     }
   }, []);
+
+  /** A save the page tried during a step nobody allowed: put that step in front of the person as an Allow. */
+  const heldGate = (step: Step | null): boolean => {
+    const f = fence.current;
+    if (!step || f.held.length <= heldSeen.current) return false;
+    const h = f.held[f.held.length - 1];
+    heldSeen.current = f.held.length;
+    patch({ status: 'confirm', pending: { ...step, gate: 'confirm', why: 'This saves a change (' + h.method + ' ' + h.url + '). Nothing was saved yet.' } });
+    return true;
+  };
 
   const act = async (step: Step): Promise<string> => {
     const a = step.action;
@@ -268,6 +292,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
     try {
       while (runRef.current?.status === 'running') {
         const current = runRef.current;
+        if (heldGate(lastStep.current)) break; // a save held after the last step (an autosave, a debounce)
         let step: Step;
         try {
           patch({ caption: current.done.length ? 'Thinking about the next step' : 'Looking through your CRM' });
@@ -287,6 +312,20 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         if (runRef.current?.status !== 'running') break;
         const merged = [...(runRef.current?.records || []), ...(step.records || [])].filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i).slice(-60);
         patch({ caption: step.say, notes: step.notes || current.notes, records: merged, count: step.step, limit: step.limit || current.limit });
+        if (step.action.type === 'done' && step.open?.length) {
+          // Open each record in turn without a model turn per record, and stay on the last one.
+          for (const [i, url] of step.open.entries()) {
+            if (runRef.current?.status !== 'running') break;
+            patch({ caption: 'Opening ' + (i + 1) + ' of ' + step.open.length });
+            const s = surface();
+            const loaded = s.frame ? new Promise((r) => { s.frame!.addEventListener('load', r, { once: true }); setTimeout(r, 6000); }) : null;
+            if (!stageTo(url)) break;
+            setCursor((c) => ({ ...c, on: true, ring: null }));
+            await (loaded || new Promise((r) => { const f = document.getElementById('ws-stage'); f ? f.addEventListener('load', r, { once: true }) : r(null); setTimeout(r, 6000); }));
+            await wait(i === step.open.length - 1 ? 150 : 350);
+          }
+          if (runRef.current?.status !== 'running') break;
+        }
         if (step.action.type === 'done' || step.action.type === 'ask') {
           const seconds = runRef.current?.started ? Math.round((Date.now() - runRef.current.started) / 100) / 10 : undefined;
           patch({ status: 'finished', answer: step.action.text || step.say, headline: step.speak, caption: step.action.type === 'ask' ? 'Needs you' : 'Done', cap: !!step.cap, seconds });
@@ -303,12 +342,21 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
           break;
         }
         const result = await perform(step);
+        if (heldGate(step)) break;
         patch({ done: [...(runRef.current?.done || []), { action: step.action, result }] });
       }
     } finally { looping.current = false; }
   }, [config.pilotUrl, perform, speak]);
 
   React.useEffect(() => { if (run?.status === 'running') { const t = setTimeout(loop, 600); return () => clearTimeout(t); } return undefined; }, []); // resume after a reload
+  React.useEffect(() => {
+    // Keep the fence on this page and on whatever CRM page is staged in the frame (it reloads as Jarvis moves).
+    fence.current.armed = !!runRef.current && ['running', 'confirm'].includes(runRef.current.status);
+    const put = () => { installFence(window as Window & typeof globalThis, fence.current); try { installFence(surface().win as Window & typeof globalThis, fence.current); } catch { /* frame not ready */ } };
+    put();
+    const t = window.setInterval(put, 400);
+    return () => window.clearInterval(t);
+  }, []);
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && runRef.current && ['running', 'confirm'].includes(runRef.current.status)) stop(); };
     window.addEventListener('keydown', key);
@@ -317,7 +365,9 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
 
   const start = (text: string, voice = false) => {
     const g = text.trim();
+    if (/^(help|\?|how (do i|to|can i) use (you|jarvis|this)\??|what can (you|jarvis) do\??)$/i.test(g)) { setGoal(''); setHelp(true); return; }
     if (!g || !config.aiReady) return;
+    setHelp(false);
     hush();
     setGoal('');
     setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null, notes: [], records: [], count: 0, stretches: 0, started: Date.now(), trail: [], applied: [], voice });
@@ -339,7 +389,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
       loop();
       return;
     }
-    const result = await perform(step);
+    const result = await perform(step, true);
     patch({ done: [...(runRef.current?.done || []), { action: step.action, result: result + ' (allowed by the user)' }] });
     loop();
   };
@@ -354,6 +404,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const deny = () => {
     const step = runRef.current?.pending;
     if (!step) return;
+    heldSeen.current = fence.current.held.length; lastStep.current = null;
     patch({ status: 'running', pending: null, done: [...(runRef.current?.done || []), { action: step.action, result: 'the user said no; do not try this again' }] });
     loop();
   };
@@ -430,8 +481,24 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         {!active && config.aiReady ? <button type="button" className="ws-pilot-btn" onClick={() => start(BRIEF_GOAL)} title="Brief me: today's plan" aria-label="Brief me"><ListChecks size={15} /></button> : null}
         {talking ? <button type="button" className="ws-pilot-btn is-stop" onClick={hush} title="Stop talking" aria-label="Stop talking"><Square size={11} /></button> : null}
         {active ? <button type="button" className="ws-pilot-btn is-stop" onClick={stop} title="Stop (Esc)" aria-label="Stop Jarvis"><Square size={13} /></button> : null}
+        {!active ? <button type="button" className={'ws-pilot-btn' + (help ? ' is-on' : '')} onClick={() => setHelp((h) => !h)} title="How to use Jarvis" aria-label="How to use Jarvis" aria-expanded={help}><HelpCircle size={15} /></button> : null}
         {!active ? <button type="button" className="ws-pilot-btn" onClick={openChat} title="Open the chat" aria-label="Open the Jarvis chat"><MessageSquare size={15} /></button> : null}
       </div>
+
+      {help && !active ? (
+        <div className="ws-pilot-sheet ws-pilot-help" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="dialog" aria-label="How to use Jarvis">
+          <p className="ws-pilot-headline">How to use Jarvis</p>
+          <dl>
+            <dt>Ask</dt><dd>Type or say what you want, the way you would ask a person: “Which board has the most overdue tasks?”, “Open my biggest deal”, “Show the tax-forfeit-2027 leads”, “Find the 5 best leads and open each one”.</dd>
+            <dt><Mic size={13} /> Talk</dt><dd>Tap the mic, speak, and pause or tap again to send. Or hold it while you talk and let go. Jarvis says the short answer out loud; the full answer and links stay on screen. Start talking to interrupt him.</dd>
+            <dt><ListChecks size={13} /> Brief me</dt><dd>Today’s plan from your CRM, ranked: deadlines, emails waiting on a reply, overdue tasks by board, quiet deals, each with a link.</dd>
+            <dt>Changes</dt><dd>He can add a note, create or complete a task, move a deal’s stage and set a follow-up. He shows exactly what will change first. <b>Allow once</b> makes it, <b>Don’t</b> leaves everything as it was, and <b>Undo</b> appears after, to put it back. Anything that saves, sends, deletes or spends waits for your Allow.</dd>
+            <dt>Never</dt><dd>He does not send emails or texts, call anyone, import, delete or buy anything.</dd>
+            <dt><Square size={11} /> Stop</dt><dd>The stop button or Esc ends a run at once. The small square stops him talking.</dd>
+          </dl>
+          <div><span className="ws-pilot-goal">Ask “help” any time to see this again.</span><button type="button" className="ws-btn is-ghost is-sm" onClick={() => setHelp(false)} aria-label="Close help"><X size={13} /></button></div>
+        </div>
+      ) : null}
 
       {run?.status === 'running' && run.trail?.length ? (
         <ol className="ws-pilot-trail" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} aria-live="polite">{run.trail.map((t, i) => <li key={i}>{t}</li>)}</ol>

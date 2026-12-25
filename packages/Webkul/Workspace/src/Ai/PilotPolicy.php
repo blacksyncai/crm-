@@ -17,6 +17,9 @@ class PilotPolicy
     /** Buttons that keep a change, whether or not they sit in a form (modals save with JavaScript). */
     public const SAVES = '/^\s*(\+\s*)?(save|create|add|update|submit|post|done|complete|finish|mark|move|assign|set|change|confirm|ok|yes|apply|keep|schedule|book|log)\b/i';
 
+    /** Pages that do something just by being opened (sign out, OAuth callbacks, imports, marking read, downloads). */
+    public const NO_OPEN = '#/(logout|login|owner/workspaces/\d+/open|owner/leave|onboarding/(enter|setup)|[^/]+/callback|callback$|notifications/\d+/read|data-transfer/imports/(import|start)/|export(\.csv|-pdf)?(/|$|\?))#';
+
     /**
      * @param  array{type?: string, target?: mixed, text?: mixed, url?: mixed}  $action
      * @param  array<int, array{id: int, tag?: string, role?: string, label?: string, type?: string, href?: string, form?: string}>  $elements
@@ -38,8 +41,8 @@ class PilotPolicy
             if ($host !== null && $host !== request()->getHost()) {
                 return ['gate' => 'blocked', 'why' => 'Jarvis only opens pages inside this CRM.', 'element' => null];
             }
-            if (! str_starts_with($path, '/admin') || preg_match('#/(logout|login|owner/workspaces/\d+/open|owner/leave)#', $path)) {
-                return ['gate' => 'blocked', 'why' => 'Jarvis does not sign in, sign out or switch workspaces.', 'element' => null];
+            if (! str_starts_with($path, '/admin') || preg_match(self::NO_OPEN, $path)) {
+                return ['gate' => 'blocked', 'why' => 'Jarvis does not open pages that act when opened (sign out, switch workspace, imports, downloads).', 'element' => null];
             }
 
             return ['gate' => 'run', 'why' => null, 'element' => null];
@@ -56,9 +59,16 @@ class PilotPolicy
             if (in_array(strtolower((string) ($element['type'] ?? '')), ['password', 'file', 'hidden'], true)) {
                 return ['gate' => 'blocked', 'why' => 'Jarvis never fills in passwords or uploads files.', 'element' => $element];
             }
-            // A dropdown outside any form often saves the moment it changes (a deal's stage, a task's owner).
-            if ($type === 'select' && ($element['form'] ?? '') === '') {
+            // A dropdown outside any form often saves the moment it changes (a deal's stage, a task's owner), and so
+            // does an inline edit; a dropdown inside a form that saves (not a GET filter) can autosave too.
+            if ($type === 'select' && (($element['form'] ?? '') === '' || strtoupper((string) ($element['method'] ?? '')) !== 'GET')) {
                 return ['gate' => 'confirm', 'why' => 'Changing this may save right away.', 'element' => $element];
+            }
+            if ($type === 'type' && ($element['form'] ?? '') === '' && ! in_array(strtolower((string) ($element['type'] ?? '')), ['search', 'text', ''], true)) {
+                return ['gate' => 'confirm', 'why' => 'Changing this may save right away.', 'element' => $element];
+            }
+            if ($type === 'type' && ($element['tag'] ?? '') !== 'input' && ($element['tag'] ?? '') !== 'textarea') {
+                return ['gate' => 'confirm', 'why' => 'This edits the record in place.', 'element' => $element];
             }
 
             return ['gate' => 'run', 'why' => null, 'element' => $element];
@@ -68,6 +78,9 @@ class PilotPolicy
         $href = (string) ($element['href'] ?? '');
         if ($href !== '' && ($host = parse_url($href, PHP_URL_HOST)) && $host !== request()->getHost()) {
             return ['gate' => 'blocked', 'why' => 'That link leaves the CRM.', 'element' => $element];
+        }
+        if ($href !== '' && preg_match(self::NO_OPEN, parse_url($href, PHP_URL_PATH) ?: '')) {
+            return ['gate' => 'blocked', 'why' => 'That link acts when opened (sign out, imports, downloads).', 'element' => $element];
         }
         if (preg_match('#^(tel:|mailto:|sms:)#i', $href)) {
             return ['gate' => 'confirm', 'why' => 'This would start a call or a message.', 'element' => $element];
@@ -86,6 +99,12 @@ class PilotPolicy
         }
         if (($element['tag'] ?? '') !== 'a' && preg_match(self::SAVES, (string) ($element['label'] ?? ''))) {
             return ['gate' => 'confirm', 'why' => 'This saves a change.', 'element' => $element];
+        }
+        // Checkboxes, radios and switches outside a filter form flip a setting or a record (done, pinned, on/off).
+        if (in_array(strtolower((string) ($element['type'] ?? '')), ['checkbox', 'radio'], true) || in_array($element['role'] ?? '', ['switch', 'checkbox', 'radio', 'menuitemcheckbox'], true)) {
+            if (strtoupper((string) ($element['method'] ?? '')) !== 'GET') {
+                return ['gate' => 'confirm', 'why' => 'This switches something on or off.', 'element' => $element];
+            }
         }
 
         return ['gate' => 'run', 'why' => null, 'element' => $element];

@@ -399,3 +399,26 @@ it('steers a change goal to propose_change instead of the form on screen', funct
         ->assertOk()->assertJson(['gate' => 'confirm', 'change' => ['kind' => 'create_task']]);
     Http::assertSent(fn ($r) => str_contains(json_encode($r['messages']), 'Do not open forms'));
 });
+
+it('opens several records in one finish, dropping any page that acts when opened', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['headline' => 'Opened the 3 best.', 'answer' => 'The 3 best leads are open.',
+        'open' => ['/admin/workspace/leads/1', '/admin/workspace/leads/2', '/admin/logout', 'https://evil.example/x', '/admin/workspace/leads/2', '/admin/workspace/leads/3']]]]))]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Find the 3 best leads and open each one', 'page' => pilotPage()])
+        ->assertOk()->assertJson(['action' => ['type' => 'done'], 'open' => ['/admin/workspace/leads/1', '/admin/workspace/leads/2', '/admin/workspace/leads/3']]);
+});
+
+it('never lets Jarvis open pages that act when opened', function () {
+    foreach (['/admin/logout', '/admin/workspace/notifications/4/read', '/admin/settings/data-transfer/imports/start/2', '/admin/workspace/mailboxes/google/callback', '/admin/workspace/leads/export.csv', '/admin/workspace/onboarding/enter'] as $url) {
+        expect(PilotPolicy::check(['type' => 'navigate', 'url' => $url], [])['gate'])->toBe('blocked');
+    }
+    expect(PilotPolicy::check(['type' => 'navigate', 'url' => '/admin/workspace/leads?tag=x'], [])['gate'])->toBe('run')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 1], [['id' => 1, 'tag' => 'input', 'type' => 'checkbox', 'label' => 'Done', 'form' => '', 'method' => '']])['gate'])->toBe('confirm')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 1], [['id' => 1, 'tag' => 'div', 'role' => 'switch', 'label' => 'Notifications', 'form' => '', 'method' => '']])['gate'])->toBe('confirm')
+        ->and(PilotPolicy::check(['type' => 'type', 'target' => 1, 'text' => 'x'], [['id' => 1, 'tag' => 'div', 'label' => 'Deal title', 'form' => '', 'method' => '']])['gate'])->toBe('confirm');
+});
+
+it('lists how to use Jarvis in the shortcuts help', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index'))->assertOk()->assertSee('How to use Jarvis');
+});

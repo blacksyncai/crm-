@@ -168,6 +168,7 @@ class Lead extends Model implements LeadContract
 
         $rottenDate = $this->created_at->addDays($this->pipeline->rotten_days);
 
-        return $rottenDate->diffInDays(Carbon::now(), false);
+        // Whole days: Carbon 3 returns a fraction ("83.62 Days").
+        return (int) $rottenDate->diffInDays(Carbon::now(), false);
     }
 }

@@ -10,15 +10,15 @@
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },
-  "_measure-NOfVF9V1.js": {
-    "file": "assets/measure-NOfVF9V1.js",
+  "_measure-DqftSRCN.js": {
+    "file": "assets/measure-DqftSRCN.js",
     "name": "measure",
     "imports": [
-      "_message-square-CL6trW4J.js"
+      "_message-square-DiqlpLOg.js"
     ]
   },
-  "_message-square-CL6trW4J.js": {
-    "file": "assets/message-square-CL6trW4J.js",
+  "_message-square-DiqlpLOg.js": {
+    "file": "assets/message-square-DiqlpLOg.js",
     "name": "message-square",
     "imports": [
       "_index-Bk8vT4bD.js",
@@ -29,11 +29,11 @@
       "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs"
     ]
   },
-  "_motion-value-DteIcILS.js": {
-    "file": "assets/motion-value-DteIcILS.js",
+  "_motion-value-Cx1_EY9G.js": {
+    "file": "assets/motion-value-Cx1_EY9G.js",
     "name": "motion-value",
     "imports": [
-      "_message-square-CL6trW4J.js"
+      "_message-square-DiqlpLOg.js"
     ]
   },
   "_sparkles-C9WB7rYR.js": {
@@ -58,34 +58,34 @@
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs": {
-    "file": "assets/drag-measure-BwJZUXFb.js",
+    "file": "assets/drag-measure-DQHFiqZr.js",
     "name": "drag-measure",
     "src": "node_modules/framer-motion/dist/es/motion/features/drag-measure.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_message-square-CL6trW4J.js",
-      "_motion-value-DteIcILS.js",
-      "_measure-NOfVF9V1.js",
+      "_message-square-DiqlpLOg.js",
+      "_motion-value-Cx1_EY9G.js",
+      "_measure-DqftSRCN.js",
       "_index-Bk8vT4bD.js",
       "__commonjsHelpers-CqkleIqs.js",
       "_x-iMidCKxc.js"
     ]
   },
   "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs": {
-    "file": "assets/layout-fetched-DbbRzJW0.js",
+    "file": "assets/layout-fetched-pq2Ln8lR.js",
     "name": "layout-fetched",
     "src": "node_modules/framer-motion/dist/es/motion/features/layout-fetched.mjs",
     "isDynamicEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "_message-square-CL6trW4J.js",
-      "_measure-NOfVF9V1.js",
+      "_message-square-DiqlpLOg.js",
+      "_measure-DqftSRCN.js",
       "__commonjsHelpers-CqkleIqs.js",
       "_x-iMidCKxc.js"
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-Co4Gxarv.css",
+    "file": "assets/dashboard-Ck5L_wA5.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -95,13 +95,13 @@
     "isEntry": true
   },
   "resources/js/agent-dock.tsx": {
-    "file": "assets/agent-dock-DX79bN4G.js",
+    "file": "assets/agent-dock-pjjeQQdt.js",
     "name": "agent-dock",
     "src": "resources/js/agent-dock.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
-      "_message-square-CL6trW4J.js",
+      "_message-square-DiqlpLOg.js",
       "_sparkles-C9WB7rYR.js",
       "_x-iMidCKxc.js",
       "__commonjsHelpers-CqkleIqs.js"
@@ -114,16 +114,16 @@
     "isEntry": true
   },
   "resources/js/dashboard.tsx": {
-    "file": "assets/dashboard-053PjKdP.js",
+    "file": "assets/dashboard-DIHuU6fF.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
       "_utils-Cllhpv4o.js",
-      "_message-square-CL6trW4J.js",
+      "_message-square-DiqlpLOg.js",
       "_x-iMidCKxc.js",
-      "_motion-value-DteIcILS.js",
+      "_motion-value-Cx1_EY9G.js",
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },
