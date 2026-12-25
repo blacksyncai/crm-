@@ -325,3 +325,24 @@ it('puts the stream, Allow and Undo endpoints in the layout', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.leads.index'))->assertOk()
         ->assertSee('pilotStreamUrl', false)->assertSee('pilotApplyUrl', false)->assertSee('pilotUndoUrl', false);
 });
+
+it('stops going in circles on screen and answers', function () {
+    pilotAi();
+    $a = ['action' => ['type' => 'navigate', 'url' => '/admin/workspace?view=needs_reply'], 'result' => 'opened'];
+    $b = ['action' => ['type' => 'click', 'target' => 22], 'result' => 'clicked, page changed'];
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['headline' => '3 emails need a reply.', 'answer' => '3 emails need a reply.']]]))]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Show emails that need a reply', 'page' => pilotPage(), 'done' => [$a, $b, $a, $b, $a, $b]])
+        ->assertOk()->assertJson(['action' => ['type' => 'done']]);
+    Http::assertSent(fn ($r) => ! collect($r['tools'] ?? [])->contains(fn ($t) => $t['function']['name'] === 'screen_action')
+        && str_contains(json_encode($r['messages']), 'going in circles'));
+});
+
+it('will not reopen the page it is already on', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['screen_action', ['type' => 'navigate', 'url' => '/admin/workspace/leads?stage=1', 'say' => 'Opening leads']]]))
+        ->push(pilotTurn([['finish', ['headline' => 'Here are your leads.', 'answer' => 'Here are your leads.']]]))]);
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Show my leads', 'page' => pilotPage()])
+        ->assertOk()->assertJson(['action' => ['type' => 'done', 'text' => 'Here are your leads.']]);
+});

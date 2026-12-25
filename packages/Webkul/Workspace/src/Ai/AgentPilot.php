@@ -64,6 +64,8 @@ class AgentPilot
         $recent = array_slice($done, -12);
         $history = collect($recent)->map(fn ($d, $i) => ($step - count($recent) + $i).'. '.json_encode($d['action'] ?? [], JSON_UNESCAPED_SLASHES).' → '.mb_substr((string) ($d['result'] ?? 'ok'), 0, 200))->implode("\n");
         $stuck = count($recent) >= 3 && count(array_unique(array_map(fn ($d) => json_encode($d['action'] ?? []), array_slice($recent, -3)))) === 1;
+        // Going back and forth between the same two or three things (open the view, click its tab, open it again...).
+        $circling = count($recent) >= 6 && count(array_unique(array_map(fn ($d) => json_encode($d['action'] ?? []), array_slice($recent, -6)))) <= 3;
         $failed = collect(array_slice($recent, -2))->filter(fn ($d) => preg_match('/^(failed|control not found|no such option|refused|page failed)/', (string) ($d['result'] ?? '')))->count();
 
         $messages = [
@@ -80,13 +82,16 @@ class AgentPilot
                 'You never send emails or texts, call, import, delete or spend. Clicking buttons that send, delete or save waits for the user\'s Allow; do that only when it is clearly the goal.',
                 'finish.headline is what you say out loud: one short sentence with the key fact. finish.answer is the full answer shown on screen.',
                 'When a step failed, try another way (search, another link, navigate) instead of repeating it.',
+                'Once the page shows what the goal asked to see, finish right away; never open the page you are already on again.',
             ])],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
-                ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
+                ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
+                .($circling ? "\n\nYou are going in circles on screen. The page already shows what it can. Finish now: answer from what is on the page and the lookups." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
                 ."\n\nPage now: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\nVisible text (start):\n"
                 .mb_substr((string) ($page['text'] ?? ''), 0, 2500)."\n\nControls:\n{$list}"],
         ];
-        $tools = array_merge($this->brain->lookupTools(), $this->screenTools(), [$this->writes->tool()]);
+        $screen = $circling ? array_slice($this->screenTools(), 1) : $this->screenTools();
+        $tools = array_merge($this->brain->lookupTools(), $screen, [$this->writes->tool()]);
         $model = ['model' => config('workspace.ai.pilot_model') ?: null];
         $looked = [];
         $pushed = [];
@@ -184,6 +189,18 @@ class AgentPilot
 
                     continue;
                 }
+                // Opening the page that is already open changes nothing.
+                if ($action['type'] === 'navigate' && $this->samePage($action['url'], (string) ($page['path'] ?? ''))) {
+                    if (isset($pushed['here'])) {
+                        break;
+                    }
+                    $pushed['here'] = true;
+                    $shown = true;
+                    $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
+                    $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'You are already on that page. If it shows what the goal asks, call finish now with what it shows (and the lookups); otherwise do something else.'];
+
+                    continue;
+                }
                 $check = PilotPolicy::check($action, $elements);
                 Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'action' => $action, 'gate' => $check['gate'], 'lookups' => $looked, 'ms' => $timings]);
 
@@ -227,6 +244,21 @@ class AgentPilot
     protected function timed(float $started, array $turns): array
     {
         return ['ms' => (int) round((microtime(true) - $started) * 1000), 'turns_ms' => $turns];
+    }
+
+    /** The same CRM page, whatever the order of its query string or the stage flag. */
+    protected function samePage(string $url, string $path): bool
+    {
+        $norm = function (string $u) {
+            $parts = parse_url($u) ?: [];
+            parse_str($parts['query'] ?? '', $query);
+            unset($query['stage']);
+            ksort($query);
+
+            return rtrim($parts['path'] ?? '', '/').'?'.http_build_query($query);
+        };
+
+        return $path !== '' && $norm($url) === $norm($path);
     }
 
     protected function firstSentence(string $text): string
