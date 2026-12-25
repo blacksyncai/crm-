@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Webkul\Workspace\RealEstate\BuyerFinder;
+use Webkul\Workspace\RealEstate\Estates\WholesaleCommand;
 use Webkul\Workspace\RealEstate\PropertySearch;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
@@ -55,6 +56,7 @@ class WholesaleController extends Controller
 
         return view('workspace::real-estate.wholesale', [
             'pipeline' => $pipeline, 'stages' => $stages, 'deals' => $board,
+            'command' => rescue(fn () => WholesaleCommand::summary($this->authorizedUserIds()), null),
             'totals' => [
                 'open' => $board->whereNotIn('stage_code', ['won', 'lost'])->count(),
                 'pending_fees' => $fees($board->filter(fn ($d) => in_array(mb_strtolower($d->stage), ['under contract', 'dispositions', 'assigned'], true))),

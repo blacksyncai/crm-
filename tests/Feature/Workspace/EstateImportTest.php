@@ -5,9 +5,11 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Webkul\Workspace\RealEstate\Estates\EstateFile;
 use Webkul\Workspace\RealEstate\Estates\EstateListImporter;
+use Webkul\Workspace\RealEstate\Estates\WholesaleCommand;
 use Webkul\Workspace\RealEstate\Pipelines;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Providers\WayneCountyAssessor;
+use Webkul\Workspace\RealEstate\Wholesaling;
 
 uses(DatabaseTransactions::class);
 
@@ -100,4 +102,23 @@ it('matches county rows by parcel in any format, and by address only when one pa
     expect($a->find('Allen Park', '99-023-03-0356-002', 'nowhere')['apn'])->toBe('99 023 03 0356 002')
         ->and($a->find('Allen Park', null, '15582 Fixturemoor St')['sqft'])->toBe(1152)
         ->and($a->find('Allen Park', null, '1 Nowhere'))->toBeNull();
+});
+
+it('ranks wholesale leads for calling with reasons and shows the command center', function () {
+    [$dir, $list] = estateFixtures();
+    (new EstateListImporter(app(PropertyStore::class), new WayneCountyAssessor($dir)))->run($list, true, getDefaultAdmin());
+    Carbon::setTestNow('2027-03-10 09:00:00');
+
+    $c = WholesaleCommand::summary();
+    $mine = $c['ranked']->filter(fn ($d) => str_contains((string) $d->address_line, 'Fixture'))->values();
+    expect($mine)->toHaveCount(2)->and($mine[0]->address_line)->toBe('6625 Fixturewood')
+        ->and(collect($mine[0]->reasons)->pluck('why'))->toContain('Heir named', 'No mortgage listed', 'Not contacted yet', '21 days to deadline', 'Check title')
+        ->and($c['deadline_days'])->toBeLessThanOrEqual(21);
+
+    Wholesaling::forget();
+    Wholesaling::setEnabled(true, getDefaultAdmin()->id);
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.real_estate.wholesale'))->assertOk()
+        ->assertSee('Call these first')->assertSee('Next redemption deadline')->assertSee('Check title first');
+    Wholesaling::forget();
+    Carbon::setTestNow();
 });

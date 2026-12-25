@@ -8,7 +8,7 @@
 <div class="ws-page-head">
     <div class="ws-page-title-row">
         <div>
-            <h1 class="ws-page-title">Wholesale deals</h1>
+            <h1 class="ws-page-title">Wholesale command center</h1>
             <p class="ws-muted" style="margin:4px 0 0">Contracts, due diligence, and the cash buyers who fit each deal in Dispositions. Nothing is sent from here: deal blasts become drafts for you to review.</p>
         </div>
     </div>
@@ -26,6 +26,7 @@
         @endif
     </section>
 @else
+    @if (! empty($command))@include('workspace::real-estate._command')@endif
     <div class="re-ws-stats">
         <div><span>Open deals</span><strong>{{ $totals['open'] }}</strong></div>
         <div><span>Fees under contract</span><strong>{{ $money($totals['pending_fees']) }}</strong><small>Under contract, Dispositions, Assigned</small></div>
