@@ -66,12 +66,28 @@ async function start() {
     connecting(true);
     step('account');
     try {
-      const token = await clerk.session.getToken();
-      const response = await fetch(config.exchangeUrl, {
-        method: 'POST',
-        headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content || ''},
-        body: JSON.stringify({token}),
-      });
+      const exchange = async (fresh: boolean) => {
+        const token = await clerk.session!.getToken(fresh ? {skipCache: true} : undefined);
+        return fetch(config.exchangeUrl, {
+          method: 'POST',
+          headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content || ''},
+          body: JSON.stringify({token}),
+        });
+      };
+      let response = await exchange(false);
+      // Right after sign-up Clerk can take a moment to activate the new session: try once more with a fresh token.
+      if (response.status === 401) {
+        const first = await response.clone().json().catch(() => ({}));
+        if (first.reason && first.reason !== 'application_mismatch') {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          response = await exchange(true);
+        }
+      }
+      // An expired page token (a long sign-up form) is fixed by reloading the page, not by signing in again.
+      if (response.status === 419) {
+        window.location.reload();
+        return;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'We could not find a workspace for this account.');
       step('open');

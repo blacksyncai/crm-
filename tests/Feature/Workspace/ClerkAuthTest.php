@@ -251,3 +251,15 @@ it('rejects pending provider sessions with an actionable setup message and no CR
     test()->assertGuest('user');
     expect(DB::table('workspace_clerk_identities')->count())->toBe(0);
 });
+
+it('accepts a fresh sign-up token when Clerk\'s clock runs a few seconds ahead of the server', function () {
+    $user = getDefaultAdmin();
+    $token = clerkFixture($user->email, ['iat' => time() + 3, 'nbf' => time() + 3]);
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertOk();
+    test()->assertAuthenticatedAs($user, 'user');
+});
+
+it('still rejects a token issued well in the future', function () {
+    $token = clerkFixture(getDefaultAdmin()->email, ['iat' => time() + 600, 'nbf' => time() + 600]);
+    test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertUnauthorized();
+});

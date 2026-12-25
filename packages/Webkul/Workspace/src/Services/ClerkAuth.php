@@ -87,7 +87,15 @@ class ClerkAuth
             $jwks = Cache::remember($cacheKey, 3600, $fetch);
         }
         $keys = JWK::parseKeySet(['keys' => array_values(array_filter($jwks['keys'], fn ($key) => ($key['kty'] ?? '') === 'RSA' && (! isset($key['alg']) || $key['alg'] === 'RS256')))], 'RS256');
-        $claims = (array) JWT::decode($token, $keys);
+        // Allow for a little clock difference with Clerk: a token used the instant it is minted (right after sign-up)
+        // can otherwise look issued "in the future". Expiry is still checked strictly below.
+        $leeway = JWT::$leeway;
+        JWT::$leeway = 60;
+        try {
+            $claims = (array) JWT::decode($token, $keys);
+        } finally {
+            JWT::$leeway = $leeway;
+        }
         $origin = rtrim((string) config('app.url'), '/');
         abort_unless(($claims['iss'] ?? '') === $issuer && ($claims['azp'] ?? '') === $origin, 401, 'Clerk session belongs to a different application.');
         abort_unless(isset($claims['exp'], $claims['sub'], $claims['sid']) && is_numeric($claims['exp']) && $claims['exp'] > time() && preg_match('/^user_[A-Za-z0-9]+$/', $claims['sub']) && preg_match('/^sess_[A-Za-z0-9]+$/', $claims['sid']), 401, 'Invalid Clerk session.');
