@@ -85,7 +85,7 @@
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-DVZiWPUz.css",
+    "file": "assets/dashboard-C4dSiVHG.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -95,7 +95,7 @@
     "isEntry": true
   },
   "resources/js/agent-dock.tsx": {
-    "file": "assets/agent-dock-B8Ur_HtL.js",
+    "file": "assets/agent-dock-BBO_VJyO.js",
     "name": "agent-dock",
     "src": "resources/js/agent-dock.tsx",
     "isEntry": true,

@@ -1042,3 +1042,7 @@ p.ws-callout{display:block}
 .ws-staged .ws-pilot,.ws-embedded .ws-pilot{display:none}
 @media (max-width:640px){.ws-pilot{top:auto;bottom:84px;min-width:0;width:calc(100vw - 24px)}.ws-pilot-sheet{top:auto;bottom:140px}}
 @media (prefers-reduced-motion:reduce){.ws-pilot-cursor,.ws-pilot-ring{transition:none}.ws-pilot-orb{animation:none}}
+.ws-pilot-answer{white-space:pre-line;max-height:40vh;overflow:auto}
+.ws-pilot-links{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px;max-height:30vh;overflow:auto}
+.ws-pilot-links li{display:flex;flex-direction:column;padding:6px 8px;border-radius:10px;background:#f5f5f4}
+.ws-pilot-links a{font-weight:600;color:#4338ca;text-decoration:none}.ws-pilot-links a:hover{text-decoration:underline}.ws-pilot-links small{color:#78716c;font-size:11px}

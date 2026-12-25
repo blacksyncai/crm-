@@ -11,6 +11,8 @@ use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Contact\Models\Organization;
 use Webkul\Workspace\Platform\Timezones;
+use Webkul\Workspace\RealEstate\Estates\WholesaleCommand;
+use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Services\LeadInsights;
 use Webkul\Workspace\Services\StageAdvisor;
 use Webkul\Workspace\Services\TaskBoard;
@@ -278,8 +280,14 @@ class AgentBrain
             ]),
             $fn('list_tasks', 'Open tasks, calls and meetings (with task ids), or ones done recently.', [
                 'scope' => $str('Default open', ['overdue', 'today', 'next_7_days', 'open', 'done_recently']),
+                'board' => $str('Only tasks on this task board (name contains, e.g. "Admin work")'),
                 'lead_id' => $int('Only this lead\'s'), 'everyone' => ['type' => 'boolean', 'description' => 'Include teammates\' tasks the person can see'], 'limit' => $int('Default 15'),
             ]),
+            $fn('stage_changes', 'Deals that moved stage recently: from which stage to which, when, and who owns the deal. Newest first.', ['days' => $int('Default 7'), 'limit' => $int('Default 20, max 40')]),
+            Wholesaling::enabled() ? $fn('wholesale_leads', 'Wholesale (property) leads ranked for calling: days to the redemption deadline, county value, free and clear (no mortgage named), phone on file, heirs, title check flag, priority score and the reasons for it. Equity is not known exactly: free and clear plus the county value is the best guide.', [
+                'sort' => $str('Default priority', ['priority', 'deadline', 'value']), 'limit' => $int('Default 10, max 45'), 'free_and_clear_only' => ['type' => 'boolean', 'description' => 'Only ones with no mortgage named'],
+            ]) : null,
+            $fn('task_boards', 'The task boards (for example Admin work, Client work) with how many open, overdue and done tasks each has.', []),
             $fn('recent_activity', 'Calls, notes, meetings, tasks and emails logged recently across the CRM, newest first.', ['days' => $int('Default 7'), 'type' => $str('Only this type', ['call', 'note', 'meeting', 'task', 'email']), 'limit' => $int('Default 20')]),
             $fn('crm_report', 'Ready-made numbers: pipeline by stage, won deals, calls logged, new leads.', ['report' => $str('Which report', ['pipeline', 'won', 'calls', 'new_leads', 'closing_soon', 'overdue']), 'days' => $int('Period in days, default 7')], ['report']),
             $fn('propose_change', 'Prepare a change as a card the person checks and confirms. Actions: create_lead (values: name, contact_name, email, phone, deal_title, value), update_lead (lead_id; name, status), create_contact (lead_id; contact_name, email, phone, job_title), update_contact (lead_id; contact_name, email, phone, job_title), add_note (lead_id; note), log_call (lead_id; contact_name, summary, direction inbound|outbound), create_deal (lead_id; deal_title, value, close_date, contact_name), update_deal (lead_id; deal_title, stage, value, close_date), schedule_follow_up (lead_id when the lead exists; for a lead created in the same request, no lead_id and values.lead_name = its exact name; kind task|call|meeting, title, date YYYY-MM-DD, time HH:MM), update_task (task_id; date, time, done yes|no; lead_id optional), create_pipeline (values: name, stages as a list in order without Won/Lost, won, lost, make_default yes|no; admins only).', [
@@ -315,6 +323,9 @@ class AgentBrain
                 'find_deals' => $this->findDeals($args),
                 'list_tasks' => $this->listTasks($args),
                 'recent_activity' => $this->recentActivity($args),
+                'stage_changes' => $this->stageChanges($args),
+                'wholesale_leads' => $this->wholesaleLeads($args),
+                'task_boards' => $this->taskBoards(),
                 'crm_report' => $this->report($args),
                 'propose_change' => $this->propose($args),
                 'draft_email' => $this->draft((int) ($args['lead_id'] ?? 0), (string) ($args['instruction'] ?? '')),
@@ -525,7 +536,10 @@ class AgentBrain
             ->leftJoin('workspace_organization_activities as oa', 'oa.activity_id', '=', 'act.id')->leftJoin('organizations as o', 'o.id', '=', 'oa.organization_id')
             ->leftJoin('users as u', 'u.id', '=', 'act.user_id')
             ->when($lead, fn ($q) => $q->where('oa.organization_id', $lead->id))
-            ->when(! $lead && empty($a['everyone']), fn ($q) => $q->where('act.user_id', $this->user->id))
+            ->leftJoin('workspace_task_states as ts', 'ts.activity_id', '=', 'act.id')->leftJoin('workspace_task_pipelines as tp', 'tp.id', '=', 'ts.pipeline_id')
+            ->when(! empty($a['board']), fn ($q) => $q->where('tp.name', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $a['board']).'%'))
+            ->when(! $lead && empty($a['everyone']) && empty($a['board']), fn ($q) => $q->where('act.user_id', $this->user->id))
+            ->when(! $lead && ! empty($a['board']) && $this->owners !== null, fn ($q) => $q->whereIn('act.user_id', $this->owners))
             ->when(! $lead && ! empty($a['everyone']) && $this->owners !== null, fn ($q) => $q->whereIn('act.user_id', $this->owners));
         match ($scope) {
             'overdue' => $q->where('act.is_done', 0)->where('act.schedule_from', '<', now()),
@@ -535,7 +549,7 @@ class AgentBrain
             default => $q->where('act.is_done', 0),
         };
         $rows = $q->orderByRaw('act.schedule_from IS NULL, act.schedule_from')->limit(max(1, min(30, (int) ($a['limit'] ?? 15))))
-            ->get(['act.id', 'act.title', 'act.type', 'act.schedule_from', 'act.is_done', 'o.id as lead_id', 'o.name as company', 'u.name as owner']);
+            ->get(['act.id', 'act.title', 'act.type', 'act.schedule_from', 'act.is_done', 'o.id as lead_id', 'o.name as company', 'u.name as owner', 'tp.name as board', 'ts.stage as board_stage', 'ts.priority']);
 
         foreach ($rows as $r) {
             if ($r->title) {
@@ -543,7 +557,97 @@ class AgentBrain
             }
         }
 
-        return ['tasks' => $rows->map(fn ($r) => array_filter(['task_id' => $r->id, 'title' => $r->title, 'type' => $r->type === TaskBoard::TYPE ? 'task' : $r->type, 'due' => $r->schedule_from, 'lead_id' => $r->lead_id, 'company' => $r->company, 'owner' => $r->owner]))->all()];
+        return ['tasks' => $rows->map(fn ($r) => array_filter(['task_id' => $r->id, 'title' => $r->title, 'type' => $r->type === TaskBoard::TYPE ? 'task' : $r->type, 'due' => $r->schedule_from, 'lead_id' => $r->lead_id, 'company' => $r->company, 'owner' => $r->owner,
+            'board' => $r->board, 'board_stage' => $r->board_stage, 'priority' => $r->priority !== 'normal' ? $r->priority : null]))->all(), 'tasks_page' => route('admin.workspace.tasks.index')];
+    }
+
+    protected function stageChanges(array $a): array
+    {
+        $this->steps[] = 'Checked which deals moved stage';
+        $days = max(1, min(90, (int) ($a['days'] ?? 7)));
+        $rows = DB::table('activities as act')->join('lead_activities as la', 'la.activity_id', '=', 'act.id')->join('leads', 'leads.id', '=', 'la.lead_id')
+            ->leftJoin('persons as p', 'p.id', '=', 'leads.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
+            ->leftJoin('lead_pipelines as pl', 'pl.id', '=', 'leads.lead_pipeline_id')->leftJoin('users as u', 'u.id', '=', 'leads.user_id')
+            ->where('act.type', 'system')->where('act.additional', 'like', '%"attribute":"Stage"%')->where('act.created_at', '>=', now()->subDays($days))
+            ->when($this->owners !== null, fn ($q) => $q->whereIn('leads.user_id', $this->owners))
+            ->orderByDesc('act.created_at')->limit(max(1, min(40, (int) ($a['limit'] ?? 20))))
+            ->get(['act.additional', 'act.created_at', 'leads.id', 'leads.title', 'leads.lead_value', 'o.id as lead_id', 'o.name as company', 'pl.name as pipeline', 'u.name as owner']);
+        $changes = $rows->map(function ($r) {
+            $d = json_decode((string) $r->additional, true) ?: [];
+            $from = $d['old']['label'] ?? null;
+            $to = $d['new']['label'] ?? null;
+            $this->see('deal', $r->id, $r->title, route('admin.leads.view', $r->id), $r->company, ($from ? $from.' → ' : 'Started in ').$to);
+
+            return array_filter(['deal_id' => $r->id, 'title' => $r->title, 'company' => $r->company, 'lead_id' => $r->lead_id, 'pipeline' => $r->pipeline, 'from' => $from ?: 'new deal', 'to' => $to,
+                'when' => Carbon::parse($r->created_at)->toDateTimeString(), 'value' => (float) $r->lead_value ?: null, 'owner' => $r->owner, 'url' => route('admin.leads.view', $r->id)]);
+        })->filter(fn ($c) => ($c['from'] ?? '') !== ($c['to'] ?? ''))->values();
+
+        return ['days' => $days, 'moved' => $changes->where('from', '!=', 'new deal')->count(), 'created' => $changes->where('from', 'new deal')->count(), 'changes' => $changes->all()];
+    }
+
+    protected function wholesaleLeads(array $a): array
+    {
+        $this->steps[] = 'Ranked the wholesale leads';
+        $summary = WholesaleCommand::summary($this->owners);
+        if (! $summary) {
+            return ['error' => 'Wholesaling has no pipeline in this workspace.'];
+        }
+        $rows = collect($summary['ranked'])->when(! empty($a['free_and_clear_only']), fn ($c) => $c->where('free_and_clear', true));
+        $rows = match ($a['sort'] ?? 'priority') {
+            'deadline' => $rows->sortBy(fn ($d) => $d->days ?? 99999),
+            'value' => $rows->sortByDesc(fn ($d) => (int) $d->est_value),
+            default => $rows,
+        };
+
+        return ['open' => $summary['open'], 'next_deadline' => $summary['next_deadline']?->toDateString(), 'not_contacted' => $summary['never_touched'], 'without_phone' => $summary['no_phone'],
+            'leads' => $rows->take(max(1, min(45, (int) ($a['limit'] ?? 10))))->values()->map(function ($d) {
+                $url = $d->organization_id ? route('admin.workspace.leads.view', $d->organization_id) : route('admin.leads.view', $d->id);
+                $this->see('lead', (int) ($d->organization_id ?: $d->id), $d->title, $url, null, trim(($d->days !== null ? $d->days.' days to redeem' : '').($d->est_value ? ' · county value $'.number_format((float) $d->est_value) : ''), ' ·'));
+
+                return array_filter(['deal_id' => $d->id, 'lead_id' => $d->organization_id, 'property' => $d->title, 'stage' => $d->stage, 'days_to_deadline' => $d->days, 'deadline' => $d->deadline?->toDateString(),
+                    'county_value' => $d->est_value ? (int) $d->est_value : null, 'free_and_clear' => $d->free_and_clear, 'phone_on_file' => (bool) $d->phone, 'contact' => $d->contact,
+                    'heirs' => $d->heirs ?: null, 'title_check_needed' => $d->title_flag ?: null, 'last_touch' => $d->last_touch?->toDateString() ?? 'never', 'priority_score' => $d->score,
+                    'reasons' => collect($d->reasons)->map(fn ($r) => ($r['points'] > 0 ? '+' : '').$r['points'].' '.$r['why'])->all(), 'url' => $url], fn ($v) => $v !== null && $v !== []);
+            })->all()];
+    }
+
+    protected function taskBoards(): array
+    {
+        $this->steps[] = 'Looked at the task boards';
+
+        return ['boards' => DB::table('workspace_task_pipelines as tp')->leftJoin('workspace_task_states as ts', 'ts.pipeline_id', '=', 'tp.id')->leftJoin('activities as act', 'act.id', '=', 'ts.activity_id')
+            ->when($this->owners !== null, fn ($q) => $q->where(fn ($q) => $q->whereNull('act.id')->orWhereIn('act.user_id', $this->owners)))
+            ->groupBy('tp.id', 'tp.name')->orderBy('tp.position')
+            ->get(['tp.id', 'tp.name', DB::raw('SUM(act.is_done = 0) as open'), DB::raw('SUM(act.is_done = 0 AND act.schedule_from < NOW()) as overdue'), DB::raw('SUM(act.is_done = 1) as done')])
+            ->map(fn ($b) => ['board' => $b->name, 'open' => (int) $b->open, 'overdue' => (int) $b->overdue, 'done' => (int) $b->done])->all(), 'tasks_page' => route('admin.workspace.tasks.index')];
+    }
+
+    /** The read-only tools Jarvis on screen may call directly: they look things up and change nothing. */
+    public const LOOKUPS = ['search_crm', 'get_lead', 'find_deals', 'list_tasks', 'recent_activity', 'crm_report', 'email_history', 'stage_suggestions', 'stage_changes', 'wholesale_leads', 'task_boards'];
+
+    /** Tool specs for the read-only lookups, for another loop (Jarvis on screen) to offer the model. */
+    public function lookupTools(): array
+    {
+        return array_values(array_filter($this->tools(), fn ($t) => in_array($t['function']['name'], self::LOOKUPS, true)));
+    }
+
+    /** Run one read-only lookup for a person, scoped to the records they may see. */
+    public function lookup(string $name, array $args, $user, ?array $owners): array
+    {
+        if (! in_array($name, self::LOOKUPS, true)) {
+            return ['error' => 'Not allowed here: '.$name];
+        }
+        $this->user = $user;
+        $this->owners = $owners;
+        $this->uses = [];
+
+        return $this->call($name, $args);
+    }
+
+    /** What the lookups so far did, in plain words ("Ranked the wholesale leads"). */
+    public function progress(): array
+    {
+        return array_values(array_unique($this->steps));
     }
 
     protected function recentActivity(array $a): array

@@ -5,27 +5,41 @@ namespace Webkul\Workspace\Ai;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Jarvis driving the CRM screen. The browser sends what is on the page as a list of numbered controls (like an
- * accessibility tree) plus a little visible text; the model proposes one next action; PilotPolicy decides whether it
- * runs, waits for the person's OK, or is refused. Nothing is sent, deleted or spent without that OK.
+ * Jarvis driving the CRM screen. Each step he may first look things up directly (the same read-only tools as the
+ * chat and the MCP server: deals, leads, tasks, boards, stage moves, wholesale rankings), then either answer or take
+ * one action on screen: open a page, click, type, pick an option or scroll. The browser sends the page as a numbered
+ * list of its controls. PilotPolicy, outside the model, decides whether each screen action runs, waits for the
+ * person's OK (send, delete, spend, call, text, invite, import, save) or is refused.
  */
 class AgentPilot
 {
-    public const MAX_STEPS = 15;
+    /** Steps per stretch; the person can let him keep going a few more stretches. */
+    public const MAX_STEPS = 40;
 
-    public function __construct(protected Mistral $mistral) {}
+    public const MAX_STRETCHES = 4;
+
+    /** Lookups inside one step before he has to act or answer. */
+    public const MAX_LOOKUPS = 8;
+
+    public function __construct(protected Mistral $mistral, protected AgentBrain $brain) {}
 
     public function available(): bool
     {
         return $this->mistral->configured();
     }
 
+    public static function limit(int $stretches = 0): int
+    {
+        return self::MAX_STEPS * (1 + max(0, min(self::MAX_STRETCHES, $stretches)));
+    }
+
     /**
      * @param  array{path?: string, title?: string, text?: string, elements?: array}  $page
-     * @param  array<int, array{action?: array, result?: string}>  $done  steps already taken for this goal
-     * @return array{say: string, action: array, gate: string, why: string|null, target: array|null, step: int}
+     * @param  array<int, array{action?: array, result?: string}>  $done  the latest steps taken for this goal
+     * @param  array<int, string>  $notes  what earlier lookups found, carried by the browser between steps
+     * @return array{say: string, action: array, gate: string, why: string|null, target: array|null, step: int, limit: int, notes: array, records: array, looked: array}
      */
-    public function next(string $goal, array $page, array $done, $user): array
+    public function next(string $goal, array $page, array $done, $user, ?array $owners = null, array $notes = [], int $count = 0, int $stretches = 0): array
     {
         $elements = collect($page['elements'] ?? [])->take(160)->map(fn ($e) => [
             'id' => (int) ($e['id'] ?? 0), 'tag' => mb_substr((string) ($e['tag'] ?? ''), 0, 12), 'role' => mb_substr((string) ($e['role'] ?? ''), 0, 20),
@@ -33,40 +47,111 @@ class AgentPilot
             'value' => mb_substr((string) ($e['value'] ?? ''), 0, 60), 'form' => mb_substr((string) ($e['form'] ?? ''), 0, 60), 'method' => mb_substr((string) ($e['method'] ?? ''), 0, 8),
             'submit' => (bool) ($e['submit'] ?? false), 'action' => (bool) ($e['action'] ?? false), 'options' => array_slice(array_map(fn ($o) => mb_substr((string) $o, 0, 40), (array) ($e['options'] ?? [])), 0, 25),
         ])->filter(fn ($e) => $e['id'] > 0)->values()->all();
-        $step = count($done) + 1;
-        if ($step > self::MAX_STEPS) {
-            return $this->finish('I stopped after '.self::MAX_STEPS.' steps. Tell me what to do next.', $step);
+        $step = max($count, count($done)) + 1;
+        $limit = self::limit($stretches);
+        $notes = array_values(array_slice(array_map(fn ($n) => mb_substr((string) $n, 0, 3500), $notes), -8));
+        if ($step > $limit) {
+            return $this->reply('ask', 'I have taken '.($step - 1).' steps on this. Press Keep going to let me continue, or tell me what to change.', $step, $limit, $notes, ['cap' => true]);
         }
 
         $list = collect($elements)->map(fn ($e) => '['.$e['id'].'] '.$e['tag'].($e['type'] ? ':'.$e['type'] : '').' "'.$e['label'].'"'
             .($e['href'] ? ' → '.$e['href'] : '').($e['value'] !== '' ? ' value="'.$e['value'].'"' : '').($e['options'] ? ' options: '.implode(' | ', $e['options']) : ''))->implode("\n");
-        $history = collect($done)->map(fn ($d, $i) => ($i + 1).'. '.json_encode($d['action'] ?? [], JSON_UNESCAPED_SLASHES).' → '.mb_substr((string) ($d['result'] ?? 'ok'), 0, 160))->implode("\n");
+        $recent = array_slice($done, -12);
+        $history = collect($recent)->map(fn ($d, $i) => ($step - count($recent) + $i).'. '.json_encode($d['action'] ?? [], JSON_UNESCAPED_SLASHES).' → '.mb_substr((string) ($d['result'] ?? 'ok'), 0, 200))->implode("\n");
+        $stuck = count($recent) >= 3 && count(array_unique(array_map(fn ($d) => json_encode($d['action'] ?? []), array_slice($recent, -3)))) === 1;
+        $failed = collect(array_slice($recent, -2))->filter(fn ($d) => preg_match('/^(failed|control not found|no such option|refused|page failed)/', (string) ($d['result'] ?? '')))->count();
 
-        $data = $this->mistral->json([
+        $messages = [
             ['role' => 'system', 'content' => implode("\n", [
-                'You are Jarvis, operating a CRM web app on screen for '.($user->name ?? 'the user').' while they watch. Do the goal one action at a time.',
-                'Reply with JSON only: {"say": "short present-tense caption of what you are doing, max 12 words", "action": {"type": "click|type|select|navigate|scroll|done|ask", "target": <control id or null>, "text": "text to type, option to select, or your final answer/question", "url": "/admin/... for navigate"}}.',
-                'Use only control ids from the list. Prefer clicking visible links and buttons; use navigate only for a known CRM path. After typing in a search box, the list updates by itself.',
-                'When the goal is reached, or the answer is on the screen, use "done" and put a one or two sentence answer in text, reading real values from the page. If you are stuck or need a choice from the user, use "ask".',
-                'Never invent values. Do not send emails, delete, pay, call or invite on your own: you may click such a button only when it is clearly the goal, and the user will be asked to allow it.',
-                'Useful pages: /admin/workspace/leads (leads; ?q=search), /admin/leads (pipeline board), /admin/workspace/real-estate/wholesale (wholesale command center), /admin/workspace/inbox, /admin/workspace/tasks, /admin/dashboard.',
+                'You are Jarvis, working in a CRM web app for '.($user->name ?? 'the user').' while they watch. Today is '.now()->toDayDateTimeString().'.',
+                'Each turn: first call lookup tools to get the facts fast (they read the CRM directly and change nothing). Call several at once when you can.',
+                'Then call exactly one of: screen_action (show something or act on the page: open a page, click, type, pick, scroll) or finish (the final answer) or ask_user (you need a decision).',
+                'Drive the screen when the goal asks to open, show or do something on a page, or to put the most useful record in front of them when you finish digging. Otherwise answer from lookups.',
+                'For a goal like "open each one", open them one after another with navigate to their url, then finish.',
+                'Controls are numbered on the page; use only those ids. navigate takes a CRM path like /admin/workspace/leads/12.',
+                'finish.answer: a real answer from the data, short, specific, with names, numbers, dates and why. Never invent values; say when something is not in the CRM.',
+                'Nothing that sends, deletes, spends, calls, texts, imports or saves happens without the user pressing Allow; do those only when they are clearly the goal.',
+                'When a step failed, try another way (search, another link, navigate) instead of repeating it.',
             ])],
-            ['role' => 'user', 'content' => "Goal: {$goal}\n\nPage: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\n\nVisible text (start):\n"
-                .mb_substr((string) ($page['text'] ?? ''), 0, 2500)."\n\nControls:\n{$list}\n\nSteps so far:\n".($history ?: 'none')],
-        ], ['temperature' => 0.1, 'max_tokens' => 400]);
+            ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
+                ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
+                ."\n\nPage now: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\nVisible text (start):\n"
+                .mb_substr((string) ($page['text'] ?? ''), 0, 2500)."\n\nControls:\n{$list}"],
+        ];
+        $tools = array_merge($this->brain->lookupTools(), $this->screenTools());
+        $looked = [];
 
-        $action = is_array($data['action'] ?? null) ? $data['action'] : ['type' => 'ask', 'text' => 'I could not work out the next step. What should I do?'];
-        $action = ['type' => (string) ($action['type'] ?? ''), 'target' => isset($action['target']) && is_numeric($action['target']) ? (int) $action['target'] : null,
-            'text' => mb_substr((string) ($action['text'] ?? ''), 0, 600), 'url' => mb_substr((string) ($action['url'] ?? ''), 0, 300)];
-        $check = PilotPolicy::check($action, $elements);
-        Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'action' => $action, 'gate' => $check['gate']]);
+        for ($i = 0; $i <= self::MAX_LOOKUPS; $i++) {
+            $last = $i === self::MAX_LOOKUPS;
+            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 900]);
+            $message = $turn['message'];
+            $calls = (array) ($message['tool_calls'] ?? []);
+            if (! $calls) {
+                return $this->reply('done', trim((string) ($message['content'] ?? '')) ?: 'Done.', $step, $limit, $notes, [], $looked);
+            }
+            $final = collect($calls)->first(fn ($c) => in_array($c['function']['name'] ?? '', ['screen_action', 'finish', 'ask_user'], true));
+            if ($final) {
+                $args = $this->args($final);
+                $name = $final['function']['name'];
+                if ($name === 'finish' || $name === 'ask_user') {
+                    $text = (string) ($args['answer'] ?? $args['question'] ?? '');
 
-        return ['say' => mb_substr(trim((string) ($data['say'] ?? '')), 0, 120) ?: 'Working on it', 'action' => $action, 'gate' => $check['gate'], 'why' => $check['why'],
-            'target' => $check['element'] ? ['id' => $check['element']['id'], 'label' => $check['element']['label']] : null, 'step' => $step];
+                    return $this->reply($name === 'finish' ? 'done' : 'ask', $text ?: 'Done.', $step, $limit, $notes, [], $looked);
+                }
+                $action = ['type' => (string) ($args['type'] ?? ''), 'target' => isset($args['target']) && is_numeric($args['target']) ? (int) $args['target'] : null,
+                    'text' => mb_substr((string) ($args['text'] ?? ''), 0, 600), 'url' => mb_substr((string) ($args['url'] ?? ''), 0, 300)];
+                $check = PilotPolicy::check($action, $elements);
+                Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'action' => $action, 'gate' => $check['gate'], 'lookups' => $looked]);
+
+                return ['say' => mb_substr(trim((string) ($args['say'] ?? '')), 0, 120) ?: 'Working on it', 'action' => $action, 'gate' => $check['gate'], 'why' => $check['why'],
+                    'target' => $check['element'] ? ['id' => $check['element']['id'], 'label' => $check['element']['label']] : null, 'step' => $step, 'limit' => $limit,
+                    'notes' => $notes, 'records' => $this->brain->records(), 'looked' => $this->brain->progress()];
+            }
+
+            $messages[] = ['role' => 'assistant', 'content' => (string) ($message['content'] ?? ''), 'tool_calls' => $calls];
+            foreach ($calls as $call) {
+                $name = (string) ($call['function']['name'] ?? '');
+                $args = $this->args($call);
+                $result = $this->brain->lookup($name, $args, $user, $owners);
+                $json = mb_substr(json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 7000);
+                $looked[] = $name;
+                $notes[] = $name.' '.json_encode($args, JSON_UNESCAPED_SLASHES).': '.mb_substr($json, 0, 3500);
+                $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($call['id'] ?? ''), 'content' => $json];
+            }
+            $notes = array_slice($notes, -8);
+        }
+
+        return $this->reply('ask', 'I looked a lot up but could not decide what to do next. What should I focus on?', $step, $limit, $notes, [], $looked);
     }
 
-    protected function finish(string $text, int $step): array
+    protected function args(array $call): array
     {
-        return ['say' => $text, 'action' => ['type' => 'ask', 'target' => null, 'text' => $text, 'url' => ''], 'gate' => 'run', 'why' => null, 'target' => null, 'step' => $step];
+        $args = $call['function']['arguments'] ?? [];
+
+        return is_array($args) ? $args : (json_decode((string) $args, true) ?: []);
+    }
+
+    protected function reply(string $type, string $text, int $step, int $limit, array $notes, array $extra = [], array $looked = []): array
+    {
+        return array_merge(['say' => $type === 'done' ? 'Done' : 'Needs you', 'action' => ['type' => $type, 'target' => null, 'text' => mb_substr($text, 0, 2000), 'url' => ''], 'gate' => 'run', 'why' => null,
+            'target' => null, 'step' => $step, 'limit' => $limit, 'notes' => $notes, 'records' => $this->brain->records(), 'looked' => $this->brain->progress()], $extra);
+    }
+
+    protected function screenTools(): array
+    {
+        $fn = fn (string $name, string $description, array $properties, array $required) => ['type' => 'function', 'function' => ['name' => $name, 'description' => $description,
+            'parameters' => ['type' => 'object', 'properties' => (object) $properties, 'required' => $required]]];
+
+        return [
+            $fn('screen_action', 'Do one thing on the screen while the user watches.', [
+                'type' => ['type' => 'string', 'enum' => ['navigate', 'click', 'type', 'select', 'scroll']],
+                'target' => ['type' => 'integer', 'description' => 'Control id from the list (click, type, select, scroll)'],
+                'text' => ['type' => 'string', 'description' => 'Text to type, or the option to pick'],
+                'url' => ['type' => 'string', 'description' => 'For navigate: a CRM path such as /admin/workspace/leads/12'],
+                'say' => ['type' => 'string', 'description' => 'Short present-tense caption, max 10 words'],
+            ], ['type', 'say']),
+            $fn('finish', 'The goal is done: give the answer.', ['answer' => ['type' => 'string', 'description' => 'The answer in 1 to 6 short sentences or a short list, with real names, numbers and dates']], ['answer']),
+            $fn('ask_user', 'You need the user to decide or clarify.', ['question' => ['type' => 'string']], ['question']),
+        ];
     }
 }

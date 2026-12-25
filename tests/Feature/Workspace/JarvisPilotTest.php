@@ -1,12 +1,15 @@
 <?php
 
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Webkul\Lead\Models\Lead;
+use Webkul\Workspace\Ai\AgentBrain;
 use Webkul\Workspace\Ai\PilotPolicy;
+use Webkul\Workspace\Models\TaskPipeline;
+use Webkul\Workspace\Services\TaskBoard;
 
-function pilotReply(array $json): array
-{
-    return ['choices' => [['message' => ['role' => 'assistant', 'content' => json_encode($json)]]], 'usage' => ['total_tokens' => 50]];
-}
+uses(DatabaseTransactions::class);
 
 function pilotPage(): array
 {
@@ -42,29 +45,93 @@ it('refuses passwords, unknown controls, other sites, signing out and switching 
         ->and(PilotPolicy::check(['type' => 'hack'], $e)['gate'])->toBe('blocked');
 });
 
-it('returns the next step with the policy decision, whatever the model asks for', function () {
+function pilotTurn(array $calls): array
+{
+    return ['choices' => [['finish_reason' => 'tool_calls', 'message' => ['role' => 'assistant', 'content' => '', 'tool_calls' => array_map(fn ($c, $i) => [
+        'id' => 'pc'.$i, 'type' => 'function', 'function' => ['name' => $c[0], 'arguments' => json_encode($c[1])],
+    ], $calls, array_keys($calls))]]], 'usage' => ['total_tokens' => 100]];
+}
+
+function pilotAi(): void
+{
     config(['workspace.ai.key' => 'test-key', 'workspace.ai.url' => 'https://api.mistral.ai/v1']);
+}
+
+it('looks data up directly, then acts on screen, carrying what it found to the next step', function () {
+    pilotAi();
     Http::fake(['api.mistral.ai/*' => Http::sequence()
-        ->push(pilotReply(['say' => 'Opening the Buckingham lead', 'action' => ['type' => 'click', 'target' => 1]]))
-        ->push(pilotReply(['say' => 'Sending the email', 'action' => ['type' => 'click', 'target' => 2]]))
-        ->push(pilotReply(['say' => 'Done', 'action' => ['type' => 'done', 'text' => 'It is worth $135,284 by the county estimate.']]))]);
+        ->push(pilotTurn([['find_deals', ['sort' => 'value', 'limit' => 3]], ['list_tasks', ['scope' => 'overdue']]]))
+        ->push(pilotTurn([['screen_action', ['type' => 'click', 'target' => 1, 'say' => 'Opening the Buckingham lead']]]))]);
+
+    $step = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Open my biggest deal', 'page' => pilotPage()])->assertOk()
+        ->assertJson(['gate' => 'run', 'say' => 'Opening the Buckingham lead', 'action' => ['type' => 'click', 'target' => 1], 'step' => 1, 'limit' => 40])->json();
+
+    expect($step['looked'])->toContain('Looked through deals', 'Checked tasks')
+        ->and($step['notes'])->toHaveCount(2)->and($step['notes'][0])->toStartWith('find_deals');
+    Http::assertSent(fn ($r) => collect($r['messages'] ?? [])->contains(fn ($m) => ($m['role'] ?? '') === 'tool' && ($m['name'] ?? '') === 'find_deals'));
+});
+
+it('never lets the screen layer use a tool that changes data', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['propose_change', ['action' => 'add_note', 'lead_id' => 1, 'values' => ['note' => 'x']]]]))
+        ->push(pilotTurn([['finish', ['answer' => 'Nothing to change.']]]))]);
+
+    $step = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Add a note', 'page' => pilotPage()])->assertOk()->json();
+
+    expect($step['notes'][0])->toContain('Not allowed here')->and($step['action'])->toMatchArray(['type' => 'done', 'text' => 'Nothing to change.']);
+});
+
+it('makes a send wait for the OK and carries a finished answer', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['screen_action', ['type' => 'click', 'target' => 2, 'say' => 'Sending the email']]]))
+        ->push(pilotTurn([['finish', ['answer' => 'It is worth $135,284 by the county estimate.']]]))]);
     $as = test()->actingAs(getDefaultAdmin(), 'user');
 
-    $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Open 6625 Buckingham', 'page' => pilotPage()])->assertOk()
-        ->assertJson(['gate' => 'run', 'say' => 'Opening the Buckingham lead', 'action' => ['type' => 'click', 'target' => 1], 'step' => 1]);
-    $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Email them', 'page' => pilotPage(), 'done' => [['action' => ['type' => 'click', 'target' => 1], 'result' => 'clicked']]])->assertOk()
-        ->assertJson(['gate' => 'confirm', 'target' => ['id' => 2, 'label' => 'Send email'], 'step' => 2]);
+    $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Email them', 'page' => pilotPage(), 'count' => 3])->assertOk()
+        ->assertJson(['gate' => 'confirm', 'target' => ['id' => 2, 'label' => 'Send email'], 'step' => 4]);
     $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'What is it worth?', 'page' => pilotPage()])->assertOk()
         ->assertJson(['gate' => 'run', 'action' => ['type' => 'done', 'text' => 'It is worth $135,284 by the county estimate.']]);
 });
 
-it('stops after the step limit without asking the model', function () {
-    config(['workspace.ai.key' => 'test-key', 'workspace.ai.url' => 'https://api.mistral.ai/v1']);
-    Http::fake();
-    $done = array_fill(0, 15, ['action' => ['type' => 'click', 'target' => 1], 'result' => 'clicked']);
-    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Loop', 'page' => pilotPage(), 'done' => $done])->assertOk()
-        ->assertJson(['action' => ['type' => 'ask'], 'step' => 16]);
+it('pauses at the step limit until the person lets him keep going', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['answer' => 'Done after more steps.']]]))]);
+    $as = test()->actingAs(getDefaultAdmin(), 'user');
+
+    $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Long job', 'page' => pilotPage(), 'count' => 40])->assertOk()
+        ->assertJson(['action' => ['type' => 'ask'], 'step' => 41, 'limit' => 40, 'cap' => true]);
     Http::assertNothingSent();
+
+    $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Long job', 'page' => pilotPage(), 'count' => 40, 'stretches' => 1])->assertOk()
+        ->assertJson(['action' => ['type' => 'done'], 'step' => 41, 'limit' => 80]);
+});
+
+it('tells which deals moved stage and what is overdue on a task board', function () {
+    $admin = getDefaultAdmin();
+    $pipeline = DB::table('lead_pipelines')->where('is_default', 1)->first() ?? DB::table('lead_pipelines')->first();
+    $stages = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $pipeline->id)->orderBy('sort_order')->get();
+    $deal = Lead::create(['title' => 'JP Stage mover '.uniqid(), 'user_id' => $admin->id, 'lead_pipeline_id' => $pipeline->id, 'lead_pipeline_stage_id' => $stages[1]->id,
+        'lead_value' => 500, 'lead_source_id' => DB::table('lead_sources')->value('id'), 'lead_type_id' => DB::table('lead_types')->value('id'), 'status' => 1]);
+    $act = DB::table('activities')->insertGetId(['type' => 'system', 'title' => 'Updated Stage', 'is_done' => 1, 'user_id' => $admin->id, 'created_at' => now()->subDays(2), 'updated_at' => now()->subDays(2),
+        'additional' => json_encode(['attribute' => 'Stage', 'new' => ['value' => $stages[1]->id, 'label' => $stages[1]->name], 'old' => ['value' => $stages[0]->id, 'label' => $stages[0]->name]])]);
+    DB::table('lead_activities')->insert(['lead_id' => $deal->id, 'activity_id' => $act]);
+
+    $board = TaskPipeline::query()->firstOrCreate(['name' => 'Admin work'], ['stages' => '[]']);
+    $task = DB::table('activities')->insertGetId(['type' => TaskBoard::TYPE, 'title' => 'JP Renew the license '.uniqid(), 'is_done' => 0, 'user_id' => $admin->id,
+        'schedule_from' => now()->subDays(3), 'schedule_to' => now()->subDays(3), 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('workspace_task_states')->insert(['activity_id' => $task, 'pipeline_id' => $board->id, 'status' => 'todo', 'priority' => 'high', 'created_at' => now(), 'updated_at' => now()]);
+
+    $brain = app(AgentBrain::class);
+    $moved = $brain->lookup('stage_changes', ['days' => 7, 'limit' => 40], $admin, null);
+    $overdue = $brain->lookup('list_tasks', ['scope' => 'overdue', 'board' => 'Admin work'], $admin, null);
+    $boards = $brain->lookup('task_boards', [], $admin, null);
+
+    expect(collect($moved['changes'])->firstWhere('deal_id', $deal->id))->toMatchArray(['from' => $stages[0]->name, 'to' => $stages[1]->name])
+        ->and(collect($overdue['tasks'])->firstWhere('task_id', $task))->toMatchArray(['board' => 'Admin work', 'priority' => 'high'])
+        ->and(collect($boards['boards'])->firstWhere('board', 'Admin work')['overdue'])->toBeGreaterThanOrEqual(1)
+        ->and($brain->lookup('propose_change', [], $admin, null))->toHaveKey('error');
 });
 
 it('shows Jarvis on screen in the CRM layout', function () {

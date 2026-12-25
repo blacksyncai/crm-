@@ -283,10 +283,11 @@ class AgentController extends Controller
         $data = request()->validate([
             'goal' => 'required|string|max:1000', 'page' => 'required|array', 'page.path' => 'nullable|string|max:500', 'page.title' => 'nullable|string|max:300',
             'page.text' => 'nullable|string|max:20000', 'page.elements' => 'nullable|array|max:400', 'done' => 'nullable|array|max:40',
+            'notes' => 'nullable|array|max:12', 'notes.*' => 'string|max:8000', 'count' => 'nullable|integer|min:0|max:1000', 'stretches' => 'nullable|integer|min:0|max:10',
         ]);
         abort_unless($pilot->available(), 503, 'Jarvis needs the AI model set up to work on screen.');
         try {
-            return response()->json($pilot->next($data['goal'], $data['page'], $data['done'] ?? [], $this->currentUser()));
+            return response()->json($pilot->next($data['goal'], $data['page'], $data['done'] ?? [], $this->currentUser(), $this->authorizedUserIds(), $data['notes'] ?? [], (int) ($data['count'] ?? 0), (int) ($data['stretches'] ?? 0)));
         } catch (AiException $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }

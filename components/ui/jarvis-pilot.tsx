@@ -11,8 +11,17 @@ import { stageTo } from '@/components/ui/agent-dock';
 export interface PilotConfig { pilotUrl: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; aiReady: boolean; userName: string }
 
 type Action = { type: 'click' | 'type' | 'select' | 'navigate' | 'scroll' | 'done' | 'ask'; target: number | null; text: string; url: string };
-interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number }
-interface Run { goal: string; done: { action: Action; result: string }[]; status: 'running' | 'confirm' | 'finished' | 'stopped' | 'error'; caption: string; pending?: Step | null; answer?: string }
+interface Rec { kind: string; name: string; label: string; detail: string | null; url: string }
+interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number; limit?: number; notes?: string[]; records?: Rec[]; looked?: string[]; cap?: boolean }
+interface Run { goal: string; done: { action: Action; result: string }[]; status: 'running' | 'confirm' | 'finished' | 'stopped' | 'error'; caption: string; pending?: Step | null; answer?: string; notes?: string[]; records?: Rec[]; count?: number; limit?: number; stretches?: number; cap?: boolean }
+
+/** The records worth linking under an answer: the ones it names, else the first few found. */
+function linksFor(answer: string, records: Rec[] = []): Rec[] {
+  const text = answer.toLowerCase();
+  const named = records.filter((r) => r.name && text.includes(r.name.toLowerCase().slice(0, 18)));
+  return (named.length ? named : records).filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i).slice(0, 8);
+}
+const ERROR_TITLE = /^(404|403|419|500|503)\b|not found|server error|page expired|forbidden/i;
 
 const RUN_KEY = 'ws-pilot-run';
 const POS_KEY = 'ws-pilot-pos';
@@ -124,6 +133,16 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
 
   /** Glide the cursor to a control, ring it, then act on it. */
   const perform = React.useCallback(async (step: Step): Promise<string> => {
+    try {
+      const result = await act(step);
+      const title = surface().doc.title || '';
+      return ERROR_TITLE.test(title) ? 'page failed: ' + title.slice(0, 80) : result;
+    } catch (e) {
+      return 'failed: ' + (e instanceof Error ? e.message : 'unknown error').slice(0, 120);
+    }
+  }, []);
+
+  const act = async (step: Step): Promise<string> => {
     const a = step.action;
     if (a.type === 'navigate') {
       setCursor((c) => ({ ...c, on: true, ring: null }));
@@ -170,7 +189,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
       return 'selected ' + opt.text.trim();
     }
     return 'nothing to do';
-  }, []);
+  };
 
   const loop = React.useCallback(async () => {
     if (looping.current) return;
@@ -180,12 +199,19 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         const current = runRef.current;
         let step: Step;
         try {
-          step = await post(config.pilotUrl, { goal: current.goal, page: snapshot(), done: current.done.slice(-12) });
-        } catch (e) { patch({ status: 'error', caption: e instanceof Error ? e.message : 'Something went wrong.' }); break; }
+          patch({ caption: current.done.length ? 'Thinking about the next step' : 'Looking through your CRM' });
+          step = await post(config.pilotUrl, { goal: current.goal, page: snapshot(), done: current.done.slice(-12), notes: current.notes || [], count: current.count || 0, stretches: current.stretches || 0 });
+        } catch (e) {
+          // One retry after a pause: a slow model or a dropped request should not end the run.
+          const fails = (runRef.current?.done.filter((d) => d.result.startsWith('server:')).length || 0);
+          if (fails < 2 && runRef.current?.status === 'running') { patch({ done: [...(runRef.current?.done || []), { action: { type: 'scroll', target: null, text: '', url: '' }, result: 'server: ' + (e instanceof Error ? e.message : 'error') }] }); await wait(2500); continue; }
+          patch({ status: 'error', caption: e instanceof Error ? e.message : 'Something went wrong.' }); break;
+        }
         if (runRef.current?.status !== 'running') break;
-        patch({ caption: step.say });
+        const merged = [...(runRef.current?.records || []), ...(step.records || [])].filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i).slice(-60);
+        patch({ caption: step.say, notes: step.notes || current.notes, records: merged, count: step.step, limit: step.limit || current.limit });
         if (step.action.type === 'done' || step.action.type === 'ask') {
-          patch({ status: 'finished', answer: step.action.text || step.say, caption: step.action.type === 'ask' ? 'Needs you' : 'Done' });
+          patch({ status: 'finished', answer: step.action.text || step.say, caption: step.action.type === 'ask' ? 'Needs you' : 'Done', cap: !!step.cap });
           setCursor((c) => ({ ...c, ring: null }));
           speak(step.action.text || step.say);
           break;
@@ -215,7 +241,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
     const g = text.trim();
     if (!g || !config.aiReady) return;
     setGoal('');
-    setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null });
+    setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null, notes: [], records: [], count: 0, stretches: 0 });
     setTimeout(loop, 50);
   };
   const stop = () => { patch({ status: 'stopped', caption: 'Stopped', pending: null }); setCursor((c) => ({ ...c, ring: null, on: false })); };
@@ -233,6 +259,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
     patch({ status: 'running', pending: null, done: [...(runRef.current?.done || []), { action: step.action, result: 'the user said no; do not try this again' }] });
     loop();
   };
+  const keepGoing = () => { if (!runRef.current) return; patch({ status: 'running', cap: false, answer: undefined, stretches: (runRef.current.stretches || 0) + 1, caption: 'Carrying on' }); setTimeout(loop, 50); };
   const clear = () => { setRun(null); setCursor((c) => ({ ...c, ring: null, on: false })); };
 
   const toggleMic = async () => {
@@ -283,7 +310,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
             <input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={config.aiReady ? (run?.answer ? 'Ask Jarvis to do something else…' : 'Ask Jarvis to do it on screen…') : 'Jarvis needs the AI model set up'} disabled={!config.aiReady} aria-label="Tell Jarvis what to do" />
           </form>
         ) : (
-          <span className="ws-pilot-caption" aria-live="polite"><b>{run.status === 'confirm' ? 'Your OK needed' : 'Working'}</b>{run.caption}</span>
+          <span className="ws-pilot-caption" aria-live="polite"><b>{run.status === 'confirm' ? 'Your OK needed' : 'Step ' + Math.max(1, (run.count || 0) + (run.status === 'running' ? 1 : 0))}</b>{run.caption}</span>
         )}
         {config.transcribeUrl && !active ? <button type="button" className={'ws-pilot-btn' + (mic === 'on' ? ' is-on' : '')} onClick={toggleMic} title={mic === 'on' ? 'Stop and send' : 'Speak'} aria-label="Speak to Jarvis"><Mic size={15} /></button> : null}
         {active ? <button type="button" className="ws-pilot-btn is-stop" onClick={stop} title="Stop (Esc)" aria-label="Stop Jarvis"><Square size={13} /></button> : null}
@@ -298,8 +325,13 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
       ) : null}
       {run && ['finished', 'stopped', 'error'].includes(run.status) && (run.answer || run.status !== 'finished') ? (
         <div className="ws-pilot-sheet" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="status">
-          <p>{run.status === 'finished' ? run.answer : run.caption}</p>
-          <div><span className="ws-pilot-goal">{run.goal}</span><button type="button" className="ws-btn is-ghost is-sm" onClick={clear} aria-label="Dismiss"><X size={13} /></button></div>
+          <p className="ws-pilot-answer">{run.status === 'finished' ? run.answer : run.caption}</p>
+          {run.status === 'finished' && linksFor(run.answer || '', run.records).length ? (
+            <ul className="ws-pilot-links">{linksFor(run.answer || '', run.records).map((r) => <li key={r.url}><a href={r.url} onClick={(e) => { if (stageTo(r.url)) e.preventDefault(); }}>{r.label}</a>{r.detail ? <small>{r.detail}</small> : null}</li>)}</ul>
+          ) : null}
+          <div><span className="ws-pilot-goal">{run.goal}{run.count ? ' · ' + run.count + ' steps' : ''}</span>
+            {run.cap || run.status === 'stopped' || run.status === 'error' ? <button type="button" className="ws-btn is-sm" onClick={keepGoing}>Keep going</button> : null}
+            <button type="button" className="ws-btn is-ghost is-sm" onClick={clear} aria-label="Dismiss"><X size={13} /></button></div>
         </div>
       ) : null}
 
