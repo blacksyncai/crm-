@@ -14,6 +14,9 @@ class PilotPolicy
     /** Words on a control that mean the click has an effect outside the screen. */
     public const RISKY = '/\b(send|sent|reply|forward|e-?mail (it|now)|delete|remove|trash|archive|erase|destroy|merge|disconnect|revoke|unsubscribe|pay|buy|purchase|charge|checkout|subscribe|upgrade|refund|call|dial|ring|text|sms|launch|start campaign|start calling|invite|transfer|skip ?trace|paid|import|apply to selected|bulk|publish|approve|mark (as )?(won|lost)|close deal|log ?out|sign ?out|reset|confirm)\b/i';
 
+    /** Buttons that keep a change, whether or not they sit in a form (modals save with JavaScript). */
+    public const SAVES = '/^\s*(\+\s*)?(save|create|add|update|submit|post|done|complete|finish|mark|move|assign|set|change|confirm|ok|yes|apply|keep|schedule|book|log)\b/i';
+
     /**
      * @param  array{type?: string, target?: mixed, text?: mixed, url?: mixed}  $action
      * @param  array<int, array{id: int, tag?: string, role?: string, label?: string, type?: string, href?: string, form?: string}>  $elements
@@ -53,6 +56,10 @@ class PilotPolicy
             if (in_array(strtolower((string) ($element['type'] ?? '')), ['password', 'file', 'hidden'], true)) {
                 return ['gate' => 'blocked', 'why' => 'Jarvis never fills in passwords or uploads files.', 'element' => $element];
             }
+            // A dropdown outside any form often saves the moment it changes (a deal's stage, a task's owner).
+            if ($type === 'select' && ($element['form'] ?? '') === '') {
+                return ['gate' => 'confirm', 'why' => 'Changing this may save right away.', 'element' => $element];
+            }
 
             return ['gate' => 'run', 'why' => null, 'element' => $element];
         }
@@ -74,7 +81,10 @@ class PilotPolicy
         if (preg_match(self::RISKY, $words, $m)) {
             return ['gate' => 'confirm', 'why' => 'This could '.self::effect(strtolower($m[1])).'.', 'element' => $element];
         }
-        if (($element['tag'] ?? '') === 'button' && strtoupper((string) ($element['method'] ?? '')) === 'POST' && ($element['submit'] ?? false)) {
+        if (($element['submit'] ?? false) && strtoupper((string) ($element['method'] ?? '')) !== 'GET') {
+            return ['gate' => 'confirm', 'why' => 'This saves a change.', 'element' => $element];
+        }
+        if (($element['tag'] ?? '') !== 'a' && preg_match(self::SAVES, (string) ($element['label'] ?? ''))) {
             return ['gate' => 'confirm', 'why' => 'This saves a change.', 'element' => $element];
         }
 

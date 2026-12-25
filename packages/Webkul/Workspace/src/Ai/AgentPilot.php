@@ -67,6 +67,9 @@ class AgentPilot
         $stuck = count($recent) >= 3 && count(array_unique(array_map(fn ($d) => json_encode($d['action'] ?? []), array_slice($recent, -3)))) === 1;
         // Going back and forth between the same two or three things (open the view, click its tab, open it again...).
         $circling = count($recent) >= 6 && count(array_unique(array_map(fn ($d) => json_encode($d['action'] ?? []), array_slice($recent, -6)))) <= 3;
+        // The person just said no to a proposed change: no more proposals, and no doing it by hand on screen.
+        $last = end($recent) ?: [];
+        $declined = ($last['action']['type'] ?? '') === 'change' && str_starts_with((string) ($last['result'] ?? ''), 'the user said no');
         $failed = collect(array_slice($recent, -2))->filter(fn ($d) => preg_match('/^(failed|control not found|no such option|refused|page failed)/', (string) ($d['result'] ?? '')))->count();
 
         $messages = [
@@ -79,7 +82,7 @@ class AgentPilot
                 'Never call finish in the same turn as a lookup: wait for the lookup results, then finish.',
                 'Controls are numbered on the page; use only those ids. navigate takes a CRM path. Record pages: a lead (company) is /admin/workspace/leads/{lead_id}; a deal is /admin/leads/view/{deal_id}; tasks /admin/workspace/tasks; calendar /admin/workspace/calendar; pipeline board /admin/leads; inbox /admin/workspace/inbox. Prefer a url returned by a lookup.',
                 'finish.answer: a real answer from the data, short, specific, with names, numbers, dates and why. Never invent values; say when something is not in the CRM.',
-                'To change something (add a note, create or complete a task, move a deal stage, set a follow-up) call propose_change with the ids from a lookup; the user sees exactly what changes and presses Allow. One change per goal unless asked for more. After a change shows as applied in the steps, finish with a short confirmation.',
+                'To change something (add a note, create or complete a task, move a deal stage, set a follow-up) call propose_change with the ids from a lookup, never by filling in forms on screen; the user sees exactly what changes and presses Allow. One change per goal unless asked for more. After a change shows as applied in the steps, finish with a short confirmation.',
                 'You never send emails or texts, call, import, delete or spend. Clicking buttons that send, delete or save waits for the user\'s Allow; do that only when it is clearly the goal.',
                 'finish.headline is what you say out loud: one short sentence with the key fact. finish.answer is the full answer shown on screen.',
                 'When a step failed, try another way (search, another link, navigate) instead of repeating it.',
@@ -89,12 +92,13 @@ class AgentPilot
             ]))],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
                 ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
+                .($declined ? "\n\nThe user said no to that change. Do not propose it or anything like it again. Finish: say it was left as it was, or ask what they want instead." : '')
                 .($circling ? "\n\nYou are going in circles on screen. The page already shows what it can. Finish now: answer from what is on the page and the lookups." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
                 ."\n\nPage now: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\nVisible text (start):\n"
                 .mb_substr((string) ($page['text'] ?? ''), 0, 2500)."\n\nControls:\n{$list}"],
         ];
-        $screen = $circling ? array_slice($this->screenTools(), 1) : $this->screenTools();
-        $tools = array_merge($this->brain->lookupTools(), $screen, [$this->writes->tool()]);
+        $screen = $circling || $declined ? array_slice($this->screenTools(), 1) : $this->screenTools();
+        $tools = array_merge($this->brain->lookupTools(), $screen, $declined ? [] : [$this->writes->tool()]);
         $model = ['model' => config('workspace.ai.pilot_model') ?: null];
         $looked = [];
         $pushed = [];

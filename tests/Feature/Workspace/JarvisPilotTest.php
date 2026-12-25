@@ -367,3 +367,26 @@ it('finds leads by tag', function () {
 
     expect($found['tags'][0])->toMatchArray(['tag' => 'jp-forfeit-2027', 'leads' => 1])->and($found['tags'][0]['url'])->toContain('tag=jp-forfeit-2027');
 });
+
+it('makes buttons that keep a change wait for the OK even outside a form', function () {
+    $e = [['id' => 1, 'tag' => 'button', 'label' => 'Save task'], ['id' => 2, 'tag' => 'button', 'label' => 'Done'], ['id' => 3, 'tag' => 'button', 'label' => 'New task'],
+        ['id' => 4, 'tag' => 'select', 'label' => 'Stage', 'options' => ['New', 'Won']], ['id' => 5, 'tag' => 'select', 'label' => 'Sort', 'form' => '/admin/workspace/leads', 'method' => 'GET'],
+        ['id' => 6, 'tag' => 'button', 'label' => 'Create', 'form' => '/x', 'method' => 'PUT', 'submit' => true], ['id' => 7, 'tag' => 'a', 'label' => 'Add lead', 'href' => '/admin/workspace/leads/create']];
+    expect(PilotPolicy::check(['type' => 'click', 'target' => 1], $e))->toMatchArray(['gate' => 'confirm', 'why' => 'This saves a change.'])
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 2], $e)['gate'])->toBe('confirm')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 3], $e)['gate'])->toBe('run')
+        ->and(PilotPolicy::check(['type' => 'select', 'target' => 4, 'text' => 'Won'], $e)['gate'])->toBe('confirm')
+        ->and(PilotPolicy::check(['type' => 'select', 'target' => 5, 'text' => 'Newest'], $e)['gate'])->toBe('run')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 6], $e)['gate'])->toBe('confirm')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 7], $e)['gate'])->toBe('run');
+});
+
+it('takes no for an answer: after a declined change he neither proposes again nor acts on screen', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['headline' => 'Left it as it was.', 'answer' => 'OK, I left it as it was.']]]))]);
+    $no = ['action' => ['type' => 'change', 'target' => null, 'text' => 'Move deal', 'url' => ''], 'result' => 'the user said no; do not try this again'];
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Move my biggest deal on', 'page' => pilotPage(), 'done' => [$no]])
+        ->assertOk()->assertJson(['action' => ['type' => 'done', 'text' => 'OK, I left it as it was.']]);
+    Http::assertSent(fn ($r) => ! collect($r['tools'] ?? [])->contains(fn ($t) => in_array($t['function']['name'], ['propose_change', 'screen_action'], true)));
+});
