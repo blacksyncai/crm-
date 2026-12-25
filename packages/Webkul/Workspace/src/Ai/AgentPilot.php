@@ -92,6 +92,8 @@ class AgentPilot
             ]))],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
                 ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
+                .(! $declined && preg_match('/\b(create|add|make|new|set|schedule|log)\b.{0,40}\b(task|note|follow.?up|reminder)\b|\bmove\b.{0,60}\b(stage|deal)\b|\bmark\b.{0,60}\bdone\b|\bcomplete\b.{0,40}\btask\b/i', $goal)
+                    ? "\n\nThis goal is a change you make with propose_change (look up any ids first). Do not open forms or click Save on screen." : '')
                 .($declined ? "\n\nThe user said no to that change. Do not propose it or anything like it again. Finish: say it was left as it was, or ask what they want instead." : '')
                 .($circling ? "\n\nYou are going in circles on screen. The page already shows what it can. Finish now: answer from what is on the page and the lookups." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
                 ."\n\nPage now: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\nVisible text (start):\n"

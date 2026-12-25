@@ -390,3 +390,12 @@ it('takes no for an answer: after a declined change he neither proposes again no
         ->assertOk()->assertJson(['action' => ['type' => 'done', 'text' => 'OK, I left it as it was.']]);
     Http::assertSent(fn ($r) => ! collect($r['tools'] ?? [])->contains(fn ($t) => in_array($t['function']['name'], ['propose_change', 'screen_action'], true)));
 });
+
+it('steers a change goal to propose_change instead of the form on screen', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['propose_change', ['kind' => 'create_task', 'text' => 'JP Check the deed', 'board' => 'General']]]))]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Create a task called check the deed', 'page' => pilotPage()])
+        ->assertOk()->assertJson(['gate' => 'confirm', 'change' => ['kind' => 'create_task']]);
+    Http::assertSent(fn ($r) => str_contains(json_encode($r['messages']), 'Do not open forms'));
+});
