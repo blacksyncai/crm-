@@ -432,3 +432,21 @@ it('confirms an allowed change and stops, with no lookups or new proposals offer
         ->assertOk()->assertJson(['action' => ['type' => 'done'], 'speak' => 'Note added to Acme.']);
     Http::assertSent(fn ($r) => collect($r['tools'] ?? [])->pluck('function.name')->sort()->values()->all() === ['ask_user', 'finish'] && str_contains(json_encode($r['messages']), 'The change was just made'));
 });
+
+it('finds a task by its title and refuses to complete a different task than the one named', function () {
+    $admin = getDefaultAdmin();
+    test()->actingAs($admin, 'user');
+    $writes = app(PilotWrites::class);
+    $title = 'JP Zebra quarterly filing '.uniqid();
+    $writes->apply($writes->preview(['kind' => 'create_task', 'text' => $title, 'board' => 'general'], $admin, null)['token'], $admin);
+    $writes->apply($writes->preview(['kind' => 'create_task', 'text' => 'JP Other chore '.uniqid(), 'board' => 'general'], $admin, null)['token'], $admin);
+    $id = (int) DB::table('activities')->where('title', $title)->value('id');
+    $other = (int) DB::table('activities')->where('title', 'like', 'JP Other chore%')->value('id');
+
+    $found = app(AgentBrain::class)->lookup('list_tasks', ['title' => 'zebra quarterly'], $admin, null);
+    expect(collect($found['tasks'])->pluck('task_id')->all())->toBe([$id]);
+
+    $wrong = $writes->preview(['kind' => 'complete_task', 'task_id' => $other, 'text' => 'Zebra quarterly filing'], $admin, null);
+    expect($wrong['ok'])->toBeFalse()->and($wrong['error'])->toContain('is called');
+    expect($writes->preview(['kind' => 'complete_task', 'task_id' => $id, 'text' => 'zebra quarterly filing'], $admin, null)['ok'])->toBeTrue();
+});

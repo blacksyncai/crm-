@@ -282,6 +282,7 @@ class AgentBrain
             $fn('list_tasks', 'Open tasks, calls and meetings (with task ids), or ones done recently.', [
                 'scope' => $str('Default open', ['overdue', 'today', 'next_7_days', 'open', 'done_recently']),
                 'board' => $str('Only tasks on this task board (name contains, e.g. "Admin work")'),
+                'title' => $str('Only tasks whose title contains these words (use it to find a task the user named)'),
                 'lead_id' => $int('Only this lead\'s'), 'everyone' => ['type' => 'boolean', 'description' => 'Include teammates\' tasks the person can see'], 'limit' => $int('Default 15'),
             ]),
             $fn('stage_changes', 'Deals that moved stage recently: from which stage to which, when, and who owns the deal. Newest first.', ['days' => $int('Default 7'), 'limit' => $int('Default 20, max 40')]),
@@ -554,7 +555,13 @@ class AgentBrain
             ->when($lead, fn ($q) => $q->where('oa.organization_id', $lead->id))
             ->leftJoin('workspace_task_states as ts', 'ts.activity_id', '=', 'act.id')->leftJoin('workspace_task_pipelines as tp', 'tp.id', '=', 'ts.pipeline_id')
             ->when(! empty($a['board']), fn ($q) => $q->where('tp.name', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $a['board']).'%'))
-            ->when(! $lead && empty($a['everyone']) && empty($a['board']), fn ($q) => $q->where('act.user_id', $this->user->id))
+            ->when(trim((string) ($a['title'] ?? '')) !== '', function ($q) use ($a) {
+                foreach (array_filter(preg_split('/[^\pL\pN]+/u', (string) $a['title']), fn ($w) => mb_strlen($w) >= 2) as $w) {
+                    $q->where('act.title', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $w).'%');
+                }
+            })
+            ->when(! $lead && empty($a['everyone']) && empty($a['board']) && trim((string) ($a['title'] ?? '')) === '', fn ($q) => $q->where('act.user_id', $this->user->id))
+            ->when(! $lead && trim((string) ($a['title'] ?? '')) !== '' && $this->owners !== null, fn ($q) => $q->whereIn('act.user_id', $this->owners))
             ->when(! $lead && ! empty($a['board']) && $this->owners !== null, fn ($q) => $q->whereIn('act.user_id', $this->owners))
             ->when(! $lead && ! empty($a['everyone']) && $this->owners !== null, fn ($q) => $q->whereIn('act.user_id', $this->owners));
         match ($scope) {

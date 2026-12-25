@@ -28,7 +28,7 @@ class PilotWrites
     {
         return ['type' => 'function', 'function' => [
             'name' => 'propose_change',
-            'description' => 'Propose ONE change for the user to Allow: add_note (lead_id or deal_id, text), create_task (text = title, board, due, optional lead_id), complete_task (task_id), move_deal (deal_id, stage), follow_up (lead_id or deal_id, due, optional text). Look up the ids first. Nothing changes until the user presses Allow. Never for emails, texts, calls, imports or deletes.',
+            'description' => 'Propose ONE change for the user to Allow: add_note (lead_id or deal_id, text), create_task (text = title, board, due, optional lead_id), complete_task (task_id, and text = the task title as the user named it), move_deal (deal_id, stage), follow_up (lead_id or deal_id, due, optional text). Look up the ids first. Nothing changes until the user presses Allow. Never for emails, texts, calls, imports or deletes.',
             'parameters' => ['type' => 'object', 'properties' => (object) [
                 'kind' => ['type' => 'string', 'enum' => self::KINDS],
                 'lead_id' => ['type' => 'integer', 'description' => 'Lead (company) id'],
@@ -142,6 +142,11 @@ class PilotWrites
                 $task || $fail('complete_task needs a task_id from list_tasks.');
                 $owners !== null && ! in_array($task->user_id, $owners) && $fail('That task is not one this user can change.');
                 $task->is_done && $fail('That task is already done.');
+                // When the person named the task, the id must be that task: never complete a different one.
+                $named = collect(preg_split('/[^\pL\pN]+/u', mb_strtolower((string) ($a['text'] ?? ''))))->filter(fn ($w) => mb_strlen($w) >= 3)->unique();
+                $have = mb_strtolower((string) $task->title);
+                $named->isNotEmpty() && $named->filter(fn ($w) => str_contains($have, $w))->count() < ceil($named->count() * 0.6)
+                    && $fail('Task '.$task->id.' is called "'.Str::limit((string) $task->title, 80).'", not "'.Str::limit((string) $a['text'], 80).'". Find the right task_id with list_tasks and its title filter.');
                 $board = DB::table('workspace_task_states as s')->leftJoin('workspace_task_pipelines as p', 'p.id', '=', 's.pipeline_id')->where('s.activity_id', $task->id)->value('p.name');
 
                 return ['Mark "'.Str::limit((string) $task->title, 80).'" done', [['label' => 'Task', 'to' => (string) $task->title], ['label' => 'Board', 'to' => $board ?: 'General'],
