@@ -346,3 +346,24 @@ it('will not reopen the page it is already on', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Show my leads', 'page' => pilotPage()])
         ->assertOk()->assertJson(['action' => ['type' => 'done', 'text' => 'Here are your leads.']]);
 });
+
+it('does not go back round pages it already opened for the goal', function () {
+    pilotAi();
+    $opened = fn ($id) => ['action' => ['type' => 'navigate', 'url' => '/admin/workspace/leads/'.$id], 'result' => 'opened'];
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['screen_action', ['type' => 'navigate', 'url' => '/admin/workspace/leads/1', 'say' => 'Opening lead 1']]]))
+        ->push(pilotTurn([['finish', ['headline' => 'All five are open.', 'answer' => 'All five are open.']]]))]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Open each of the top 5', 'page' => pilotPage(), 'done' => array_map($opened, [1, 2, 3, 4, 5])])
+        ->assertOk()->assertJson(['action' => ['type' => 'done', 'text' => 'All five are open.']]);
+});
+
+it('finds leads by tag', function () {
+    $admin = getDefaultAdmin();
+    $lead = DB::table('organizations')->insertGetId(['name' => 'JP Tagged '.uniqid(), 'user_id' => $admin->id, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('workspace_lead_labels')->insert(['organization_id' => $lead, 'label' => 'jp-forfeit-2027']);
+
+    $found = app(AgentBrain::class)->lookup('search_crm', ['query' => 'jp-forfeit-2027'], $admin, null);
+
+    expect($found['tags'][0])->toMatchArray(['tag' => 'jp-forfeit-2027', 'leads' => 1])->and($found['tags'][0]['url'])->toContain('tag=jp-forfeit-2027');
+});

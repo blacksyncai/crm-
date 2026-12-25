@@ -387,8 +387,16 @@ class AgentBrain
         foreach ($leads as $l) {
             $this->see('lead', $l->id, $l->name, route('admin.workspace.leads.view', $l->id));
         }
+        // Tags on leads ("tax-forfeit-2027", "estate"): how many carry each, and the leads page filtered to it.
+        $tags = DB::table('workspace_lead_labels as t')->join('organizations as o', 'o.id', '=', 't.organization_id')
+            ->when($this->owners !== null, fn ($q) => $q->whereIn('o.user_id', $this->owners))
+            ->where('t.label', 'like', $like)->groupBy('t.label')->limit(5)->get(['t.label', DB::raw('COUNT(DISTINCT t.organization_id) as leads')]);
+        foreach ($tags as $t) {
+            $this->see('tag', crc32($t->label), $t->label, route('admin.workspace.leads.index', ['tag' => $t->label]), null, $t->leads.' leads tagged');
+        }
 
         return [
+            'tags' => $tags->map(fn ($t) => ['tag' => $t->label, 'leads' => (int) $t->leads, 'url' => route('admin.workspace.leads.index', ['tag' => $t->label])])->all(),
             'leads' => $leads->map(fn ($l) => ['lead_id' => $l->id, 'name' => $l->name])->all(),
             'contacts' => $contacts->map(fn ($c) => ['contact_id' => $c->id, 'name' => $c->name, 'title' => $c->job_title, 'email' => collect(json_decode((string) $c->emails, true) ?: [])->pluck('value')->first(), 'lead_id' => $c->lead_id, 'company' => $c->company])->all(),
             'deals' => $deals->map(fn ($d) => ['deal_id' => $d->id, 'title' => $d->title, 'value' => (float) $d->lead_value, 'stage' => $d->stage, 'lead_id' => $d->lead_id, 'company' => $d->company])->all(),

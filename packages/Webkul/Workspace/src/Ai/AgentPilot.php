@@ -4,6 +4,7 @@ namespace Webkul\Workspace\Ai;
 
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Webkul\Workspace\RealEstate\Wholesaling;
 
 /**
  * Jarvis driving the CRM screen. Each step he may first look things up directly (the same read-only tools as the
@@ -69,7 +70,7 @@ class AgentPilot
         $failed = collect(array_slice($recent, -2))->filter(fn ($d) => preg_match('/^(failed|control not found|no such option|refused|page failed)/', (string) ($d['result'] ?? '')))->count();
 
         $messages = [
-            ['role' => 'system', 'content' => implode("\n", [
+            ['role' => 'system', 'content' => implode("\n", array_filter([
                 'You are Jarvis, working in a CRM web app for '.($user->name ?? 'the user').' while they watch. Today is '.now()->toDayDateTimeString().'.',
                 'Each turn: first call lookup tools to get the facts fast (they read the CRM directly and change nothing). Call several at once when you can.',
                 'Then call exactly one of: screen_action (show something or act on the page: open a page, click, type, pick, scroll) or finish (the final answer) or ask_user (you need a decision).',
@@ -83,7 +84,9 @@ class AgentPilot
                 'finish.headline is what you say out loud: one short sentence with the key fact. finish.answer is the full answer shown on screen.',
                 'When a step failed, try another way (search, another link, navigate) instead of repeating it.',
                 'Once the page shows what the goal asked to see, finish right away; never open the page you are already on again.',
-            ])],
+                Wholesaling::enabled() ? 'This workspace wholesales properties: for counts and rankings of wholesale leads (no phone, not contacted, title checks, free and clear, deadlines, value) use wholesale_leads; its totals are exact. Tags such as tax-forfeit-2027 come back from search_crm with a url to the tagged leads.' : null,
+                'Buttons and links on the page (Done, Complete, Reply, Archive) are actions someone could take, not the state of a record; take facts from lookups and the page text.',
+            ]))],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
                 ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
                 .($circling ? "\n\nYou are going in circles on screen. The page already shows what it can. Finish now: answer from what is on the page and the lookups." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
@@ -186,6 +189,18 @@ class AgentPilot
                     $pushed['repeat'] = true;
                     $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
                     $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Refused: you did exactly this twice already and it did not get you there. Use a lookup instead, try a different control or page, or finish with what you know.'];
+
+                    continue;
+                }
+                // A page opened earlier in this goal: for "open each one", going back round them again adds nothing.
+                $visited = $action['type'] === 'navigate' && collect($recent)->contains(fn ($d) => ($d['action']['type'] ?? '') === 'navigate' && $this->samePage((string) ($d['action']['url'] ?? ''), $action['url']));
+                if ($visited && ! $this->samePage($action['url'], (string) ($page['path'] ?? ''))) {
+                    if (isset($pushed['visited'])) {
+                        break;
+                    }
+                    $pushed['visited'] = true;
+                    $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
+                    $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'You already opened that page earlier for this goal. If everything asked for has been opened, call finish now with the answer.'];
 
                     continue;
                 }
