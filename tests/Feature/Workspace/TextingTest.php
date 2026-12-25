@@ -9,6 +9,7 @@ use Webkul\Contact\Models\Person;
 use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Services\A2pRegistration;
 use Webkul\Workspace\Services\Connections;
+use Webkul\Workspace\Services\TextAutomations;
 use Webkul\Workspace\Services\Twilio;
 
 uses(DatabaseTransactions::class);
@@ -200,4 +201,37 @@ it('shows the texting settings page', function () {
     Connection::where('kind', 'settings')->where('provider', 'twilio')->delete();
 
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.texting.index'))->assertOk()->assertSee('Connect your Twilio account')->assertSee('Register for A2P 10DLC');
+});
+
+it('texts a missed caller once, only when switched on, never to a do-not-contact number', function () {
+    txConnect();
+    Http::fake(['*/Messages.json' => Http::response(['sid' => 'SM'.str_repeat('c', 32), 'status' => 'queued'], 201)]);
+    $user = getDefaultAdmin();
+    $company = Organization::create(['name' => 'Missed company', 'user_id' => $user->id]);
+    $call = fn (string $from) => (object) ['id' => DB::table('workspace_communications')->insertGetId(['organization_id' => $company->id, 'user_id' => $user->id, 'kind' => 'call', 'direction' => 'incoming',
+        'status' => 'missed', 'from_number' => $from, 'to_number' => '+13135550100', 'body' => '', 'data' => '{}', 'created_at' => now(), 'updated_at' => now()]),
+        'organization_id' => $company->id, 'user_id' => $user->id, 'direction' => 'incoming', 'from_number' => $from];
+    $auto = app(TextAutomations::class);
+
+    expect($auto->missedCall($call('+13135550144')))->toBeFalse();
+    Http::assertNothingSent();
+
+    test()->actingAs($user, 'user')->post(route('admin.workspace.texting.automations'), ['missed_on' => '1', 'missed_text' => 'Sorry we missed you!'])->assertSessionHasErrors('missed_text');
+    test()->post(route('admin.workspace.texting.automations'), ['missed_on' => '1', 'missed_text' => 'Hi, {business} here. Sorry we missed your call. Reply STOP to opt out.'])->assertSessionHasNoErrors();
+
+    expect($auto->missedCall($call('+13135550144')))->toBeTrue()
+        ->and($auto->missedCall($call('+13135550144')))->toBeFalse();
+    DB::table('workspace_suppressions')->insert(['account_key' => 'crm', 'kind' => 'phone', 'value' => '+13135550155', 'reason' => 'Asked not to be contacted', 'created_at' => now()]);
+    expect($auto->missedCall($call('+13135550155')))->toBeFalse();
+    Http::assertSentCount(1);
+    Http::assertSent(fn ($r) => $r['To'] === '+13135550144' && str_contains($r['Body'], 'Sorry we missed your call') && ! str_contains($r['Body'], '{business}'));
+});
+
+it('saves texts and fills them for each lead without guessing missing fields', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.texting.templates.store'), ['title' => 'First touch', 'body' => 'Hi {first_name}, this is {my_name} at {business}.'])->assertSessionHasNoErrors();
+    $auto = app(TextAutomations::class);
+
+    expect(collect($auto->templates())->pluck('title'))->toContain('First touch')
+        ->and($auto->fill('Hi {first_name}, this is {my_name}.', ['first_name' => 'Pat', 'my_name' => 'Sam']))->toBe('Hi Pat, this is Sam.')
+        ->and($auto->fill('Hi {first_name}, this is {my_name}.', ['my_name' => 'Sam']))->toBe('Hi, this is Sam.');
 });

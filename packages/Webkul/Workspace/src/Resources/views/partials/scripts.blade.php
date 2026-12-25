@@ -141,6 +141,24 @@
         if (modalOpener && modalOpener.isConnected) modalOpener.focus();
     };
 
+    // Text box: saved texts fill the message; the counter shows how many SMS segments the carrier will bill.
+    const wsSmsCount = function (box) {
+        const out = box.form && box.form.querySelector('[data-ws-sms-count]');
+        if (!out) return;
+        const text = box.value;
+        const gsm = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-.\/0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€]*$/.test(text);
+        const one = gsm ? 160 : 70, many = gsm ? 153 : 67;
+        const parts = text.length <= one ? (text.length ? 1 : 0) : Math.ceil(text.length / many);
+        out.textContent = text.length + ' characters · ' + parts + ' text' + (parts === 1 ? '' : 's') + (gsm ? '' : ' (emoji or special characters use shorter texts)');
+    };
+    document.addEventListener('input', function (event) { if (event.target.matches && event.target.matches('[data-ws-sms-body]')) wsSmsCount(event.target); });
+    document.addEventListener('click', function (event) {
+        const chip = event.target.closest('[data-ws-sms-template]');
+        if (!chip) return;
+        const box = chip.closest('form').querySelector('[data-ws-sms-body]');
+        if (box) { box.value = chip.dataset.wsSmsTemplate; box.focus(); wsSmsCount(box); }
+    });
+
     document.addEventListener('click', function (event) {
         const opener = event.target.closest('[data-ws-open]');
 

@@ -18,6 +18,7 @@ use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\Connections;
 use Webkul\Workspace\Services\ParallelDialer;
 use Webkul\Workspace\Services\Plivo;
+use Webkul\Workspace\Services\TextAutomations;
 use Webkul\Workspace\Services\Twilio;
 
 class TelephonyController extends Controller
@@ -231,6 +232,10 @@ class TelephonyController extends Controller
             if ($status) {
                 $message->update(['status' => $event === 'missed' && $status !== 'completed' ? 'missed' : $status, 'data' => array_merge($message->data ?? [], ['duration_seconds' => (int) request('DialBLegDuration', request('DialALegDuration', 0))])]);
                 CallOutcomes::fromStatus($message->refresh());
+                // Missed-call text-back, if the workspace switched it on (Settings → Texting). Never blocks the call flow.
+                if ($event === 'missed' && $status !== 'completed') {
+                    rescue(fn () => app(TextAutomations::class)->missedCall($message), report: true);
+                }
             }
 
             // Nobody picked up an inbound call: take a voicemail.

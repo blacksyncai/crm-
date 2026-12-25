@@ -9,6 +9,7 @@ use Webkul\Workspace\Platform\ContactIdentity;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Services\A2pRegistration;
 use Webkul\Workspace\Services\Connections;
+use Webkul\Workspace\Services\TextAutomations;
 use Webkul\Workspace\Services\Twilio;
 
 /**
@@ -45,6 +46,7 @@ class TextingController extends Controller
             'stats' => ['sent' => (clone $week)->where('direction', '!=', 'incoming')->count(), 'received' => (clone $week)->where('direction', 'incoming')->count(),
                 'failed' => (clone $week)->whereIn('status', ['failed', 'undelivered'])->count(), 'optouts' => DB::table('workspace_suppressions')->where('kind', 'phone')->where('reason', 'like', 'Replied % by text')->count()],
             'industries' => A2pRegistration::INDUSTRIES, 'types' => A2pRegistration::BUSINESS_TYPES, 'positions' => A2pRegistration::POSITIONS, 'usecases' => A2pRegistration::USECASES,
+            'auto' => app(TextAutomations::class)->settings(), 'templates' => app(TextAutomations::class)->templates(),
             'locked' => in_array($record['status'], ['in_review', 'approved', 'submitting'], true), 'trial' => ($settings['account_type'] ?? '') === 'Trial',
         ]);
     }
@@ -143,6 +145,34 @@ class TextingController extends Controller
         $this->a2p->refresh();
 
         return back()->with('success', 'Status updated from Twilio.');
+    }
+
+    public function automations()
+    {
+        $data = request()->validate(['missed_text' => 'nullable|string|max:480']);
+        $on = request()->boolean('missed_on');
+        if ($on && ! preg_match('/stop/i', (string) ($data['missed_text'] ?? TextAutomations::MISSED_DEFAULT))) {
+            throw ValidationException::withMessages(['missed_text' => 'Keep "Reply STOP to opt out" in the automatic text. Carriers require it.']);
+        }
+        app(TextAutomations::class)->save($on, (string) ($data['missed_text'] ?? ''));
+
+        return back()->with('success', $on ? 'Missed-call text-back is on.' : 'Missed-call text-back is off.');
+    }
+
+    public function storeTemplate()
+    {
+        $data = request()->validate(['title' => 'required|string|max:80', 'body' => 'required|string|max:1600']);
+        DB::table('workspace_records')->insert(['kind' => 'sms_template', 'title' => $data['title'], 'status' => 'active', 'user_id' => $this->currentUser()->id,
+            'data' => json_encode(['body' => $data['body']]), 'created_at' => now(), 'updated_at' => now()]);
+
+        return back()->with('success', 'Template saved. It shows up in the Text box on every lead.');
+    }
+
+    public function deleteTemplate(int $id)
+    {
+        DB::table('workspace_records')->where('kind', 'sms_template')->where('id', $id)->delete();
+
+        return back()->with('success', 'Template removed.');
     }
 
     /** After Twilio asks for changes: unlock the form, keeping every id Twilio already made. */

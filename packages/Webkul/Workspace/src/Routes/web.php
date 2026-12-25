@@ -254,6 +254,9 @@ Route::controller(TextingController::class)->prefix('settings/texting')->group(f
     Route::post('registration/submit', 'submit')->middleware('throttle:5,1')->name('admin.workspace.texting.submit');
     Route::post('registration/refresh', 'refresh')->middleware('throttle:10,1')->name('admin.workspace.texting.refresh');
     Route::post('registration/reopen', 'reopen')->name('admin.workspace.texting.reopen');
+    Route::post('automations', 'automations')->name('admin.workspace.texting.automations');
+    Route::post('templates', 'storeTemplate')->name('admin.workspace.texting.templates.store');
+    Route::delete('templates/{id}', 'deleteTemplate')->whereNumber('id')->name('admin.workspace.texting.templates.delete');
 });
 Route::post('settings/phone-numbers/select', [PhoneNumberController::class, 'select'])->name('admin.workspace.phone_numbers.select');
 Route::post('settings/phone-numbers/buy', [PhoneNumberController::class, 'buy'])->middleware('throttle:10,1')->name('admin.workspace.phone_numbers.buy');

@@ -176,7 +176,38 @@
     </div>
 </section>
 
+{{-- 4. Templates and automation --}}
+<section class="ws-section">
+    <header><h2>Saved texts</h2><span class="ws-badge">{{ count($templates) }}</span></header>
+    <div class="ws-section-body">
+        <p class="ws-muted">One tap in any lead's Text box. Fields fill in for each lead: <code>{first_name}</code> <code>{company}</code> <code>{my_name}</code> <code>{business}</code>.</p>
+        @foreach ($templates as $t)
+            <div class="ws-module-row"><div style="flex:1"><strong>{{ $t->title }}</strong><p class="ws-muted">{{ \Illuminate\Support\Str::limit($t->body, 160) }}</p></div>
+                <form method="POST" action="{{ route('admin.workspace.texting.templates.delete', $t->id) }}" data-ws-confirm="Remove the saved text “{{ $t->title }}”?">@csrf @method('DELETE')<button class="ws-btn is-ghost is-sm">Remove</button></form></div>
+        @endforeach
+        <form method="POST" action="{{ route('admin.workspace.texting.templates.store') }}" class="tx-template">@csrf
+            <label class="ws-field">Name<input class="ws-input" name="title" required maxlength="80" placeholder="First touch"></label>
+            <label class="ws-field is-wide">Text<textarea class="ws-textarea" name="body" required maxlength="1600" rows="3" placeholder="Hi {first_name}, this is {my_name} with {business}. Do you have a minute today?"></textarea></label>
+            <button class="ws-btn">Save text</button>
+        </form>
+    </div>
+</section>
+
+<section class="ws-section">
+    <header><h2>Missed-call text-back</h2><span class="ws-badge {{ $auto['missed_on'] ? 'is-ok' : '' }}">{{ $auto['missed_on'] ? 'On' : 'Off' }}</span></header>
+    <div class="ws-section-body">
+        <p class="ws-muted">When someone calls your number and nobody picks up, they get one text from your Twilio number so the lead does not go cold. At most once every 12 hours per caller, never to do-not-contact numbers or your team's own phones.@if (! $from) <b>Needs a Twilio texting number first.</b>@endif</p>
+        <form method="POST" action="{{ route('admin.workspace.texting.automations') }}">@csrf
+            <label class="tx-switch"><input type="checkbox" name="missed_on" value="1" @checked($auto['missed_on']) @disabled(! $from)> Text callers we miss</label>
+            <label class="ws-field is-wide" style="margin-top:8px">Text<textarea class="ws-textarea" name="missed_text" rows="3" maxlength="480">{{ old('missed_text', $auto['missed_text']) }}</textarea></label>
+            <button class="ws-btn" @disabled(! $from)>Save</button>
+        </form>
+    </div>
+</section>
+
 <style>
+.tx-template{display:grid;grid-template-columns:1fr;gap:6px;margin-top:12px}.tx-template .ws-btn{justify-self:start}
+.tx-switch{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .tx-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px}
 .tx-strip>div{background:var(--cb-panel,#fff);border:1px solid var(--cb-line,#e5e7eb);border-radius:14px;padding:10px 12px}
 .tx-strip small{display:block;font-size:11px;color:var(--cb-muted,#667085);text-transform:uppercase;letter-spacing:.04em}.tx-strip b{display:block;font-size:14px;margin-top:2px}.tx-strip em{display:block;font-style:normal;font-size:12px}

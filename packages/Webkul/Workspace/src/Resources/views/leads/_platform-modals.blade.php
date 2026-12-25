@@ -1,7 +1,19 @@
 @if($canEdit)
 @foreach(['call','sms'] as $kind)
 <div class="ws-modal-backdrop" id="ws-{{ $kind }}" hidden><form class="ws-modal" method="POST" action="{{ route('admin.workspace.communications.send',$organization->id) }}" data-ws-ajax>@csrf<input type="hidden" name="kind" value="{{ $kind }}"><input type="hidden" name="request_key" value="{{ \Illuminate\Support\Str::uuid() }}"><div class="ws-modal-head"><h2>{{ $kind==='call'?'Call':'Send SMS to' }} {{ $organization->name }}</h2><button class="ws-btn is-icon" type="button" data-ws-close aria-label="Close">×</button></div><div class="ws-modal-body"><label class="ws-field">Contact number<input class="ws-input" name="to_number" type="tel" list="ws-contact-phones" placeholder="+14155551234" required value="{{ $organization->persons->flatMap(fn($person)=>collect($person->contact_numbers)->pluck('value'))->first() }}"></label>
-@if($kind==='sms')<label class="ws-field">Message<textarea class="ws-textarea" name="body" maxlength="1600" required rows="5"></textarea></label><p class="ws-help">This sends an SMS through your connected Plivo number.</p>
+@if($kind==='sms')
+@php
+    $wsTexts = app(\Webkul\Workspace\Services\TextAutomations::class);
+    $wsFirst = optional($organization->persons->first())->name;
+    $wsMe = (string) auth()->guard('user')->user()?->name;
+    $wsFill = ['first_name' => $wsFirst ? strtok($wsFirst, ' ') : '', 'name' => (string) $wsFirst, 'company' => (string) $organization->name, 'my_name' => $wsMe, 'my_first_name' => strtok($wsMe, ' ') ?: ''];
+    $wsTemplates = collect($wsTexts->templates())->map(fn ($t) => ['title' => $t->title, 'body' => $wsTexts->fill($t->body, $wsFill)]);
+    $wsTwilio = app(\Webkul\Workspace\Services\Twilio::class)->sends();
+@endphp
+@if($wsTemplates->isNotEmpty())<div class="ws-sms-templates" role="group" aria-label="Saved texts">@foreach($wsTemplates as $t)<button type="button" class="ws-chip" data-ws-sms-template="{{ $t['body'] }}">{{ $t['title'] }}</button>@endforeach</div>@endif
+<label class="ws-field">Message<textarea class="ws-textarea" name="body" maxlength="1600" required rows="5" data-ws-sms-body></textarea></label>
+<p class="ws-help" data-ws-sms-count>0 characters</p>
+<p class="ws-help">{{ $wsTwilio ? 'Sends from your Twilio number.' : 'Sends through your connected phone provider.' }} Replies show up in Conversations.@if($wsTemplates->isEmpty()) Save texts you reuse in Settings → Texting.@endif</p>
 @else
 <label class="ws-field">Who handles this call?<select class="ws-select" name="voice_agent_id"><option value="">Me — ring my phone first</option>@foreach($voiceAgents as $agent)<option value="{{ $agent->id }}">{{ $agent->title }} — AI agent</option>@endforeach</select></label><label class="ws-field">Your phone number<input class="ws-input" type="tel" name="agent_number" placeholder="+14155551234" value="{{ \Webkul\Workspace\Http\Controllers\TelephonyController::agentNumber(auth()->guard('user')->id()) }}"></label><p class="ws-help">For personal calls, answer your phone and Plivo connects the contact. AI agents connect directly and need a configured AI provider.</p><label style="display:flex;gap:8px;margin-top:12px"><input type="checkbox" name="record" value="1"> Record and transcribe personal calls. The contact hears a notice and presses 1 to accept.</label>
 @endif

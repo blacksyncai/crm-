@@ -1091,3 +1091,6 @@ p.ws-callout{display:block}
 .cw-dock-sub a[aria-current=page]{opacity:1;background:color-mix(in srgb,currentColor 18%,transparent)}
 }
 @media(max-width:1023px){.cw-dock-button>span[data-short]{font-size:0!important}.cw-dock-button>span[data-short]::after{content:attr(data-short);font-size:9.5px}}
+
+/* Saved texts in the lead Text box */
+.ws-sms-templates{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
