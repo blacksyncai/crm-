@@ -1058,3 +1058,4 @@ p.ws-callout{display:block}
 .ws-pilot-trail li:last-child{color:#fff;font-weight:600}
 @media (min-width:1100px){.ws-pilot-trail:not([style]){left:auto;right:200px;transform:none}}
 @media (max-width:640px){.ws-pilot-trail{top:auto;bottom:140px}.ws-pilot-sheet{max-height:calc(100vh - 170px);overflow:auto}.ws-pilot-sheet>div{flex-wrap:wrap}.ws-pilot-btn{width:36px;height:36px}}
+@media (min-width:641px){body:has(.ws-owner-visit) .ws-pilot:not([style]){top:56px}body:has(.ws-owner-visit) .ws-pilot-sheet:not([style]),body:has(.ws-owner-visit) .ws-pilot-trail:not([style]){top:110px}}
