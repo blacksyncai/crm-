@@ -56,13 +56,13 @@ class WayneCountyAssessor
         $index = $this->index($city);
         $digits = preg_replace('/\D/', '', (string) $parcel);
         if ($digits !== '' && isset($index['parcels'][$digits])) {
-            return $this->normalise($index['parcels'][$digits], $city);
+            return $this->normalise($this->row($index, $index['parcels'][$digits]), $city);
         }
         $key = self::addressKey($address);
-        $rows = $key ? ($index['addresses'][$key] ?? []) : [];
+        $offsets = $key ? ($index['addresses'][$key] ?? []) : [];
 
         // Only a single match by address is trusted; two parcels at one address need the parcel number.
-        return count($rows) === 1 ? $this->normalise($rows[0], $city) : null;
+        return count($offsets) === 1 ? $this->normalise($this->row($index, $offsets[0]), $city) : null;
     }
 
     /** "15073 Philomene Blvd" and "15073 PHILOMENE" both become "15073 PHILOMENE". */
@@ -146,30 +146,50 @@ class WayneCountyAssessor
         }
     }
 
-    /** Rows of one city keyed by parcel digits and by address, read once. */
+    /**
+     * Where each row of one city's file starts, keyed by parcel digits and by address. Only positions are kept (a city
+     * can have 50,000 parcels), and only one city at a time; rows are read back from disk when matched.
+     */
     protected function index(string $city): array
     {
         $slug = self::slug($city);
         if (isset($this->loaded[$slug])) {
             return $this->loaded[$slug];
         }
+        $this->loaded = [];
         $file = $this->file($city);
-        $index = ['parcels' => [], 'addresses' => []];
         $handle = fopen($file, 'r');
         $head = fgetcsv($handle);
-        while (($line = fgetcsv($handle)) !== false) {
+        $parcelAt = array_search('Parcels.pnum', $head, true);
+        $streetAt = array_search('ParcelMaster.propstreetcombined', $head, true);
+        $index = ['file' => $file, 'head' => $head, 'parcels' => [], 'addresses' => []];
+        while (true) {
+            $offset = ftell($handle);
+            $line = fgetcsv($handle);
+            if ($line === false) {
+                break;
+            }
             if (count($line) !== count($head)) {
                 continue;
             }
-            $row = array_combine($head, array_map(fn ($v) => mb_convert_encoding((string) $v, 'UTF-8', 'ISO-8859-1'), $line));
-            $index['parcels'][preg_replace('/\D/', '', (string) $row['Parcels.pnum'])] = $row;
-            if ($key = self::addressKey((string) ($row['ParcelMaster.propstreetcombined'] ?? ''))) {
-                $index['addresses'][$key][] = $row;
+            $index['parcels'][preg_replace('/\D/', '', (string) $line[$parcelAt])] = $offset;
+            if ($streetAt !== false && ($key = self::addressKey((string) $line[$streetAt]))) {
+                $index['addresses'][$key][] = $offset;
             }
         }
         fclose($handle);
 
         return $this->loaded[$slug] = $index;
+    }
+
+    protected function row(array $index, int $offset): array
+    {
+        $handle = fopen($index['file'], 'r');
+        fseek($handle, $offset);
+        $line = fgetcsv($handle);
+        fclose($handle);
+
+        return array_combine($index['head'], array_map(fn ($v) => mb_convert_encoding((string) $v, 'UTF-8', 'ISO-8859-1'), $line));
     }
 
     /** The city's CSV on disk, downloaded from the county the first time. */
