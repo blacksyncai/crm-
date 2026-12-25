@@ -12,8 +12,11 @@
 
 @section('content')
     <div class="ws-page-head">
-        <div class="ws-page-title-row">
-            <h1 class="ws-page-title">@lang('workspace::app.opportunities.title', ['pipeline' => $pipeline->name])</h1>
+        {{-- One slim row: the views, the totals and the actions; the board starts right under the filters. --}}
+        <div class="ws-page-title-row ws-pipe-head">
+            <h1 class="sr-only">@lang('workspace::app.opportunities.title', ['pipeline' => $pipeline->name])</h1>
+            @include('workspace::leads._views')
+            <p class="ws-pipe-totals" aria-label="Pipeline totals"><span><b>{{ number_format($totals['count']) }}</b> @lang('workspace::app.opportunities.count')</span><span><b>{{ $presenter::money($totals['open_value']) }}</b> @lang('workspace::app.opportunities.open-value')</span><span><b>{{ $presenter::money($totals['weighted']) }}</b> @lang('workspace::app.opportunities.weighted')</span><span class="is-won"><b>{{ $presenter::money($totals['won_value']) }}</b> @lang('workspace::app.opportunities.won-value')</span></p>
             <div class="ws-page-actions">
                 @php
                     $wsSuggestIds = bouncer()->getAuthorizedUserIds();
@@ -32,10 +35,16 @@
                 @endif
             </div>
         </div>
-        @include('workspace::leads._views')
     </div>
 
-    @include('workspace::opportunities._filters')
+    <div class="ws-pipe-filters">
+        @include('workspace::opportunities._filters')
+        <div class="ws-pipe-board-tools">
+            <span class="ws-board-hidden" data-ws-hidden-note></span>
+            <button type="button" class="ws-btn is-ghost is-sm" data-ws-expand-all>Show all stages</button>
+            <button type="button" class="ws-btn is-ghost is-sm" data-ws-compact aria-pressed="false">Compact cards</button>
+        </div>
+    </div>
     @if($isInbound)
         <div class="ws-inbound-note">
             <p><strong>Website leads only.</strong> Every website form lands in New inbound lead. When a lead is ready, use <em>To pipeline</em> to move it into {{ $inboundMain?->name ?? 'the main pipeline' }}, or <em>Close</em> it.</p>
@@ -45,19 +54,10 @@
         </div>
     @endif
 
-    <div class="ws-summary">
-        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.count')</span><strong>{{ number_format($totals['count']) }}</strong></div>
-        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.open-value')</span><strong>{{ $presenter::money($totals['open_value']) }}</strong></div>
-        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.weighted')</span><strong>{{ $presenter::money($totals['weighted']) }}</strong></div>
-        <div class="ws-summary-item"><span>@lang('workspace::app.opportunities.won-value')</span><strong style="color: var(--ws-success);">{{ $presenter::money($totals['won_value']) }}</strong></div>
-    </div>
 
     <div class="ws-page-body" style="border-top: 1px solid var(--ws-border);">
         <div class="ws-board-bar">
             <p class="ws-board-help">Swipe sideways for stages. Scroll inside a stage for more opportunities.</p>
-            <span class="ws-board-hidden" data-ws-hidden-note></span>
-            <button type="button" class="ws-btn is-ghost is-sm" data-ws-expand-all>Show all stages</button>
-            <button type="button" class="ws-btn is-ghost is-sm" data-ws-compact aria-pressed="false">Compact cards</button>
         </div>
         <div class="ws-board" tabindex="0" aria-label="Sales pipeline stages">
             @foreach ($columns as $column)

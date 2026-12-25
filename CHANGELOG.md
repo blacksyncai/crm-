@@ -8,6 +8,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 * [fix] Deals show idle time as whole days ("83 Days"), not "83.625999765382 Days".
 * [fix] Jarvis on screen finds a task by its title, and refuses to propose completing a task other than the one you named. After you allow a change he confirms it in one line and stops, instead of checking or proposing it again.
 * [feature] Jarvis on screen opens a list of records one after another without stopping to think between them, so "find the 5 best and open each" takes seconds, not a minute.
+* [feature] The sidebar's Leads item is now Opportunities, and lists every pipeline (with its open deal count) underneath, so one click opens any board. Double-click Opportunities, or use its arrow, to show or hide the list.
+* [fix] The pipeline board starts much higher: the big title is gone, and the views, totals and actions share one slim row, with the filters and fold buttons on the next, so each stage shows more cards.
 * [fix] Jarvis's small bar now speaks on phones without opening the full panel: the first tap unlocks sound for it.
 * [feature] Hands-free is now the default for Jarvis voice, in the bar and the panel: after each spoken answer he listens again, until you say "that's all", tap the mic or stay quiet. Tap-to-talk is one switch away in the help sheet.
 * [feature] Jarvis's cursor glides to the menu link and taps it before each page he opens, and stays on screen a moment after he answers.

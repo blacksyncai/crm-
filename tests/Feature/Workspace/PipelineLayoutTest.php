@@ -63,3 +63,17 @@ it('shows every sync with its state, last success and error, and calls nothing',
     Cache::forget(SyncHealth::BEAT);
     expect(collect(app(SyncHealth::class)->rows())->firstWhere('name', 'Background scheduler')['state'])->toBe('warn');
 });
+
+it('lists every pipeline under Opportunities in the sidebar and keeps the board header to one row', function () {
+    $this->actingAs(getDefaultAdmin(), 'user');
+    $main = InboundBoard::main();
+    $stage = InboundBoard::firstStage($main->id);
+    plDeal($main->id, $stage->id, 'PL Sidebar deal', now());
+    $html = $this->get(route('admin.workspace.opportunities.index', ['pipeline' => $main->id]))->assertOk()->getContent();
+    expect($html)->toContain('id="cw-pipes"')
+        ->toContain('>Opportunities</span>')
+        ->toContain(route('admin.workspace.opportunities.index', ['pipeline' => $main->id]))
+        ->toContain('class="ws-pipe-totals"')
+        ->toContain('class="sr-only"')
+        ->not->toContain('class="ws-summary"');
+});

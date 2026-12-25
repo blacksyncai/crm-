@@ -1061,3 +1061,33 @@ p.ws-callout{display:block}
 @media (min-width:641px){body:has(.ws-owner-visit) .ws-pilot:not([style]){top:56px}body:has(.ws-owner-visit) .ws-pilot-sheet:not([style]),body:has(.ws-owner-visit) .ws-pilot-trail:not([style]){top:110px}}
 .ws-pilot-help dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:6px 0 10px;font-size:13px;line-height:1.45}.ws-pilot-help dt{font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap;color:#0b0d12}.ws-pilot-help dd{margin:0;color:#3a3f4b}
 @media (max-width:640px){.ws-pilot-help dl{grid-template-columns:1fr}.ws-pilot-help dd{margin-bottom:4px}}
+/* Pipeline: one slim header row (views, totals, actions) and one filter row, so the board starts high and shows more cards per stage. */
+.cb-workspace.ws-pipeline .ws-page-head{padding-top:4px;padding-bottom:0}
+.ws-pipe-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0}
+.ws-pipe-head .ws-lead-views{margin:0}
+.ws-pipe-head .ws-page-actions{margin-left:auto}
+.ws-pipe-totals{display:flex;gap:14px;flex-wrap:wrap;margin:0;font-size:12.5px;color:var(--cb-muted,#6b7280);font-variant-numeric:tabular-nums}
+.ws-pipe-totals b{color:var(--cb-ink,#0b0d12);font-weight:700;margin-right:3px}
+.ws-pipe-totals .is-won b{color:var(--ws-success,#16a34a)}
+.ws-pipe-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+.ws-pipe-filters .ws-toolbar{margin:0;padding:0;flex:1 1 auto;flex-wrap:wrap;gap:8px}
+.ws-pipe-filters .ws-toolbar .ws-search-inline{max-width:220px}
+.ws-pipe-board-tools{display:flex;align-items:center;gap:4px;margin-left:auto}
+.cb-workspace.ws-pipeline .ws-page-body{border-top:0!important}
+.cb-workspace.ws-pipeline .ws-board-bar{margin:0}
+@media(min-width:1024px){.cb-workspace.ws-pipeline .ws-board-bar{display:none}.cb-workspace.ws-pipeline .ws-board{padding-top:6px}}
+@media(max-width:1023px){.ws-pipe-totals{order:3;width:100%;gap:10px;font-size:12px}.ws-pipe-head .ws-page-actions{margin-left:auto}.ws-pipe-board-tools{margin-left:0}.cb-workspace.ws-pipeline .ws-board{height:clamp(460px,74svh,760px)}}
+/* Sidebar: pipelines listed under Opportunities. */
+.cw-dock-caret,.cw-dock-sub{display:none}
+@media(min-width:1280px){
+.cw-dock-caret{display:flex;align-items:center;justify-content:center;align-self:flex-end;width:30px;height:30px;margin:-35px 5px 5px 0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer;opacity:.7;position:relative;z-index:1}
+.cw-dock-caret:hover{opacity:1;background:color-mix(in srgb,currentColor 15%,transparent)}
+.cw-dock-caret[aria-expanded=true] svg{transform:rotate(180deg)}
+.cw-dock-sub.is-open{display:flex;flex-direction:column;gap:1px;margin:0 0 4px 22px;padding-left:10px;border-left:1px solid color-mix(in srgb,currentColor 22%,transparent)}
+.cw-dock-sub a{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 10px;border-radius:9px;color:inherit;text-decoration:none;font-size:12.5px;font-weight:550;opacity:.82}
+.cw-dock-sub a span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cw-dock-sub a small{font-size:11px;opacity:.7;font-variant-numeric:tabular-nums}
+.cw-dock-sub a:hover{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent)}
+.cw-dock-sub a[aria-current=page]{opacity:1;background:color-mix(in srgb,currentColor 18%,transparent)}
+}
+@media(max-width:1023px){.cw-dock-button>span[data-short]{font-size:0!important}.cw-dock-button>span[data-short]::after{content:attr(data-short);font-size:9.5px}}

@@ -6,7 +6,7 @@
     $cwPrimary = [
         ['Home', route('admin.dashboard.index'), 'panel', $is('admin.dashboard.*'), 'dashboard', true],
         ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace', true],
-        ['Leads', route('admin.workspace.opportunities.index'), 'columns', $cwLeadsActive, 'workspace', true],
+        ['Opportunities', route('admin.workspace.opportunities.index'), 'columns', $cwLeadsActive, 'workspace', true, 'Deals'],
         ['Conversations', route('admin.workspace.conversations.index'), 'chat', $is('admin.workspace.conversations.*'), 'workspace', false],
         ...(config('workspace.real_estate.enabled') ? [['Real Estate', route('admin.workspace.real_estate.index'), 'globe', $is('admin.workspace.real_estate.*'), 'workspace.real_estate', false]] : []),
         ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace', true],
@@ -32,6 +32,10 @@
         ['ChatGPT & Claude', route('admin.workspace.mcp.index'), 'sparkles', $is('admin.workspace.mcp.*'), 'workspace'],
         ['Notifications', route('admin.workspace.notifications.index'), 'bell', $is('admin.workspace.notifications.*'), 'workspace'],
     ];
+    // Every pipeline, listed under Opportunities in the sidebar so one click opens its board.
+    $cwPipelines = bouncer()->hasPermission('workspace') ? \Webkul\Lead\Models\Pipeline::query()->orderBy('name')->get(['id', 'name']) : collect();
+    $cwPipelineCounts = $cwPipelines->isNotEmpty() ? \Illuminate\Support\Facades\DB::table('leads')->join('lead_pipeline_stages as st', 'st.id', '=', 'leads.lead_pipeline_stage_id')->whereNotIn('st.code', ['won', 'lost'])->whereIn('leads.lead_pipeline_id', $cwPipelines->pluck('id'))->selectRaw('leads.lead_pipeline_id as p, count(*) as n')->groupBy('leads.lead_pipeline_id')->pluck('n', 'p') : collect();
+    $cwPipelineNow = (int) (isset($pipeline) && is_object($pipeline) && isset($pipeline->id) ? $pipeline->id : request('pipeline'));
     $cwSettings = ['Settings', route('admin.workspace.settings.index'), 'settings', $is('admin.workspace.settings.*'), 'workspace'];
 @endphp
 <header class="cw-header">
@@ -48,7 +52,15 @@
     </div>
 </header>
 <nav class="cw-dock" aria-label="Main">
-    @foreach($cwPrimary as [$label,$url,$icon,$active,$permission,$phone])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" class="cw-dock-button @unless($phone) is-desk @endunless" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>18])<span>{{ $label }}</span></a>@endif
+    @foreach($cwPrimary as $cwItem)@php [$label,$url,$icon,$active,$permission,$phone] = $cwItem; $short = $cwItem[6] ?? null; @endphp
+    @if(bouncer()->hasPermission($permission))<a href="{{ $url }}" class="cw-dock-button @unless($phone) is-desk @endunless" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>18])<span @if($short) data-short="{{ $short }}" @endif>{{ $label }}</span></a>
+        @if($short && $cwPipelines->count() > 0)
+            <button type="button" class="cw-dock-caret is-desk" data-cw-pipes-toggle aria-expanded="{{ $active ? 'true' : 'false' }}" aria-controls="cw-pipes" aria-label="Show pipelines">@include('workspace::partials.icon',['name'=>'chevron-down','size'=>14])</button>
+            <div class="cw-dock-sub is-desk" id="cw-pipes" data-open="{{ $active ? '1' : '0' }}" aria-label="Pipelines">
+                @foreach($cwPipelines as $cwPipe)<a href="{{ route('admin.workspace.opportunities.index', ['pipeline' => $cwPipe->id]) }}" @if($active && $cwPipelineNow === (int) $cwPipe->id) aria-current="page" @endif><span>{{ $cwPipe->name }}</span><small>{{ (int) ($cwPipelineCounts[$cwPipe->id] ?? 0) }}</small></a>@endforeach
+            </div>
+        @endif
+    @endif
     @endforeach
     <span class="cw-dock-fill"></span>
     @if(bouncer()->hasPermission($cwSettings[4]))<a href="{{ $cwSettings[1] }}" class="cw-dock-button is-desk" @if($cwSettings[3]) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>'settings','size'=>18])<span>Settings</span></a>@endif
@@ -99,3 +111,17 @@
 })();
 </script>
 
+
+<script>
+(function () {
+    // Pipelines under Opportunities: open on the deals pages, and wherever you last left them open.
+    const sub = document.getElementById('cw-pipes'); const btn = document.querySelector('[data-cw-pipes-toggle]');
+    if (!sub || !btn) return;
+    let open = sub.dataset.open === '1'; try { if (localStorage.getItem('cw-pipes') === '1') open = true; } catch (e) {}
+    const set = (on) => { sub.classList.toggle('is-open', on); btn.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+    set(open);
+    btn.addEventListener('click', () => { const on = !sub.classList.contains('is-open'); set(on); try { localStorage.setItem('cw-pipes', on ? '1' : '0'); } catch (e) {} });
+    // Double-click Opportunities to open or close the list without leaving the page.
+    btn.previousElementSibling?.addEventListener('dblclick', (e) => { e.preventDefault(); btn.click(); });
+})();
+</script>
