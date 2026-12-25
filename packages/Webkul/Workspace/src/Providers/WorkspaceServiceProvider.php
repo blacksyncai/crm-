@@ -43,6 +43,7 @@ use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
+use Webkul\Workspace\Console\ImportEstateListCommand;
 use Webkul\Workspace\Console\TidyNamesCommand;
 use Webkul\Workspace\Console\TimezoneCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
@@ -175,6 +176,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 BlacksyncRecordingsCommand::class,
                 TimezoneCommand::class,
                 TidyNamesCommand::class,
+                ImportEstateListCommand::class,
                 HotFitsDigestCommand::class,
                 NotifyFlaggedTasksCommand::class,
                 DriveCommand::class,

@@ -27,6 +27,7 @@ use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Platform\BlacksyncCallHistory;
 use Webkul\Workspace\Platform\LeadAutofill;
 use Webkul\Workspace\Platform\LeadFacts;
+use Webkul\Workspace\RealEstate\Estates\EstateFile;
 use Webkul\Workspace\Repositories\AcquisitionSourceRepository;
 use Webkul\Workspace\Repositories\AttributionRepository;
 use Webkul\Workspace\Repositories\CommunicationRepository;
@@ -187,6 +188,7 @@ class LeadController extends Controller
         $emailMemory = rescue(fn () => app(LeadInsights::class)->forViewer($organization, $this->currentUser()), null);
 
         return view('workspace::leads.view', [
+            'estateFile' => rescue(fn () => EstateFile::forOrganization($id), null),
             'emailMemory' => $emailMemory,
             'industries' => app(IndustryRepository::class)->all()->sortBy('name'),
             'industry' => app(IndustryRepository::class)->companyMap([$id])->get($id),

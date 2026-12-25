@@ -53,6 +53,13 @@ esac
 if [ -n "${WORKSPACE_NOTIFY_FLAGGED:-}" ]; then
     php artisan workspace:notify-flagged-tasks "$WORKSPACE_NOTIFY_FLAGGED" || true
 fi
+# Estate list into one workspace: WORKSPACE_IMPORT_ESTATES=<slug> previews, <slug>:apply imports (free county data only).
+if [ -n "${WORKSPACE_IMPORT_ESTATES:-}" ]; then
+    case "$WORKSPACE_IMPORT_ESTATES" in
+        *:apply) php artisan workspace:tenants run "workspace:import-estate-list --apply" --only="${WORKSPACE_IMPORT_ESTATES%:apply}" || true ;;
+        *) php artisan workspace:tenants run "workspace:import-estate-list" --only="$WORKSPACE_IMPORT_ESTATES" || true ;;
+    esac
+fi
 # Deal titles that follow a rename batch: WORKSPACE_TIDY_DEALS=<batch> previews, <batch>:apply renames.
 if [ -n "${WORKSPACE_TIDY_DEALS:-}" ]; then
     case "$WORKSPACE_TIDY_DEALS" in

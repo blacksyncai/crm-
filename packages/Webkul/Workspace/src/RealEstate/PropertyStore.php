@@ -46,6 +46,25 @@ class PropertyStore
         return $id;
     }
 
+    /** Facts (and estimates) from one more source onto a property that already exists, with the same merge rules. */
+    public function apply(int $id, string $source, array $record, string $asOf): void
+    {
+        $property = DB::table('re_properties')->find($id);
+        $fields = json_decode($property->fields ?? '[]', true) ?: [];
+        $row = [];
+        foreach (array_merge(self::FACTS, self::ESTIMATES) as $field) {
+            if (! array_key_exists($field, $record) || $record[$field] === null || $record[$field] === '') {
+                continue;
+            }
+            $this->set($row, $fields, $property, $field, $record[$field], $source, in_array($field, self::ESTIMATES, true) ? 'estimated' : 'observed', $asOf);
+        }
+        if (isset($row['est_value'])) {
+            $row['est_value_as_of'] = $asOf;
+        }
+        DB::table('re_properties')->where('id', $id)->update($row + ['fields' => json_encode($fields), 'refreshed_at' => now(), 'updated_at' => now()]);
+        $this->events($id, $source, $record['events'] ?? []);
+    }
+
     public function valuation(int $id, string $source, array $valuation): void
     {
         $property = DB::table('re_properties')->find($id);

@@ -24,6 +24,7 @@
 @section('content')
     <a href="{{ route('admin.workspace.leads.index') }}" class="ws-btn is-ghost is-sm ws-profile-back">@include('workspace::partials.icon', ['name' => 'chevron-left', 'size' => 14]) @lang('workspace::app.leads.title')</a>
     @include('workspace::leads._header')
+    @if (! empty($estateFile))@include('workspace::leads._estate-workspace')@endif
     <div class="ws-record ws-profile">
         {{-- Left: people, deals, tasks, then everything else about the company --}}
         <aside class="ws-record-side">

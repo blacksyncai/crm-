@@ -15,7 +15,7 @@ use Throwable;
  */
 class TenantsCommand extends Command
 {
-    protected $signature = 'workspace:tenants {action : migrate, billing or run} {target? : The command for run} {--all : Also run in paused or expired workspaces (for data fixes such as the time zone move)}';
+    protected $signature = 'workspace:tenants {action : migrate, billing or run} {target? : The command for run} {--all : Also run in paused or expired workspaces (for data fixes such as the time zone move)} {--only= : Run in this one workspace only (its slug)}';
 
     protected $description = 'Run maintenance across self-serve workspaces.';
 
@@ -30,7 +30,7 @@ class TenantsCommand extends Command
             'billing' => $tenancy->all()->each(function ($tenant) use ($billing) {
                 rescue(fn () => $billing->sync($tenant), report: true);
             }),
-            'run' => $tenancy->all()->filter(fn ($tenant) => $this->option('all') || $tenancy->usable($tenant))->each(function ($tenant) use ($tenancy) {
+            'run' => $tenancy->all()->filter(fn ($tenant) => $this->option('all') || $tenancy->usable($tenant))->filter(fn ($tenant) => ! $this->option('only') || $tenant->slug === $this->option('only'))->each(function ($tenant) use ($tenancy) {
                 try {
                     $code = $tenancy->run($tenant, fn () => Artisan::call((string) $this->argument('target')));
                     // Show what the command said in each workspace, so deploy logs record it.
