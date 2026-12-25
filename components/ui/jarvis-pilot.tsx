@@ -28,6 +28,10 @@ function linksFor(answer: string, records: Rec[] = []): Rec[] {
   const pool = (named.length ? named : records).filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i);
   return pool.filter((r) => !(r.kind === 'deal' && pool.some((x) => x.kind === 'lead' && x.name === r.name))).slice(0, 8);
 }
+/** Answers may carry **bold** from the model: show it bold, never the stars. */
+function rich(text: string): React.ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith('**') && part.endsWith('**') ? <b key={i}>{part.slice(2, -2)}</b> : part.replace(/\*\*/g, '')));
+}
 const ERROR_TITLE = /^(404|403|419|500|503)\b|not found|server error|page expired|forbidden/i;
 
 const RUN_KEY = 'ws-pilot-run';
@@ -178,6 +182,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
           const a = new Audio(URL.createObjectURL(await r.blob()));
           audio.current = a; setTalking(true);
           a.onended = () => { if (audio.current === a) hush(); };
+          a.onerror = () => { if (audio.current === a) hush(); };
           await a.play();
           // He was asked by voice: listen while he talks, and go quiet the moment Zee speaks over him.
           if (listen) {
@@ -191,6 +196,8 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         const u = new SpeechSynthesisUtterance(text);
         u.onend = () => setTalking(false); setTalking(true);
         window.speechSynthesis.speak(u);
+        // Some browsers never report the end: don't leave the stop button up.
+        window.setTimeout(() => { if (!window.speechSynthesis.speaking) setTalking(false); }, 1500 + text.length * 90);
       }
     } catch { setTalking(false); /* sound is optional */ }
   }, [config.voice, config.speakUrl, hush]);
@@ -444,7 +451,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
       {run && ['finished', 'stopped', 'error'].includes(run.status) && (run.answer || run.status !== 'finished') ? (
         <div className="ws-pilot-sheet" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="status">
           {run.status === 'finished' && run.headline && run.answer && !run.answer.startsWith(run.headline) ? <p className="ws-pilot-headline">{run.headline}</p> : null}
-          <p className="ws-pilot-answer">{run.status === 'finished' ? run.answer : run.caption}</p>
+          <p className="ws-pilot-answer">{run.status === 'finished' ? rich(run.answer || '') : run.caption}</p>
           {run.applied?.length ? (
             <ul className="ws-pilot-applied">{run.applied.map((a, i) => <li key={i} className={a.undone ? 'is-undone' : ''}><Check size={12} /> <span>{a.undone ? 'Undone: ' + a.message.replace(/^Done: /, '') : a.message}</span>
               {a.audit_id && !a.undone ? <button type="button" className="ws-btn is-ghost is-sm" onClick={() => undo(i)}><Undo2 size={12} /> Undo</button> : null}</li>)}</ul>
