@@ -32,6 +32,12 @@ it('lets Jarvis open pages and type, but makes sending, calling, deleting and sa
         ->and(PilotPolicy::check(['type' => 'click', 'target' => 5], $e)['gate'])->toBe('confirm')
         ->and(PilotPolicy::check(['type' => 'click', 'target' => 6], $e)['why'])->toBe('This could delete or change records.')
         ->and(PilotPolicy::check(['type' => 'click', 'target' => 7], $e))->toMatchArray(['gate' => 'confirm', 'why' => 'This saves a change.']);
+
+    $views = [['id' => 1, 'tag' => 'button', 'label' => 'Needs reply 7'], ['id' => 2, 'tag' => 'button', 'label' => 'Reply'], ['id' => 3, 'tag' => 'button', 'label' => 'Sent'], ['id' => 4, 'tag' => 'button', 'label' => 'Send now']];
+    expect(PilotPolicy::check(['type' => 'click', 'target' => 1], $views)['gate'])->toBe('run')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 2], $views)['gate'])->toBe('confirm')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 3], $views)['gate'])->toBe('run')
+        ->and(PilotPolicy::check(['type' => 'click', 'target' => 4], $views)['gate'])->toBe('confirm');
 });
 
 it('refuses passwords, unknown controls, other sites, signing out and switching workspaces', function () {

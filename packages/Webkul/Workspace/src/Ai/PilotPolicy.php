@@ -69,7 +69,8 @@ class PilotPolicy
         if (($element['tag'] ?? '') === 'a' && $href !== '' && ! ($element['action'] ?? false)) {
             return ['gate' => 'run', 'why' => null, 'element' => $element];
         }
-        $words = trim(($element['label'] ?? '').' '.($element['form'] ?? ''));
+        // View names that mention a risky word ("Needs reply", "Awaiting response", "Deleted", "Sent") only filter a list.
+        $words = trim(preg_replace('/\b(needs?|awaiting|waiting( on)?|no|un)[ -]?(repl(y|ies|ied)|response)\b|\b(sent|deleted|archived|drafts?) (mail|items|folder)\b|^\s*(sent|deleted|archived)\s*\d*\s*$/i', '', ($element['label'] ?? '')).' '.($element['form'] ?? ''));
         if (preg_match(self::RISKY, $words, $m)) {
             return ['gate' => 'confirm', 'why' => 'This could '.self::effect(strtolower($m[1])).'.', 'element' => $element];
         }
