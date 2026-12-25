@@ -422,3 +422,13 @@ it('never lets Jarvis open pages that act when opened', function () {
 it('lists how to use Jarvis in the shortcuts help', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.tasks.index'))->assertOk()->assertSee('How to use Jarvis');
 });
+
+it('confirms an allowed change and stops, with no lookups or new proposals offered', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['headline' => 'Note added to Acme.', 'answer' => 'I added the note to Acme. Undo is there if you want it back.']]]))]);
+    $made = ['action' => ['type' => 'change', 'target' => null, 'text' => 'Add a note to Acme', 'url' => ''], 'result' => 'applied: Done: Add a note to Acme. (allowed by the user)'];
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Add a note to Acme saying hi', 'page' => pilotPage(), 'done' => [$made]])
+        ->assertOk()->assertJson(['action' => ['type' => 'done'], 'speak' => 'Note added to Acme.']);
+    Http::assertSent(fn ($r) => collect($r['tools'] ?? [])->pluck('function.name')->sort()->values()->all() === ['ask_user', 'finish'] && str_contains(json_encode($r['messages']), 'The change was just made'));
+});

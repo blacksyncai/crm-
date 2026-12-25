@@ -70,6 +70,8 @@ class AgentPilot
         // The person just said no to a proposed change: no more proposals, and no doing it by hand on screen.
         $last = end($recent) ?: [];
         $declined = ($last['action']['type'] ?? '') === 'change' && str_starts_with((string) ($last['result'] ?? ''), 'the user said no');
+        // The person allowed a change and it was made: confirm it and stop, without checking again or proposing more.
+        $made = ($last['action']['type'] ?? '') === 'change' && str_starts_with((string) ($last['result'] ?? ''), 'applied:');
         $failed = collect(array_slice($recent, -2))->filter(fn ($d) => preg_match('/^(failed|control not found|no such option|refused|page failed)/', (string) ($d['result'] ?? '')))->count();
 
         $messages = [
@@ -94,13 +96,14 @@ class AgentPilot
                 ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
                 .(! $declined && preg_match('/\b(create|add|make|new|set|schedule|log)\b.{0,40}\b(task|note|follow.?up|reminder)\b|\bmove\b.{0,60}\b(stage|deal)\b|\bmark\b.{0,60}\bdone\b|\bcomplete\b.{0,40}\btask\b/i', $goal)
                     ? "\n\nThis goal is a change you make with propose_change (look up any ids first). Do not open forms or click Save on screen." : '')
+                .($made ? "\n\nThe change was just made because the user allowed it: ".mb_substr((string) $last['result'], 9, 300).' Finish now: the headline confirms in a few words what changed (for example "Note added to Acme."), the answer says what changed and that Undo is there. Do not look it up again or propose anything else.' : '')
                 .($declined ? "\n\nThe user said no to that change. Do not propose it or anything like it again. Finish: say it was left as it was, or ask what they want instead." : '')
                 .($circling ? "\n\nYou are going in circles on screen. The page already shows what it can. Finish now: answer from what is on the page and the lookups." : '').($failed ? "\n\nThe last step failed. Try another way." : '')
                 ."\n\nPage now: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\nVisible text (start):\n"
                 .mb_substr((string) ($page['text'] ?? ''), 0, 2500)."\n\nControls:\n{$list}"],
         ];
         $screen = $circling || $declined ? array_slice($this->screenTools(), 1) : $this->screenTools();
-        $tools = array_merge($this->brain->lookupTools(), $screen, $declined ? [] : [$this->writes->tool()]);
+        $tools = $made ? array_slice($this->screenTools(), 1) : array_merge($this->brain->lookupTools(), $screen, $declined ? [] : [$this->writes->tool()]);
         $model = ['model' => config('workspace.ai.pilot_model') ?: null];
         $looked = [];
         $pushed = [];
