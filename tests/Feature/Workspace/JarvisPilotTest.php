@@ -4,8 +4,10 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Webkul\Lead\Models\Lead;
+use Webkul\User\Models\User;
 use Webkul\Workspace\Ai\AgentBrain;
 use Webkul\Workspace\Ai\PilotPolicy;
+use Webkul\Workspace\Ai\PilotWrites;
 use Webkul\Workspace\Models\TaskPipeline;
 use Webkul\Workspace\Services\TaskBoard;
 
@@ -125,13 +127,13 @@ it('refuses a third identical action and answers instead', function () {
         ->assertJson(['action' => ['type' => 'done', 'text' => 'The newest email is from Dana about pricing.']]);
 });
 
-it('never lets the screen layer use a tool that changes data', function () {
+it('never lets the screen layer use the chat\'s other tools that change things', function () {
     pilotAi();
     Http::fake(['api.mistral.ai/*' => Http::sequence()
-        ->push(pilotTurn([['propose_change', ['action' => 'add_note', 'lead_id' => 1, 'values' => ['note' => 'x']]]]))
-        ->push(pilotTurn([['finish', ['answer' => 'Nothing to change.']]]))]);
+        ->push(pilotTurn([['draft_email', ['lead_id' => 1, 'instruction' => 'x']]]))
+        ->push(pilotTurn([['finish', ['headline' => 'Nothing to change.', 'answer' => 'Nothing to change.']]]))]);
 
-    $step = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Add a note', 'page' => pilotPage()])->assertOk()->json();
+    $step = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Email them', 'page' => pilotPage()])->assertOk()->json();
 
     expect($step['notes'][0])->toContain('Not allowed here')->and($step['action'])->toMatchArray(['type' => 'done', 'text' => 'Nothing to change.']);
 });
@@ -194,4 +196,132 @@ it('tells which deals moved stage and what is overdue on a task board', function
 
 it('shows Jarvis on screen in the CRM layout', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.leads.index'))->assertOk()->assertSee('pilotUrl', false);
+});
+
+function pilotDeal(): array
+{
+    $admin = getDefaultAdmin();
+    $pipeline = DB::table('lead_pipelines')->where('is_default', 1)->first() ?? DB::table('lead_pipelines')->first();
+    $stages = DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $pipeline->id)->orderBy('sort_order')->get();
+    $deal = Lead::create(['title' => 'JP Move me '.uniqid(), 'user_id' => $admin->id, 'lead_pipeline_id' => $pipeline->id, 'lead_pipeline_stage_id' => $stages[0]->id,
+        'lead_value' => 700, 'lead_source_id' => DB::table('lead_sources')->value('id'), 'lead_type_id' => DB::table('lead_types')->value('id'), 'status' => 1]);
+
+    return [$deal, $stages];
+}
+
+it('runs on the fast model and says a short headline out loud', function () {
+    pilotAi();
+    config(['workspace.ai.pilot_model' => 'fast-model']);
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['task_boards', []]]))
+        ->push(pilotTurn([['finish', ['headline' => 'Admin work has the most overdue tasks.', 'answer' => "Admin work: 7 overdue.\nClient work: 3 overdue."]]]))]);
+
+    $step = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Which board has the most overdue?', 'page' => pilotPage()])->assertOk()->json();
+
+    expect($step['speak'])->toBe('Admin work has the most overdue tasks.')->and($step['action']['text'])->toContain('Client work: 3')
+        ->and($step['turns_ms'])->toHaveCount(2)->and($step['ms'])->toBeInt();
+    Http::assertSent(fn ($r) => ($r['model'] ?? null) === 'fast-model');
+});
+
+it('streams each lookup as progress, then the step', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['task_boards', []]]))
+        ->push(pilotTurn([['finish', ['headline' => 'Done.', 'answer' => 'Boards checked.']]]))]);
+
+    $body = test()->actingAs(getDefaultAdmin(), 'user')->post(route('admin.workspace.agent.pilot.stream'), ['goal' => 'Check boards', 'page' => pilotPage()])->assertOk()->streamedContent();
+    $events = collect(explode("\n\n", $body))->filter(fn ($l) => str_starts_with(trim($l), 'data:'))->map(fn ($l) => json_decode(substr(trim($l), 5), true))->values();
+
+    expect($events->pluck('t')->all())->toBe(['start', 'think', 'look', 'think', 'step'])
+        ->and($events[2]['text'])->toBe('Looked at the task boards')
+        ->and($events[4]['action'])->toMatchArray(['type' => 'done', 'text' => 'Boards checked.']);
+});
+
+it('shows exactly what a stage move changes, makes it only on Allow, and can undo it', function () {
+    pilotAi();
+    [$deal, $stages] = pilotDeal();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['propose_change', ['kind' => 'move_deal', 'deal_id' => $deal->id, 'stage' => $stages[1]->name]]]))]);
+    $as = test()->actingAs(getDefaultAdmin(), 'user');
+
+    $step = $as->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Move it on', 'page' => pilotPage()])->assertOk()
+        ->assertJson(['gate' => 'confirm', 'action' => ['type' => 'change'], 'change' => ['kind' => 'move_deal', 'title' => 'Move "'.$deal->title.'" to '.$stages[1]->name]])->json();
+    expect($step['change']['lines'][1])->toBe(['label' => 'Stage', 'from' => $stages[0]->name, 'to' => $stages[1]->name])
+        ->and((int) DB::table('leads')->where('id', $deal->id)->value('lead_pipeline_stage_id'))->toBe($stages[0]->id);
+
+    $made = $as->postJson(route('admin.workspace.agent.pilot.apply'), ['token' => $step['change']['token']])->assertOk()->assertJson(['ok' => true])->json();
+    expect((int) DB::table('leads')->where('id', $deal->id)->value('lead_pipeline_stage_id'))->toBe($stages[1]->id)->and($made['audit_id'])->toBeInt();
+    $as->postJson(route('admin.workspace.agent.pilot.apply'), ['token' => $step['change']['token']])->assertStatus(410);
+
+    $as->postJson(route('admin.workspace.agent.pilot.undo'), ['audit_id' => $made['audit_id']])->assertOk()->assertJson(['ok' => true]);
+    expect((int) DB::table('leads')->where('id', $deal->id)->value('lead_pipeline_stage_id'))->toBe($stages[0]->id);
+});
+
+it('adds a note, creates and completes a task on a board, and sets a follow-up, each behind Allow and undoable', function () {
+    $admin = getDefaultAdmin();
+    test()->actingAs($admin, 'user');
+    $writes = app(PilotWrites::class);
+    $lead = DB::table('organizations')->insertGetId(['name' => 'JP Note Co '.uniqid(), 'user_id' => $admin->id, 'created_at' => now(), 'updated_at' => now()]);
+    $board = TaskPipeline::query()->firstOrCreate(['name' => 'Admin work'], ['stages' => '[]']);
+
+    $note = $writes->preview(['kind' => 'add_note', 'lead_id' => $lead, 'text' => 'Called the heir, call back Friday.'], $admin, null);
+    expect($note['lines'][1])->toBe(['label' => 'Note', 'to' => 'Called the heir, call back Friday.'])
+        ->and(DB::table('activities')->where('comment', 'Called the heir, call back Friday.')->exists())->toBeFalse();
+    $made = $writes->apply($note['token'], $admin);
+    expect(DB::table('activities')->where('comment', 'Called the heir, call back Friday.')->exists())->toBeTrue();
+    $writes->undo($made['audit_id'], $admin);
+    expect(DB::table('activities')->where('comment', 'Called the heir, call back Friday.')->exists())->toBeFalse();
+
+    $task = $writes->preview(['kind' => 'create_task', 'text' => 'JP File the deed '.uniqid(), 'board' => 'admin', 'due' => now()->addDay()->toDateString(), 'lead_id' => $lead], $admin, null);
+    expect(collect($task['lines'])->firstWhere('label', 'Board')['to'])->toBe('Admin work');
+    $writes->apply($task['token'], $admin);
+    $taskId = (int) DB::table('activities')->where('title', $task['lines'][0]['to'])->value('id');
+    expect((int) DB::table('workspace_task_states')->where('activity_id', $taskId)->value('pipeline_id'))->toBe($board->id);
+
+    $done = $writes->preview(['kind' => 'complete_task', 'task_id' => $taskId], $admin, null);
+    expect($done['lines'][2])->toMatchArray(['label' => 'Status', 'to' => 'Done']);
+    $closed = $writes->apply($done['token'], $admin);
+    expect((int) DB::table('activities')->where('id', $taskId)->value('is_done'))->toBe(1);
+    $writes->undo($closed['audit_id'], $admin);
+    expect((int) DB::table('activities')->where('id', $taskId)->value('is_done'))->toBe(0);
+
+    $follow = $writes->preview(['kind' => 'follow_up', 'lead_id' => $lead, 'due' => now()->addDays(3)->toDateString()], $admin, null);
+    expect(collect($follow['lines'])->firstWhere('label', 'Next follow-up'))->toMatchArray(['from' => 'none']);
+    $writes->apply($follow['token'], $admin);
+    expect(DB::table('workspace_lead_profiles')->where('organization_id', $lead)->value('next_follow_up_at'))->not->toBeNull();
+
+    expect($writes->preview(['kind' => 'move_deal', 'deal_id' => 999999999, 'stage' => 'x'], $admin, null))->toMatchArray(['ok' => false])
+        ->and($writes->preview(['kind' => 'send_email'], $admin, null)['ok'])->toBeFalse()
+        ->and($writes->preview(['kind' => 'add_note', 'lead_id' => $lead, 'text' => 'x'], $admin, [-1])['error'])->toContain('not one this user can change');
+});
+
+it('will not make a change for someone else', function () {
+    $admin = getDefaultAdmin();
+    test()->actingAs($admin, 'user');
+    [$deal, $stages] = pilotDeal();
+    $change = app(PilotWrites::class)->preview(['kind' => 'move_deal', 'deal_id' => $deal->id, 'stage' => $stages[1]->name], $admin, null);
+    $other = User::query()->where('id', '!=', $admin->id)->first() ?? $admin->replicate()->fill(['email' => 'jp-'.uniqid().'@example.com']);
+    $other->exists || $other->save();
+
+    test()->actingAs($other, 'user')->postJson(route('admin.workspace.agent.pilot.apply'), ['token' => $change['token']])->assertStatus(410);
+    expect((int) DB::table('leads')->where('id', $deal->id)->value('lead_pipeline_stage_id'))->toBe($stages[0]->id);
+});
+
+it('briefs the day: overdue by board, quiet deals and more, ranked with links', function () {
+    $admin = getDefaultAdmin();
+    $board = TaskPipeline::query()->firstOrCreate(['name' => 'Client work'], ['stages' => '[]']);
+    $task = DB::table('activities')->insertGetId(['type' => TaskBoard::TYPE, 'title' => 'JP Overdue brief '.uniqid(), 'is_done' => 0, 'user_id' => $admin->id,
+        'schedule_from' => now()->subDays(5), 'schedule_to' => now()->subDays(5), 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('workspace_task_states')->insert(['activity_id' => $task, 'pipeline_id' => $board->id, 'status' => 'todo', 'priority' => 'normal', 'created_at' => now(), 'updated_at' => now()]);
+
+    $plan = app(AgentBrain::class)->lookup('daily_plan', [], $admin, null);
+
+    expect($plan['plan'])->not->toBeEmpty()->and($plan['plan'][0]['rank'])->toBe(1)
+        ->and(collect($plan['plan'])->first(fn ($i) => $i['kind'] === 'overdue tasks' && str_contains($i['what'], 'Client work')))->not->toBeNull()
+        ->and($plan['counts']['overdue_tasks'])->toBeGreaterThanOrEqual(1)
+        ->and(collect($plan['plan'])->every(fn ($i) => ! empty($i['url'])))->toBeTrue();
+});
+
+it('puts the stream, Allow and Undo endpoints in the layout', function () {
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.leads.index'))->assertOk()
+        ->assertSee('pilotStreamUrl', false)->assertSee('pilotApplyUrl', false)->assertSee('pilotUndoUrl', false);
 });

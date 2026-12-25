@@ -292,6 +292,7 @@ class AgentBrain
             $fn('recent_emails', 'The newest emails people sent to the person\'s own connected mailboxes: who, their lead, subject, the start of the message and when. needs_reply_only keeps conversations whose newest message is theirs (no newsletters).', [
                 'days' => $int('Default 7, max 30'), 'needs_reply_only' => ['type' => 'boolean', 'description' => 'Only threads waiting on a reply'], 'limit' => $int('Default 8, max 20'),
             ]),
+            $fn('daily_plan', 'Brief me: today\'s plan in one call, ranked most urgent first, with links. Covers wholesale redemption deadlines (when wholesaling is on), emails waiting on a reply, overdue tasks by board, tasks due today and deals gone quiet.', []),
             $fn('task_boards', 'The task boards (for example Admin work, Client work) with how many open, overdue and done tasks each has.', []),
             $fn('recent_activity', 'Calls, notes, meetings, tasks and emails logged recently across the CRM, newest first.', ['days' => $int('Default 7'), 'type' => $str('Only this type', ['call', 'note', 'meeting', 'task', 'email']), 'limit' => $int('Default 20')]),
             $fn('crm_report', 'Ready-made numbers: pipeline by stage, won deals, calls logged, new leads.', ['report' => $str('Which report', ['pipeline', 'won', 'calls', 'new_leads', 'closing_soon', 'overdue']), 'days' => $int('Period in days, default 7')], ['report']),
@@ -331,6 +332,7 @@ class AgentBrain
                 'stage_changes' => $this->stageChanges($args),
                 'wholesale_leads' => $this->wholesaleLeads($args),
                 'task_boards' => $this->taskBoards(),
+                'daily_plan' => $this->dailyPlan(),
                 'recent_emails' => $this->recentEmails($args),
                 'crm_report' => $this->report($args),
                 'propose_change' => $this->propose($args),
@@ -607,6 +609,51 @@ class AgentBrain
         return ['days' => $days, 'moved' => $changes->where('from', '!=', 'new deal')->count(), 'created' => $changes->where('from', 'new deal')->count(), 'changes' => $changes->all()];
     }
 
+    /**
+     * Today's plan: everything that needs the person, ranked. Deadlines that cost a deal come first, then people
+     * waiting on an answer, then overdue work by board, today's tasks, and deals gone quiet (biggest first).
+     */
+    protected function dailyPlan(): array
+    {
+        $items = [];
+        $wholesale = Wholesaling::enabled() ? $this->wholesaleLeads(['sort' => 'deadline', 'limit' => 5]) : null;
+        foreach ((array) ($wholesale['leads'] ?? []) as $w) {
+            if (($w['days_left'] ?? null) !== null && $w['days_left'] <= 60) {
+                $items[] = ['score' => 100 - min(60, (int) $w['days_left']), 'kind' => 'wholesale deadline', 'what' => $w['property'], 'why' => $w['days_left'].' days left to redeem'.(($w['touched'] ?? '') === 'never' ? ', not contacted yet' : '').(($w['phone'] ?? '') === 'no' ? ', no phone on file' : ''), 'url' => $w['url']];
+            }
+        }
+        $emails = $this->recentEmails(['needs_reply_only' => true, 'days' => 14, 'limit' => 8]);
+        foreach ((array) ($emails['emails'] ?? []) as $e) {
+            $items[] = ['score' => 70, 'kind' => 'email waiting on reply', 'what' => $e['from'].($e['company'] ?? null ? ' ('.$e['company'].')' : '').': '.$e['subject'], 'why' => 'Sent '.$e['when'], 'url' => $e['url']];
+        }
+        $overdue = 0;
+        foreach ($this->taskBoards()['boards'] as $board) {
+            if ($board['overdue'] < 1) {
+                continue;
+            }
+            $overdue += $board['overdue'];
+            $oldest = $this->listTasks(['scope' => 'overdue', 'board' => $board['board'], 'limit' => 1])['tasks'][0] ?? null;
+            $items[] = ['score' => 60 + min(9, $board['overdue']), 'kind' => 'overdue tasks', 'what' => $board['overdue'].' overdue on '.$board['board'],
+                'why' => $oldest ? 'Oldest: '.$oldest['title'].(! empty($oldest['due']) ? ', due '.Carbon::parse($oldest['due'])->format('M j') : '') : 'Open the board to see them', 'url' => route('admin.workspace.tasks.index')];
+        }
+        $today = collect($this->listTasks(['scope' => 'today', 'limit' => 10])['tasks']);
+        if ($today->isNotEmpty()) {
+            $items[] = ['score' => 55, 'kind' => 'due today', 'what' => $today->count().' due today', 'why' => $today->pluck('title')->filter()->take(3)->implode('; '), 'url' => route('admin.workspace.tasks.index')];
+        }
+        $quiet = $this->findDeals(['quiet_days' => 14, 'limit' => 5]);
+        foreach ((array) ($quiet['deals'] ?? []) as $d) {
+            $items[] = ['score' => 40 + min(9, (int) floor(($d['value'] ?? 0) / 10000)), 'kind' => 'quiet deal', 'what' => $d['title'].($d['company'] ?? null ? ' ('.$d['company'].')' : ''),
+                'why' => '$'.number_format((float) ($d['value'] ?? 0)).' in '.($d['stage'] ?? 'pipeline').', last touch '.($d['last_touch'] ?? 'never'), 'url' => route('admin.leads.view', $d['deal_id'])];
+        }
+        $this->steps = array_values(array_diff($this->steps, ['Ranked the wholesale leads', 'Read the newest emails', 'Checked tasks', 'Looked through deals', 'Looked at the task boards']));
+        $this->steps[] = 'Put together today\'s plan';
+
+        return ['plan' => collect($items)->sortByDesc('score')->values()->map(fn ($i, $n) => ['rank' => $n + 1] + array_diff_key($i, ['score' => 1]))->all(),
+            'counts' => ['wholesale_deadlines_60_days' => collect($items)->where('kind', 'wholesale deadline')->count(), 'emails_waiting' => count((array) ($emails['emails'] ?? [])),
+                'overdue_tasks' => $overdue, 'due_today' => $today->count(), 'quiet_deals' => count((array) ($quiet['deals'] ?? []))],
+            'note' => isset($emails['note']) ? $emails['note'] : null];
+    }
+
     protected function wholesaleLeads(array $a): array
     {
         $this->steps[] = 'Ranked the wholesale leads';
@@ -679,7 +726,7 @@ class AgentBrain
     }
 
     /** The read-only tools Jarvis on screen may call directly: they look things up and change nothing. */
-    public const LOOKUPS = ['search_crm', 'get_lead', 'find_deals', 'list_tasks', 'recent_activity', 'crm_report', 'email_history', 'stage_suggestions', 'stage_changes', 'wholesale_leads', 'task_boards', 'recent_emails'];
+    public const LOOKUPS = ['search_crm', 'get_lead', 'find_deals', 'list_tasks', 'recent_activity', 'crm_report', 'email_history', 'stage_suggestions', 'stage_changes', 'wholesale_leads', 'task_boards', 'recent_emails', 'daily_plan'];
 
     /** Tool specs for the read-only lookups, for another loop (Jarvis on screen) to offer the model. */
     public function lookupTools(): array

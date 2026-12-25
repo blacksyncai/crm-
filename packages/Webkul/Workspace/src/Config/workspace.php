@@ -74,6 +74,8 @@ return [
         'transcribe_model' => env('MISTRAL_TRANSCRIBE_MODEL', 'voxtral-mini-latest'),
         // Jarvis's agent loop: the strongest tool-calling model, a step cap and a token budget per request.
         'agent_model' => env('JARVIS_MODEL', 'mistral-large-latest'),
+        // Jarvis on screen: a fast model that does not reason at length, so each step takes about a second, not ten.
+        'pilot_model' => env('JARVIS_PILOT_MODEL', 'mistral-medium-latest'),
         'agent_steps' => (int) env('JARVIS_MAX_STEPS', 12),
         'agent_token_budget' => (int) env('JARVIS_TOKEN_BUDGET', 120000),
         'agent_timeout' => (int) env('JARVIS_TIMEOUT', 45),

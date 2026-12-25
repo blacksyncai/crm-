@@ -104,6 +104,9 @@ Route::post('preferences/timezone', [PreferencesController::class, 'timezone'])-
 Route::post('agent/transcribe', [AgentController::class, 'transcribe'])->middleware('throttle:20,1')->name('admin.workspace.agent.transcribe');
 Route::post('agent/act', [AgentController::class, 'act'])->middleware('throttle:30,1')->name('admin.workspace.agent.act');
 Route::post('agent/pilot', [AgentController::class, 'pilot'])->middleware('throttle:60,1')->name('admin.workspace.agent.pilot');
+Route::post('agent/pilot/stream', [AgentController::class, 'pilotStream'])->middleware('throttle:60,1')->name('admin.workspace.agent.pilot.stream');
+Route::post('agent/pilot/apply', [AgentController::class, 'pilotApply'])->middleware('throttle:30,1')->name('admin.workspace.agent.pilot.apply');
+Route::post('agent/pilot/undo', [AgentController::class, 'pilotUndo'])->middleware('throttle:30,1')->name('admin.workspace.agent.pilot.undo');
 Route::post('agent/speak', [AgentController::class, 'speak'])->middleware('throttle:150,1')->name('admin.workspace.agent.speak');
 
 Route::controller(AiController::class)->prefix('ai')->group(function () {

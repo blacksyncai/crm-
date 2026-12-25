@@ -16,6 +16,7 @@ use Webkul\Workspace\Ai\AgentInsights;
 use Webkul\Workspace\Ai\AgentPilot;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
+use Webkul\Workspace\Ai\PilotWrites;
 use Webkul\Workspace\Tenancy\Tenancy;
 
 /** The CRM agent dock: briefings, answers, email drafts and confirmed changes. It never sends, deletes or spends. */
@@ -280,17 +281,75 @@ class AgentController extends Controller
     /** Jarvis on screen: the next action for a goal, checked by PilotPolicy before the browser may run it. */
     public function pilot(AgentPilot $pilot): JsonResponse
     {
-        $data = request()->validate([
-            'goal' => 'required|string|max:1000', 'page' => 'required|array', 'page.path' => 'nullable|string|max:500', 'page.title' => 'nullable|string|max:300',
-            'page.text' => 'nullable|string|max:20000', 'page.elements' => 'nullable|array|max:400', 'done' => 'nullable|array|max:40',
-            'notes' => 'nullable|array|max:12', 'notes.*' => 'string|max:8000', 'count' => 'nullable|integer|min:0|max:1000', 'stretches' => 'nullable|integer|min:0|max:10',
-        ]);
+        $data = $this->pilotInput();
         abort_unless($pilot->available(), 503, 'Jarvis needs the AI model set up to work on screen.');
         try {
             return response()->json($pilot->next($data['goal'], $data['page'], $data['done'] ?? [], $this->currentUser(), $this->authorizedUserIds(), $data['notes'] ?? [], (int) ($data['count'] ?? 0), (int) ($data['stretches'] ?? 0)));
         } catch (AiException $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }
+    }
+
+    /**
+     * The same step as pilot(), as server-sent events: "look" for each lookup as it runs and "think" for each model
+     * turn, so the bar shows progress at once, then "step" with the result (or "error").
+     */
+    public function pilotStream(AgentPilot $pilot): StreamedResponse
+    {
+        $data = $this->pilotInput();
+        abort_unless($pilot->available(), 503, 'Jarvis needs the AI model set up to work on screen.');
+        $user = $this->currentUser();
+        $owners = $this->authorizedUserIds();
+
+        return response()->stream(function () use ($pilot, $data, $user, $owners) {
+            while (! app()->runningUnitTests() && ob_get_level() > 0) {
+                ob_end_flush();
+            }
+            $send = function (string $event, array $payload = []) {
+                echo 'data: '.json_encode(['t' => $event] + $payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR)."\n\n";
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            };
+            echo ':'.str_repeat(' ', 2048)."\n\n";
+            $send('start');
+            try {
+                $step = $pilot->next($data['goal'], $data['page'], $data['done'] ?? [], $user, $owners, $data['notes'] ?? [], (int) ($data['count'] ?? 0), (int) ($data['stretches'] ?? 0),
+                    fn (string $event, array $payload) => $send($event, $payload));
+                $send('step', $step);
+            } catch (AiException $e) {
+                $send('error', ['message' => $e->getMessage()]);
+            } catch (Throwable $e) {
+                report($e);
+                $send('error', ['message' => 'Something went wrong on that step.']);
+            }
+        }, 200, ['Content-Type' => 'text/event-stream', 'Cache-Control' => 'no-cache, no-transform', 'X-Accel-Buffering' => 'no']);
+    }
+
+    /** The person pressed Allow on a change Jarvis proposed. */
+    public function pilotApply(PilotWrites $writes): JsonResponse
+    {
+        $token = request()->validate(['token' => 'required|string|size:40'])['token'];
+
+        return response()->json($writes->apply($token, $this->currentUser()));
+    }
+
+    /** The person pressed Undo on a change Jarvis made. */
+    public function pilotUndo(PilotWrites $writes): JsonResponse
+    {
+        $id = (int) request()->validate(['audit_id' => 'required|integer|min:1'])['audit_id'];
+
+        return response()->json($writes->undo($id, $this->currentUser()));
+    }
+
+    protected function pilotInput(): array
+    {
+        return request()->validate([
+            'goal' => 'required|string|max:1000', 'page' => 'required|array', 'page.path' => 'nullable|string|max:500', 'page.title' => 'nullable|string|max:300',
+            'page.text' => 'nullable|string|max:20000', 'page.elements' => 'nullable|array|max:400', 'done' => 'nullable|array|max:40',
+            'notes' => 'nullable|array|max:12', 'notes.*' => 'string|max:8000', 'count' => 'nullable|integer|min:0|max:1000', 'stretches' => 'nullable|integer|min:0|max:10',
+        ]);
     }
 
     /** The person pressed Confirm on a proposal: make that change, checked from scratch. */

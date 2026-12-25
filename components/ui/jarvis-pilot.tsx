@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Check, Hand, MessageSquare, Mic, Square, X } from 'lucide-react';
+import { Check, Hand, ListChecks, MessageSquare, Mic, Square, Undo2, X } from 'lucide-react';
 import { stageTo } from '@/components/ui/agent-dock';
 
 /**
@@ -8,12 +8,17 @@ import { stageTo } from '@/components/ui/agent-dock';
  * an accessibility tree), the server proposes one action at a time, and its policy decides whether that action runs,
  * waits for your Allow (anything that sends, deletes, spends, calls or invites), or is refused. Stop ends it at once.
  */
-export interface PilotConfig { pilotUrl: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; aiReady: boolean; userName: string }
+export interface PilotConfig { pilotUrl: string; pilotStreamUrl?: string; pilotApplyUrl?: string; pilotUndoUrl?: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; aiReady: boolean; userName: string }
 
-type Action = { type: 'click' | 'type' | 'select' | 'navigate' | 'scroll' | 'done' | 'ask'; target: number | null; text: string; url: string };
+type Action = { type: 'click' | 'type' | 'select' | 'navigate' | 'scroll' | 'done' | 'ask' | 'change'; target: number | null; text: string; url: string };
 interface Rec { kind: string; name: string; label: string; detail: string | null; url: string }
-interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number; limit?: number; notes?: string[]; records?: Rec[]; looked?: string[]; cap?: boolean }
-interface Run { goal: string; done: { action: Action; result: string }[]; status: 'running' | 'confirm' | 'finished' | 'stopped' | 'error'; caption: string; pending?: Step | null; answer?: string; notes?: string[]; records?: Rec[]; count?: number; limit?: number; stretches?: number; cap?: boolean }
+interface ChangeLine { label: string; from?: string; to: string }
+interface Change { kind: string; title: string; lines: ChangeLine[]; token: string; url?: string | null }
+interface Applied { message: string; audit_id: number | null; url?: string | null; undone?: boolean }
+interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number; limit?: number; notes?: string[]; records?: Rec[]; looked?: string[]; cap?: boolean; change?: Change; speak?: string; ms?: number }
+interface Run { goal: string; done: { action: Action; result: string }[]; status: 'running' | 'confirm' | 'finished' | 'stopped' | 'error'; caption: string; pending?: Step | null; answer?: string; headline?: string; notes?: string[]; records?: Rec[]; count?: number; limit?: number; stretches?: number; cap?: boolean; started?: number; seconds?: number; trail?: string[]; applied?: Applied[]; voice?: boolean }
+
+export const BRIEF_GOAL = 'Brief me: today\'s plan from the CRM, ranked, with links.';
 
 /** The records worth linking under an answer: the ones it names, else the first few found. */
 function linksFor(answer: string, records: Rec[] = []): Rec[] {
@@ -90,6 +95,35 @@ function snapshot() {
   return { path: (surface().win.location.pathname + surface().win.location.search).replace(/[?&]stage=1/, ''), title: doc.title, text, elements };
 }
 
+/** One pilot step as server-sent events: progress lines while the server works, then the step. */
+async function streamStep(url: string, body: unknown, onEvent: (event: string, data: Record<string, unknown>) => void): Promise<Step> {
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body) {
+    const data = await r.json().catch(() => ({}));
+    throw new Error(data.message || (r.status === 429 ? 'Too many steps in a row. Give me a few seconds.' : 'Something went wrong.'));
+  }
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    let at: number;
+    while ((at = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, at); buffer = buffer.slice(at + 2);
+      const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+      if (!line) continue;
+      let data: Record<string, unknown>;
+      try { data = JSON.parse(line.slice(5)); } catch { continue; }
+      if (data.t === 'step') return data as unknown as Step;
+      if (data.t === 'error') throw new Error(String(data.message || 'Something went wrong.'));
+      onEvent(String(data.t), data);
+    }
+    if (done) break;
+  }
+  throw new Error('The step ended without an answer.');
+}
+
 async function post(url: string, body: unknown) {
   const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
@@ -111,10 +145,14 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const [pos, setPos] = React.useState<{ x: number; y: number } | null>(() => { try { return JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch { return null; } });
   const [cursor, setCursor] = React.useState<{ x: number; y: number; click: number; ring: DOMRect | null; on: boolean }>({ x: window.innerWidth / 2, y: 80, click: 0, ring: null, on: false });
   const [mic, setMic] = React.useState<'off' | 'on' | 'busy'>('off');
+  const [talking, setTalking] = React.useState(false);
   const runRef = React.useRef(run);
   const looping = React.useRef(false);
   const recorder = React.useRef<MediaRecorder | null>(null);
   const bar = React.useRef<HTMLDivElement>(null);
+  const audio = React.useRef<HTMLAudioElement | null>(null);
+  const bargeIn = React.useRef<(() => void) | null>(null);
+  const pressed = React.useRef(0);
 
   const setRun = React.useCallback((next: Run | null) => {
     runRef.current = next; setRunState(next);
@@ -122,16 +160,40 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   }, []);
   const patch = (p: Partial<Run>) => runRef.current && setRun({ ...runRef.current, ...p });
 
-  const speak = React.useCallback(async (text: string) => {
+  /** Stop talking at once: Zee pressed the mic, started speaking, or stopped the run. */
+  const hush = React.useCallback(() => {
+    if (audio.current) { audio.current.pause(); audio.current = null; }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    bargeIn.current?.(); bargeIn.current = null;
+    setTalking(false);
+  }, []);
+
+  const speak = React.useCallback(async (text: string, listen = false) => {
     if (!text) return;
+    hush();
     try {
       if (config.voice && config.speakUrl) {
         const r = await fetch(config.speakUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf() }, body: JSON.stringify({ text }) });
-        if (r.status === 200) { const a = new Audio(URL.createObjectURL(await r.blob())); await a.play(); return; }
+        if (r.status === 200) {
+          const a = new Audio(URL.createObjectURL(await r.blob()));
+          audio.current = a; setTalking(true);
+          a.onended = () => { if (audio.current === a) hush(); };
+          await a.play();
+          // He was asked by voice: listen while he talks, and go quiet the moment Zee speaks over him.
+          if (listen) {
+            const off = await watchVoice(() => { if (audio.current === a) { hush(); startListening(); } });
+            if (audio.current === a) bargeIn.current = off; else off();
+          }
+          return;
+        }
       }
-      if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-    } catch { /* sound is optional */ }
-  }, [config.voice, config.speakUrl]);
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(text);
+        u.onend = () => setTalking(false); setTalking(true);
+        window.speechSynthesis.speak(u);
+      }
+    } catch { setTalking(false); /* sound is optional */ }
+  }, [config.voice, config.speakUrl, hush]);
 
   /** Glide the cursor to a control, ring it, then act on it. */
   const perform = React.useCallback(async (step: Step): Promise<string> => {
@@ -202,7 +264,13 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         let step: Step;
         try {
           patch({ caption: current.done.length ? 'Thinking about the next step' : 'Looking through your CRM' });
-          step = await post(config.pilotUrl, { goal: current.goal, page: snapshot(), done: current.done.slice(-12), notes: current.notes || [], count: current.count || 0, stretches: current.stretches || 0 });
+          const body = { goal: current.goal, page: snapshot(), done: current.done.slice(-12), notes: current.notes || [], count: current.count || 0, stretches: current.stretches || 0 };
+          step = config.pilotStreamUrl
+            ? await streamStep(config.pilotStreamUrl, body, (event, data) => {
+              if (event === 'look' && data.text && runRef.current?.status === 'running') patch({ caption: String(data.text), trail: [...(runRef.current?.trail || []), String(data.text)].slice(-4) });
+              if (event === 'think' && Number(data.turn) > 1 && runRef.current?.status === 'running') patch({ caption: 'Putting it together' });
+            })
+            : await post(config.pilotUrl, body);
         } catch (e) {
           // One retry after a pause: a slow model or a dropped request should not end the run.
           const fails = (runRef.current?.done.filter((d) => d.result.startsWith('server:')).length || 0);
@@ -213,9 +281,10 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         const merged = [...(runRef.current?.records || []), ...(step.records || [])].filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i).slice(-60);
         patch({ caption: step.say, notes: step.notes || current.notes, records: merged, count: step.step, limit: step.limit || current.limit });
         if (step.action.type === 'done' || step.action.type === 'ask') {
-          patch({ status: 'finished', answer: step.action.text || step.say, caption: step.action.type === 'ask' ? 'Needs you' : 'Done', cap: !!step.cap });
+          const seconds = runRef.current?.started ? Math.round((Date.now() - runRef.current.started) / 100) / 10 : undefined;
+          patch({ status: 'finished', answer: step.action.text || step.say, headline: step.speak, caption: step.action.type === 'ask' ? 'Needs you' : 'Done', cap: !!step.cap, seconds });
           setCursor((c) => ({ ...c, ring: null }));
-          speak(step.action.text || step.say);
+          speak(step.speak || step.action.text || step.say, !!runRef.current?.voice);
           break;
         }
         if (step.gate === 'blocked') { patch({ done: [...current.done, { action: step.action, result: 'refused: ' + (step.why || 'not allowed') }] }); continue; }
@@ -239,21 +308,41 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
     return () => window.removeEventListener('keydown', key);
   });
 
-  const start = (text: string) => {
+  const start = (text: string, voice = false) => {
     const g = text.trim();
     if (!g || !config.aiReady) return;
+    hush();
     setGoal('');
-    setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null, notes: [], records: [], count: 0, stretches: 0 });
+    setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null, notes: [], records: [], count: 0, stretches: 0, started: Date.now(), trail: [], applied: [], voice });
     setTimeout(loop, 50);
   };
-  const stop = () => { patch({ status: 'stopped', caption: 'Stopped', pending: null }); setCursor((c) => ({ ...c, ring: null, on: false })); };
+  const stop = () => { hush(); patch({ status: 'stopped', caption: 'Stopped', pending: null }); setCursor((c) => ({ ...c, ring: null, on: false })); };
   const allow = async () => {
     const step = runRef.current?.pending;
     if (!step) return;
     patch({ status: 'running', pending: null, caption: step.say });
+    if (step.action.type === 'change' && step.change && config.pilotApplyUrl) {
+      let result: string;
+      try {
+        const made = await post(config.pilotApplyUrl, { token: step.change.token });
+        patch({ applied: [...(runRef.current?.applied || []), { message: made.message, audit_id: made.audit_id ?? null, url: made.url }] });
+        result = 'applied: ' + made.message + ' (allowed by the user)';
+      } catch (e) { result = 'failed: ' + (e instanceof Error ? e.message : 'the change was refused'); }
+      patch({ done: [...(runRef.current?.done || []), { action: step.action, result }] });
+      loop();
+      return;
+    }
     const result = await perform(step);
     patch({ done: [...(runRef.current?.done || []), { action: step.action, result: result + ' (allowed by the user)' }] });
     loop();
+  };
+  const undo = async (index: number) => {
+    const made = runRef.current?.applied?.[index];
+    if (!made?.audit_id || made.undone || !config.pilotUndoUrl) return;
+    try {
+      await post(config.pilotUndoUrl, { audit_id: made.audit_id });
+      patch({ applied: (runRef.current?.applied || []).map((a, i) => (i === index ? { ...a, undone: true } : a)) });
+    } catch (e) { patch({ caption: e instanceof Error ? e.message : 'Undo failed' }); }
   };
   const deny = () => {
     const step = runRef.current?.pending;
@@ -264,30 +353,46 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const keepGoing = () => { if (!runRef.current) return; patch({ status: 'running', cap: false, answer: undefined, stretches: (runRef.current.stretches || 0) + 1, caption: 'Carrying on' }); setTimeout(loop, 50); };
   const clear = () => { setRun(null); setCursor((c) => ({ ...c, ring: null, on: false })); };
 
-  const toggleMic = async () => {
-    if (!config.transcribeUrl) return;
-    if (mic === 'on') { recorder.current?.stop(); return; }
+  /** Record what Zee says; it ends on the next tap, on letting go after a hold, or after a pause in speech. */
+  async function startListening() {
+    if (!config.transcribeUrl || recorder.current) return;
+    hush();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       const rec = new MediaRecorder(stream);
       const parts: Blob[] = [];
+      let quiet: (() => void) | null = null;
       rec.ondataavailable = (e) => parts.push(e.data);
       rec.onstop = async () => {
+        quiet?.();
         stream.getTracks().forEach((t) => t.stop());
+        recorder.current = null;
         setMic('busy');
         try {
           const blob = new Blob(parts, { type: rec.mimeType });
+          if (blob.size < 1500) return;
           const form = new FormData();
           form.append('audio', blob, 'pilot.' + (blob.type.includes('webm') ? 'webm' : blob.type.includes('ogg') ? 'ogg' : 'm4a'));
           form.append('language', (navigator.language || 'en').slice(0, 2));
           const r = await fetch(config.transcribeUrl as string, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf() }, body: form });
           const data = await r.json().catch(() => ({}));
-          if (data.text) start(data.text);
+          if (data.text && String(data.text).trim().length > 1) start(String(data.text), true);
         } finally { setMic('off'); }
       };
-      recorder.current = rec; rec.start(); setMic('on');
-    } catch { setMic('off'); }
+      recorder.current = rec; rec.start(250); setMic('on');
+      quiet = endOnSilence(stream, () => { if (rec.state === 'recording') rec.stop(); });
+    } catch { recorder.current = null; setMic('off'); }
+  }
+  const stopListening = () => { if (recorder.current?.state === 'recording') recorder.current.stop(); };
+  // Tap: talk, then tap again (or pause). Hold: talk while held, let go to send.
+  const micDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    hush();
+    if (recorder.current) { stopListening(); pressed.current = 0; return; }
+    pressed.current = Date.now();
+    startListening();
   };
+  const micUp = () => { if (pressed.current && Date.now() - pressed.current > 450) stopListening(); pressed.current = 0; };
 
   // Drag the bar anywhere; it remembers where you left it.
   const drag = (e: React.PointerEvent) => {
@@ -314,24 +419,40 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         ) : (
           <span className="ws-pilot-caption" aria-live="polite"><b>{run.status === 'confirm' ? 'Your OK needed' : 'Step ' + Math.max(1, (run.count || 0) + (run.status === 'running' ? 1 : 0))}</b>{run.caption}</span>
         )}
-        {config.transcribeUrl && !active ? <button type="button" className={'ws-pilot-btn' + (mic === 'on' ? ' is-on' : '')} onClick={toggleMic} title={mic === 'on' ? 'Stop and send' : 'Speak'} aria-label="Speak to Jarvis"><Mic size={15} /></button> : null}
+        {config.transcribeUrl && !active ? <button type="button" className={'ws-pilot-btn' + (mic === 'on' ? ' is-on' : '') + (mic === 'busy' ? ' is-busy' : '')} onPointerDown={micDown} onPointerUp={micUp} onPointerLeave={micUp} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); recorder.current ? stopListening() : startListening(); } }} title={mic === 'on' ? 'Listening: tap to send' : 'Tap or hold to talk'} aria-label={mic === 'on' ? 'Stop and send' : 'Talk to Jarvis'} aria-pressed={mic === 'on'}><Mic size={15} /></button> : null}
+        {!active && config.aiReady ? <button type="button" className="ws-pilot-btn" onClick={() => start(BRIEF_GOAL)} title="Brief me: today's plan" aria-label="Brief me"><ListChecks size={15} /></button> : null}
+        {talking ? <button type="button" className="ws-pilot-btn is-stop" onClick={hush} title="Stop talking" aria-label="Stop talking"><Square size={11} /></button> : null}
         {active ? <button type="button" className="ws-pilot-btn is-stop" onClick={stop} title="Stop (Esc)" aria-label="Stop Jarvis"><Square size={13} /></button> : null}
         {!active ? <button type="button" className="ws-pilot-btn" onClick={openChat} title="Open the chat" aria-label="Open the Jarvis chat"><MessageSquare size={15} /></button> : null}
       </div>
 
+      {run?.status === 'running' && run.trail?.length ? (
+        <ol className="ws-pilot-trail" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} aria-live="polite">{run.trail.map((t, i) => <li key={i}>{t}</li>)}</ol>
+      ) : null}
       {run?.status === 'confirm' && run.pending ? (
         <div className="ws-pilot-sheet" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="alertdialog" aria-label="Allow this step?">
-          <p><Hand size={14} /> Jarvis wants to {run.pending.action.type === 'click' ? 'click' : run.pending.action.type} <b>“{run.pending.target?.label || run.pending.action.url}”</b>. {run.pending.why}</p>
+          {run.pending.change ? (
+            <>
+              <p><Hand size={14} /> <b>{run.pending.change.title}</b></p>
+              <dl className="ws-pilot-diff">{run.pending.change.lines.map((l, i) => <React.Fragment key={i}><dt>{l.label}</dt><dd>{l.from !== undefined ? <><s>{l.from}</s> → </> : null}<b>{l.to}</b></dd></React.Fragment>)}</dl>
+              <p className="ws-pilot-note">Nothing changes until you allow it. You can undo it after.</p>
+            </>
+          ) : <p><Hand size={14} /> Jarvis wants to {run.pending.action.type === 'click' ? 'click' : run.pending.action.type} <b>“{run.pending.target?.label || run.pending.action.url}”</b>. {run.pending.why}</p>}
           <div><button type="button" className="ws-btn is-primary is-sm" onClick={allow}><Check size={13} /> Allow once</button><button type="button" className="ws-btn is-sm" onClick={deny}>Don't</button><button type="button" className="ws-btn is-ghost is-sm" onClick={stop}>Stop</button></div>
         </div>
       ) : null}
       {run && ['finished', 'stopped', 'error'].includes(run.status) && (run.answer || run.status !== 'finished') ? (
         <div className="ws-pilot-sheet" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="status">
+          {run.status === 'finished' && run.headline && run.answer && !run.answer.startsWith(run.headline) ? <p className="ws-pilot-headline">{run.headline}</p> : null}
           <p className="ws-pilot-answer">{run.status === 'finished' ? run.answer : run.caption}</p>
+          {run.applied?.length ? (
+            <ul className="ws-pilot-applied">{run.applied.map((a, i) => <li key={i} className={a.undone ? 'is-undone' : ''}><Check size={12} /> <span>{a.undone ? 'Undone: ' + a.message.replace(/^Done: /, '') : a.message}</span>
+              {a.audit_id && !a.undone ? <button type="button" className="ws-btn is-ghost is-sm" onClick={() => undo(i)}><Undo2 size={12} /> Undo</button> : null}</li>)}</ul>
+          ) : null}
           {run.status === 'finished' && linksFor(run.answer || '', run.records).length ? (
             <ul className="ws-pilot-links">{linksFor(run.answer || '', run.records).map((r) => <li key={r.url}><a href={r.url} onClick={(e) => { if (stageTo(r.url)) e.preventDefault(); }}>{r.label}</a>{r.detail ? <small>{r.detail}</small> : null}</li>)}</ul>
           ) : null}
-          <div><span className="ws-pilot-goal">{run.goal}{run.count ? ' · ' + run.count + ' steps' : ''}</span>
+          <div><span className="ws-pilot-goal">{run.goal}{run.count ? ' · ' + run.count + (run.count === 1 ? ' step' : ' steps') : ''}{run.seconds ? ' · ' + run.seconds + 's' : ''}</span>
             {run.cap || run.status === 'stopped' || run.status === 'error' ? <button type="button" className="ws-btn is-sm" onClick={keepGoing}>Keep going</button> : null}
             <button type="button" className="ws-btn is-ghost is-sm" onClick={clear} aria-label="Dismiss"><X size={13} /></button></div>
         </div>
@@ -345,6 +466,42 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
       {cursor.ring && active ? <div className="ws-pilot-ring" style={{ left: cursor.ring.left - 4, top: cursor.ring.top - 4, width: cursor.ring.width + 8, height: cursor.ring.height + 8 }} aria-hidden="true" /> : null}
     </>
   );
+}
+
+/** Average loudness of a microphone stream, checked every 50ms. Returns a function that stops listening. */
+function level(stream: MediaStream, onLevel: (rms: number) => void): () => void {
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new Ctx();
+  const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const data = new Uint8Array(analyser.fftSize);
+  const timer = window.setInterval(() => {
+    analyser.getByteTimeDomainData(data);
+    let sum = 0; for (const v of data) { const x = (v - 128) / 128; sum += x * x; }
+    onLevel(Math.sqrt(sum / data.length));
+  }, 50);
+  return () => { window.clearInterval(timer); ctx.close().catch(() => undefined); };
+}
+
+/** Ends a recording once Zee has spoken and then gone quiet for a moment (or after 20 seconds). */
+function endOnSilence(stream: MediaStream, end: () => void): () => void {
+  let spoke = false; let quietFor = 0; const began = Date.now();
+  const stop = level(stream, (rms) => {
+    if (rms > 0.04) { spoke = true; quietFor = 0; } else if (spoke) quietFor += 50;
+    if ((spoke && quietFor > 1300) || Date.now() - began > 20000) { stop(); end(); }
+  });
+  return stop;
+}
+
+/** While Jarvis talks, listen for Zee's voice (echo cancelled) and call back when he speaks over him. */
+async function watchVoice(onVoice: () => void): Promise<() => void> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    let loud = 0;
+    const stopLevel = level(stream, (rms) => { loud = rms > 0.08 ? loud + 50 : 0; if (loud >= 250) { done(); onVoice(); } });
+    const done = () => { stopLevel(); stream.getTracks().forEach((t) => t.stop()); };
+    return done;
+  } catch { return () => undefined; }
 }
 
 export default JarvisPilot;

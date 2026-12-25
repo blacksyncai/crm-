@@ -36,8 +36,8 @@
       "_message-square-CL6trW4J.js"
     ]
   },
-  "_sparkles-CvoYp9px.js": {
-    "file": "assets/sparkles-CvoYp9px.js",
+  "_sparkles-C9WB7rYR.js": {
+    "file": "assets/sparkles-C9WB7rYR.js",
     "name": "sparkles",
     "imports": [
       "_x-iMidCKxc.js"
@@ -85,7 +85,7 @@
     ]
   },
   "resources/css/dashboard.css": {
-    "file": "assets/dashboard-C4dSiVHG.css",
+    "file": "assets/dashboard-D2N1aDzf.css",
     "src": "resources/css/dashboard.css",
     "isEntry": true
   },
@@ -95,14 +95,14 @@
     "isEntry": true
   },
   "resources/js/agent-dock.tsx": {
-    "file": "assets/agent-dock-Cj0iMKYG.js",
+    "file": "assets/agent-dock-DnpnK_og.js",
     "name": "agent-dock",
     "src": "resources/js/agent-dock.tsx",
     "isEntry": true,
     "imports": [
       "_index-Bk8vT4bD.js",
       "_message-square-CL6trW4J.js",
-      "_sparkles-CvoYp9px.js",
+      "_sparkles-C9WB7rYR.js",
       "_x-iMidCKxc.js",
       "__commonjsHelpers-CqkleIqs.js"
     ]
@@ -128,7 +128,7 @@
     ]
   },
   "resources/js/inbox.tsx": {
-    "file": "assets/inbox-CGYfiFDW.js",
+    "file": "assets/inbox-B_DNlgpi.js",
     "name": "inbox",
     "src": "resources/js/inbox.tsx",
     "isEntry": true,
@@ -136,7 +136,7 @@
       "_index-Bk8vT4bD.js",
       "_utils-Cllhpv4o.js",
       "_x-iMidCKxc.js",
-      "_sparkles-CvoYp9px.js",
+      "_sparkles-C9WB7rYR.js",
       "__commonjsHelpers-CqkleIqs.js"
     ]
   },

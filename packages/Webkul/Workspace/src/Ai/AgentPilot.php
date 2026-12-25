@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\Ai;
 
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Jarvis driving the CRM screen. Each step he may first look things up directly (the same read-only tools as the
@@ -21,7 +22,7 @@ class AgentPilot
     /** Lookups inside one step before he has to act or answer. */
     public const MAX_LOOKUPS = 8;
 
-    public function __construct(protected Mistral $mistral, protected AgentBrain $brain) {}
+    public function __construct(protected Mistral $mistral, protected AgentBrain $brain, protected PilotWrites $writes) {}
 
     public function available(): bool
     {
@@ -37,10 +38,14 @@ class AgentPilot
      * @param  array{path?: string, title?: string, text?: string, elements?: array}  $page
      * @param  array<int, array{action?: array, result?: string}>  $done  the latest steps taken for this goal
      * @param  array<int, string>  $notes  what earlier lookups found, carried by the browser between steps
+     * @param  callable|null  $progress  told what he is doing while he works: ('look', ['text' => 'Checked tasks']) and ('think', ['turn' => n])
      * @return array{say: string, action: array, gate: string, why: string|null, target: array|null, step: int, limit: int, notes: array, records: array, looked: array}
      */
-    public function next(string $goal, array $page, array $done, $user, ?array $owners = null, array $notes = [], int $count = 0, int $stretches = 0): array
+    public function next(string $goal, array $page, array $done, $user, ?array $owners = null, array $notes = [], int $count = 0, int $stretches = 0, ?callable $progress = null): array
     {
+        $progress ??= fn () => null;
+        $started = microtime(true);
+        $timings = [];
         $elements = collect($page['elements'] ?? [])->take(160)->map(fn ($e) => [
             'id' => (int) ($e['id'] ?? 0), 'tag' => mb_substr((string) ($e['tag'] ?? ''), 0, 12), 'role' => mb_substr((string) ($e['role'] ?? ''), 0, 20),
             'label' => mb_substr(trim((string) ($e['label'] ?? '')), 0, 90), 'type' => mb_substr((string) ($e['type'] ?? ''), 0, 20), 'href' => mb_substr((string) ($e['href'] ?? ''), 0, 160),
@@ -71,7 +76,9 @@ class AgentPilot
                 'Never call finish in the same turn as a lookup: wait for the lookup results, then finish.',
                 'Controls are numbered on the page; use only those ids. navigate takes a CRM path. Record pages: a lead (company) is /admin/workspace/leads/{lead_id}; a deal is /admin/leads/view/{deal_id}; tasks /admin/workspace/tasks; calendar /admin/workspace/calendar; pipeline board /admin/leads; inbox /admin/workspace/inbox. Prefer a url returned by a lookup.',
                 'finish.answer: a real answer from the data, short, specific, with names, numbers, dates and why. Never invent values; say when something is not in the CRM.',
-                'Nothing that sends, deletes, spends, calls, texts, imports or saves happens without the user pressing Allow; do those only when they are clearly the goal.',
+                'To change something (add a note, create or complete a task, move a deal stage, set a follow-up) call propose_change with the ids from a lookup; the user sees exactly what changes and presses Allow. One change per goal unless asked for more. After a change shows as applied in the steps, finish with a short confirmation.',
+                'You never send emails or texts, call, import, delete or spend. Clicking buttons that send, delete or save waits for the user\'s Allow; do that only when it is clearly the goal.',
+                'finish.headline is what you say out loud: one short sentence with the key fact. finish.answer is the full answer shown on screen.',
                 'When a step failed, try another way (search, another link, navigate) instead of repeating it.',
             ])],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
@@ -79,7 +86,8 @@ class AgentPilot
                 ."\n\nPage now: ".mb_substr((string) ($page['title'] ?? ''), 0, 120).' ('.mb_substr((string) ($page['path'] ?? ''), 0, 200).")\nVisible text (start):\n"
                 .mb_substr((string) ($page['text'] ?? ''), 0, 2500)."\n\nControls:\n{$list}"],
         ];
-        $tools = array_merge($this->brain->lookupTools(), $this->screenTools());
+        $tools = array_merge($this->brain->lookupTools(), $this->screenTools(), [$this->writes->tool()]);
+        $model = ['model' => config('workspace.ai.pilot_model') ?: null];
         $looked = [];
         $pushed = [];
         $ran = [];
@@ -89,7 +97,10 @@ class AgentPilot
 
         for ($i = 0; $i <= self::MAX_LOOKUPS; $i++) {
             $last = $i === self::MAX_LOOKUPS;
-            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 6000]);
+            $progress('think', ['turn' => $i + 1]);
+            $t = microtime(true);
+            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 6000] + $model);
+            $timings[] = (int) round((microtime(true) - $t) * 1000);
             $message = $turn['message'];
             $calls = (array) ($message['tool_calls'] ?? []);
             $content = trim((string) ($message['content'] ?? ''));
@@ -108,18 +119,32 @@ class AgentPilot
                     break;
                 }
 
-                return $this->reply('done', $content, $step, $limit, $notes, [], $looked);
+                return $this->reply('done', $content, $step, $limit, $notes, $this->timed($started, $timings), $looked);
             }
             $lookups = collect($calls)->filter(fn ($c) => in_array($c['function']['name'] ?? '', AgentBrain::LOOKUPS, true));
-            $final = collect($calls)->first(fn ($c) => in_array($c['function']['name'] ?? '', ['screen_action', 'finish', 'ask_user'], true));
+            $final = collect($calls)->first(fn ($c) => in_array($c['function']['name'] ?? '', ['screen_action', 'finish', 'ask_user', 'propose_change'], true));
             // An answer written in the same breath as the lookups has not seen their results: look first, answer next turn.
-            if ($final && $lookups->isNotEmpty() && ($final['function']['name'] ?? '') !== 'screen_action') {
+            if ($final && $lookups->isNotEmpty() && ! in_array($final['function']['name'] ?? '', ['screen_action'], true)) {
                 $calls = $lookups->values()->all();
                 $final = null;
             }
             if ($final) {
                 $args = $this->args($final);
                 $name = $final['function']['name'];
+                if ($name === 'propose_change') {
+                    $change = $this->writes->preview($args, $user, $owners);
+                    if (! $change['ok']) {
+                        $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
+                        $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Not proposed: '.$change['error'].' Fix it, or ask_user.'];
+
+                        continue;
+                    }
+                    Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'change' => $change['kind'], 'title' => $change['title'], 'ms' => $timings]);
+
+                    return ['say' => Str::limit($change['title'], 80), 'action' => ['type' => 'change', 'target' => null, 'text' => $change['title'], 'url' => ''], 'gate' => 'confirm',
+                        'why' => $change['title'], 'change' => array_diff_key($change, ['ok' => 1]), 'target' => null, 'step' => $step, 'limit' => $limit,
+                        'notes' => $notes, 'records' => $this->brain->records(), 'looked' => $this->brain->progress()] + $this->timed($started, $timings);
+                }
                 if ($name === 'finish' || $name === 'ask_user') {
                     $text = trim((string) ($args['answer'] ?? $args['question'] ?? collect($args)->first(fn ($v) => is_string($v) && trim($v) !== '') ?? '')) ?: $content;
                     if ($text === '') {
@@ -140,7 +165,10 @@ class AgentPilot
                         continue;
                     }
 
-                    return $this->reply($name === 'finish' ? 'done' : 'ask', $text ?: 'I could not put an answer together. Try asking in another way.', $step, $limit, $notes, [], $looked);
+                    $headline = trim((string) ($args['headline'] ?? ''));
+
+                    return $this->reply($name === 'finish' ? 'done' : 'ask', $text ?: 'I could not put an answer together. Try asking in another way.', $step, $limit, $notes,
+                        ['speak' => mb_substr($headline !== '' ? $headline : $this->firstSentence($text), 0, 300)] + $this->timed($started, $timings), $looked);
                 }
                 $action = ['type' => (string) ($args['type'] ?? ''), 'target' => isset($args['target']) && is_numeric($args['target']) ? (int) $args['target'] : null,
                     'text' => mb_substr((string) ($args['text'] ?? ''), 0, 600), 'url' => mb_substr((string) ($args['url'] ?? ''), 0, 300)];
@@ -157,11 +185,11 @@ class AgentPilot
                     continue;
                 }
                 $check = PilotPolicy::check($action, $elements);
-                Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'action' => $action, 'gate' => $check['gate'], 'lookups' => $looked]);
+                Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'action' => $action, 'gate' => $check['gate'], 'lookups' => $looked, 'ms' => $timings]);
 
                 return ['say' => mb_substr(trim((string) ($args['say'] ?? '')), 0, 120) ?: 'Working on it', 'action' => $action, 'gate' => $check['gate'], 'why' => $check['why'],
                     'target' => $check['element'] ? ['id' => $check['element']['id'], 'label' => $check['element']['label']] : null, 'step' => $step, 'limit' => $limit,
-                    'notes' => $notes, 'records' => $this->brain->records(), 'looked' => $this->brain->progress()];
+                    'notes' => $notes, 'records' => $this->brain->records(), 'looked' => $this->brain->progress()] + $this->timed($started, $timings);
             }
 
             $messages[] = ['role' => 'assistant', 'content' => (string) ($message['content'] ?? ''), 'tool_calls' => $calls];
@@ -171,6 +199,7 @@ class AgentPilot
                 $key = $name.json_encode($args);
                 // The same lookup twice gives the same answer: point back to it instead of filling the context.
                 $result = isset($ran[$key]) ? ['note' => 'Same as the earlier '.$name.' result above. Use it and move on.'] : $this->brain->lookup($name, $args, $user, $owners);
+                $progress('look', ['text' => (string) (collect($this->brain->progress())->last() ?? str_replace('_', ' ', $name))]);
                 $ran[$key] = true;
                 $json = mb_substr(json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 7000);
                 $looked[] = $name;
@@ -182,14 +211,29 @@ class AgentPilot
 
         // Out of lookups: one last turn that can only answer, from what was found.
         $messages[] = ['role' => 'user', 'content' => 'Stop looking things up. Call finish now with the best full answer from what you found (names, numbers, dates), or say plainly what is not in the CRM.'];
-        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 6000]);
+        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 6000] + $model);
         $call = collect((array) ($turn['message']['tool_calls'] ?? []))->first();
-        $text = trim((string) ($call ? ($this->args($call)['answer'] ?? '') : ($turn['message']['content'] ?? '')));
+        $finalArgs = $call ? $this->args($call) : [];
+        $text = trim((string) ($call ? ($finalArgs['answer'] ?? '') : ($turn['message']['content'] ?? '')));
         if ($text === '') {
             Log::warning('Jarvis pilot final answer was empty', ['finish' => $turn['finish'] ?? null, 'usage' => $turn['usage'] ?? null, 'calls' => mb_substr(json_encode($turn['message']['tool_calls'] ?? null), 0, 400)]);
         }
 
-        return $this->reply($text !== '' ? 'done' : 'ask', $text ?: 'I looked a lot up but could not put it together. What should I focus on?', $step, $limit, $notes, [], $looked);
+        return $this->reply($text !== '' ? 'done' : 'ask', $text ?: 'I looked a lot up but could not put it together. What should I focus on?', $step, $limit, $notes,
+            ['speak' => mb_substr(trim((string) ($finalArgs['headline'] ?? '')) ?: $this->firstSentence($text), 0, 300)] + $this->timed($started, $timings), $looked);
+    }
+
+    /** How long the step took, and each model turn in it, for the bar and the logs. */
+    protected function timed(float $started, array $turns): array
+    {
+        return ['ms' => (int) round((microtime(true) - $started) * 1000), 'turns_ms' => $turns];
+    }
+
+    protected function firstSentence(string $text): string
+    {
+        $text = trim(preg_replace('/\s+/', ' ', strip_tags(str_replace(['**', '__', '`'], '', $text))));
+
+        return preg_match('/^(.{20,280}?[.!?])(\s|$)/u', $text, $m) ? $m[1] : Str::limit($text, 200);
     }
 
     protected function args(array $call): array
@@ -233,7 +277,10 @@ class AgentPilot
                 'url' => ['type' => 'string', 'description' => 'For navigate: a CRM path such as /admin/workspace/leads/12'],
                 'say' => ['type' => 'string', 'description' => 'Short present-tense caption, max 10 words'],
             ], ['type', 'say']),
-            $fn('finish', 'The goal is done: give the answer.', ['answer' => ['type' => 'string', 'description' => 'The answer in 1 to 6 short sentences or a short list, with real names, numbers and dates']], ['answer']),
+            $fn('finish', 'The goal is done: give the answer.', [
+                'headline' => ['type' => 'string', 'description' => 'One short sentence said out loud: the key fact'],
+                'answer' => ['type' => 'string', 'description' => 'The full answer in 1 to 6 short sentences or a short list, with real names, numbers, dates and why'],
+            ], ['headline', 'answer']),
             $fn('ask_user', 'You need the user to decide or clarify.', ['question' => ['type' => 'string']], ['question']),
         ];
     }
