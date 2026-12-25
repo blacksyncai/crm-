@@ -565,22 +565,38 @@ class AgentBrain
     {
         $this->steps[] = 'Checked which deals moved stage';
         $days = max(1, min(90, (int) ($a['days'] ?? 7)));
-        $rows = DB::table('activities as act')->join('lead_activities as la', 'la.activity_id', '=', 'act.id')->join('leads', 'leads.id', '=', 'la.lead_id')
-            ->leftJoin('persons as p', 'p.id', '=', 'leads.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
+        $limit = max(1, min(40, (int) ($a['limit'] ?? 20)));
+        $since = now()->subDays($days);
+        $deal = fn ($q) => $q->join('leads', 'leads.id', '=', 'h.lead_id')->leftJoin('persons as p', 'p.id', '=', 'leads.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
             ->leftJoin('lead_pipelines as pl', 'pl.id', '=', 'leads.lead_pipeline_id')->leftJoin('users as u', 'u.id', '=', 'leads.user_id')
-            ->where('act.type', 'system')->where('act.additional', 'like', '%"attribute":"Stage"%')->where('act.created_at', '>=', now()->subDays($days))
-            ->when($this->owners !== null, fn ($q) => $q->whereIn('leads.user_id', $this->owners))
-            ->orderByDesc('act.created_at')->limit(max(1, min(40, (int) ($a['limit'] ?? 20))))
-            ->get(['act.additional', 'act.created_at', 'leads.id', 'leads.title', 'leads.lead_value', 'o.id as lead_id', 'o.name as company', 'pl.name as pipeline', 'u.name as owner']);
-        $changes = $rows->map(function ($r) {
-            $d = json_decode((string) $r->additional, true) ?: [];
-            $from = $d['old']['label'] ?? null;
-            $to = $d['new']['label'] ?? null;
-            $this->see('deal', $r->id, $r->title, route('admin.leads.view', $r->id), $r->company, ($from ? $from.' → ' : 'Started in ').$to);
+            ->when($this->owners !== null, fn ($q) => $q->whereIn('leads.user_id', $this->owners));
+        $columns = ['leads.id', 'leads.title', 'leads.lead_value', 'o.id as lead_id', 'o.name as company', 'pl.name as pipeline', 'u.name as owner'];
 
-            return array_filter(['deal_id' => $r->id, 'title' => $r->title, 'company' => $r->company, 'lead_id' => $r->lead_id, 'pipeline' => $r->pipeline, 'from' => $from ?: 'new deal', 'to' => $to,
-                'when' => Carbon::parse($r->created_at)->toDateTimeString(), 'value' => (float) $r->lead_value ?: null, 'owner' => $r->owner, 'url' => route('admin.leads.view', $r->id)]);
-        })->filter(fn ($c) => ($c['from'] ?? '') !== ($c['to'] ?? ''))->values();
+        // The stage history the CRM keeps for every move (who moved it, why, how long it sat before).
+        $history = $deal(DB::table('workspace_stage_history as h'))->where('h.entered_at', '>=', $since)
+            ->leftJoin('lead_pipeline_stages as fs', 'fs.id', '=', 'h.previous_stage_id')->leftJoin('lead_pipeline_stages as ts', 'ts.id', '=', 'h.new_stage_id')
+            ->orderByDesc('h.entered_at')->limit($limit)->get(array_merge($columns, ['fs.name as from', 'ts.name as to', 'h.entered_at as at', 'h.actor', 'h.reason', 'h.seconds_in_previous_stage as sat']));
+        // Older moves were only written to the activity log.
+        $logged = $deal(DB::table('activities as act')->join('lead_activities as h', 'h.activity_id', '=', 'act.id'))
+            ->where('act.type', 'system')->where('act.additional', 'like', '%"attribute":"Stage"%')->where('act.created_at', '>=', $since)
+            ->orderByDesc('act.created_at')->limit($limit)->get(array_merge($columns, ['act.additional', 'act.created_at as at']))
+            ->map(function ($r) {
+                $d = json_decode((string) $r->additional, true) ?: [];
+                $r->from = $d['old']['label'] ?? null;
+                $r->to = $d['new']['label'] ?? null;
+
+                return $r;
+            });
+
+        $changes = $history->concat($logged)->filter(fn ($r) => $r->to && $r->from !== $r->to)
+            ->unique(fn ($r) => $r->id.'|'.$r->to.'|'.Carbon::parse($r->at)->format('Y-m-d H:i'))->sortByDesc('at')->take($limit)
+            ->map(function ($r) {
+                $this->see('deal', $r->id, $r->title, route('admin.leads.view', $r->id), $r->company, ($r->from ? $r->from.' → ' : 'Started in ').$r->to);
+
+                return array_filter(['deal_id' => $r->id, 'title' => $r->title, 'company' => $r->company, 'lead_id' => $r->lead_id, 'pipeline' => $r->pipeline, 'from' => $r->from ?: 'new deal', 'to' => $r->to,
+                    'when' => Carbon::parse($r->at)->toDateTimeString(), 'moved_by' => $r->actor ?? null, 'why' => $r->reason ?? null,
+                    'days_in_previous_stage' => isset($r->sat) && $r->sat ? round($r->sat / 86400, 1) : null, 'value' => (float) $r->lead_value ?: null, 'owner' => $r->owner, 'url' => route('admin.leads.view', $r->id)]);
+            })->values();
 
         return ['days' => $days, 'moved' => $changes->where('from', '!=', 'new deal')->count(), 'created' => $changes->where('from', 'new deal')->count(), 'changes' => $changes->all()];
     }

@@ -69,7 +69,7 @@ class AgentPilot
                 'Drive the screen when the goal asks to open, show or do something on a page, or to put the most useful record in front of them when you finish digging. Otherwise answer from lookups.',
                 'For a goal like "open each one", open them one after another with navigate to their url (one per step), then finish with the answer.',
                 'Never call finish in the same turn as a lookup: wait for the lookup results, then finish.',
-                'Controls are numbered on the page; use only those ids. navigate takes a CRM path like /admin/workspace/leads/12.',
+                'Controls are numbered on the page; use only those ids. navigate takes a CRM path. Record pages: a lead (company) is /admin/workspace/leads/{lead_id}; a deal is /admin/leads/view/{deal_id}; tasks /admin/workspace/tasks; calendar /admin/workspace/calendar; pipeline board /admin/leads; inbox /admin/workspace/inbox. Prefer a url returned by a lookup.',
                 'finish.answer: a real answer from the data, short, specific, with names, numbers, dates and why. Never invent values; say when something is not in the CRM.',
                 'Nothing that sends, deletes, spends, calls, texts, imports or saves happens without the user pressing Allow; do those only when they are clearly the goal.',
                 'When a step failed, try another way (search, another link, navigate) instead of repeating it.',
@@ -154,7 +154,13 @@ class AgentPilot
             $notes = array_slice($notes, -8);
         }
 
-        return $this->reply('ask', 'I looked a lot up but could not decide what to do next. What should I focus on?', $step, $limit, $notes, [], $looked);
+        // Out of lookups: one last turn that can only answer, from what was found.
+        $messages[] = ['role' => 'user', 'content' => 'Stop looking things up. Call finish now with the best full answer from what you found (names, numbers, dates), or say plainly what is not in the CRM.'];
+        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 900]);
+        $call = collect((array) ($turn['message']['tool_calls'] ?? []))->first();
+        $text = trim((string) ($call ? ($this->args($call)['answer'] ?? '') : ($turn['message']['content'] ?? '')));
+
+        return $this->reply($text !== '' ? 'done' : 'ask', $text ?: 'I looked a lot up but could not put it together. What should I focus on?', $step, $limit, $notes, [], $looked);
     }
 
     protected function args(array $call): array

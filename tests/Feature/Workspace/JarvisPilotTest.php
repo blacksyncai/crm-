@@ -141,6 +141,9 @@ it('tells which deals moved stage and what is overdue on a task board', function
     $act = DB::table('activities')->insertGetId(['type' => 'system', 'title' => 'Updated Stage', 'is_done' => 1, 'user_id' => $admin->id, 'created_at' => now()->subDays(2), 'updated_at' => now()->subDays(2),
         'additional' => json_encode(['attribute' => 'Stage', 'new' => ['value' => $stages[1]->id, 'label' => $stages[1]->name], 'old' => ['value' => $stages[0]->id, 'label' => $stages[0]->name]])]);
     DB::table('lead_activities')->insert(['lead_id' => $deal->id, 'activity_id' => $act]);
+    $other = Lead::create(['title' => 'JP History mover '.uniqid(), 'user_id' => $admin->id, 'lead_pipeline_id' => $pipeline->id, 'lead_pipeline_stage_id' => $stages[2]->id,
+        'lead_value' => 900, 'lead_source_id' => DB::table('lead_sources')->value('id'), 'lead_type_id' => DB::table('lead_types')->value('id'), 'status' => 1]);
+    DB::table('workspace_stage_history')->insert(['lead_id' => $other->id, 'previous_stage_id' => $stages[1]->id, 'new_stage_id' => $stages[2]->id, 'user_id' => $admin->id, 'actor' => 'user', 'reason' => 'Demo held', 'entered_at' => now()->subDay(), 'seconds_in_previous_stage' => 172800]);
 
     $board = TaskPipeline::query()->firstOrCreate(['name' => 'Admin work'], ['stages' => '[]']);
     $task = DB::table('activities')->insertGetId(['type' => TaskBoard::TYPE, 'title' => 'JP Renew the license '.uniqid(), 'is_done' => 0, 'user_id' => $admin->id,
@@ -153,6 +156,7 @@ it('tells which deals moved stage and what is overdue on a task board', function
     $boards = $brain->lookup('task_boards', [], $admin, null);
 
     expect(collect($moved['changes'])->firstWhere('deal_id', $deal->id))->toMatchArray(['from' => $stages[0]->name, 'to' => $stages[1]->name])
+        ->and(collect($moved['changes'])->firstWhere('deal_id', $other->id))->toMatchArray(['from' => $stages[1]->name, 'to' => $stages[2]->name, 'why' => 'Demo held', 'days_in_previous_stage' => 2.0])
         ->and(collect($overdue['tasks'])->firstWhere('task_id', $task))->toMatchArray(['board' => 'Admin work', 'priority' => 'high'])
         ->and(collect($boards['boards'])->firstWhere('board', 'Admin work')['overdue'])->toBeGreaterThanOrEqual(1)
         ->and($brain->lookup('propose_change', [], $admin, null))->toHaveKey('error');
