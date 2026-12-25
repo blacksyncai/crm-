@@ -458,3 +458,12 @@ it('steers an open-each goal to one finish with the record list', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Find the 2 best leads and open each one', 'page' => pilotPage()])->assertOk()->assertJson(['open' => ['/admin/workspace/leads/1', '/admin/workspace/leads/2']]);
     Http::assertSent(fn ($r) => str_contains(json_encode($r['messages']), 'opens several records'));
 });
+
+it('takes no for an answer on an on-screen step too', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['headline' => 'Left it as it was.', 'answer' => 'OK, I did not save it.']]]))]);
+    $no = ['action' => ['type' => 'click', 'target' => 3, 'text' => '', 'url' => ''], 'result' => 'the user said no; do not try this again'];
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Click save on the form', 'page' => pilotPage(), 'done' => [$no]])->assertOk()->assertJson(['action' => ['type' => 'done']]);
+    Http::assertSent(fn ($r) => ! collect($r['tools'] ?? [])->contains(fn ($t) => in_array($t['function']['name'], ['propose_change', 'screen_action'], true)));
+});
