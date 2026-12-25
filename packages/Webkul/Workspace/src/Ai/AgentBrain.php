@@ -638,6 +638,16 @@ class AgentBrain
                 $items[] = ['score' => 100 - min(60, (int) $w['days_left']), 'kind' => 'wholesale deadline', 'what' => $w['property'], 'why' => $w['days_left'].' days left to redeem'.(($w['touched'] ?? '') === 'never' ? ', not contacted yet' : '').(($w['phone'] ?? '') === 'no' ? ', no phone on file' : ''), 'url' => $w['url']];
             }
         }
+        // No deadline is close: still say how many wholesale leads nobody has reached yet.
+        if ($wholesale !== null && ! collect($items)->contains('kind', 'wholesale deadline')) {
+            $all = collect($this->wholesaleLeads(['sort' => 'priority', 'limit' => 45])['leads'] ?? []);
+            $fresh = $all->where('touched', 'never');
+            if ($fresh->isNotEmpty()) {
+                $next = $all->pluck('days_left')->filter(fn ($d) => $d !== null)->min();
+                $items[] = ['score' => 50, 'kind' => 'wholesale leads to call', 'what' => $fresh->count().' wholesale leads not contacted yet',
+                    'why' => ($next !== null ? 'Next redemption deadline in '.$next.' days. ' : '').'Start with '.$fresh->first()['property'], 'url' => route('admin.workspace.real_estate.wholesale')];
+            }
+        }
         $emails = $this->recentEmails(['needs_reply_only' => true, 'days' => 14, 'limit' => 8]);
         foreach ((array) ($emails['emails'] ?? []) as $e) {
             $items[] = ['score' => 70, 'kind' => 'email waiting on reply', 'what' => $e['from'].($e['company'] ?? null ? ' ('.$e['company'].')' : '').': '.$e['subject'], 'why' => 'Sent '.$e['when'], 'url' => $e['url']];

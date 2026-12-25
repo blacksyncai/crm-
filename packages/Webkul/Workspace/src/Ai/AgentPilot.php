@@ -95,6 +95,8 @@ class AgentPilot
             ]))],
             ['role' => 'user', 'content' => "Goal: {$goal}\n\nStep {$step} of up to {$limit}.\n\nWhat you found earlier:\n".($notes ? implode("\n---\n", $notes) : 'nothing yet')
                 ."\n\nSteps so far:\n".($history ?: 'none').($stuck ? "\n\nYou repeated the same action three times. Do something different or finish." : '')
+                .(preg_match('/\bopen (each|all|every|them|those|these)\b|\beach one\b|one (after|by) (another|one)|\bopen (the |my )?(top |best )?\d+\b/i', $goal)
+                    ? "\n\nThis goal opens several records: look them up, then call finish with open set to their urls in order; the screen opens each in turn. Do not navigate to them one by one." : '')
                 .(! $declined && preg_match('/\b(create|add|make|new|set|schedule|log)\b.{0,40}\b(task|note|follow.?up|reminder)\b|\bmove\b.{0,60}\b(stage|deal)\b|\bmark\b.{0,60}\bdone\b|\bcomplete\b.{0,40}\btask\b/i', $goal)
                     ? "\n\nThis goal is a change you make with propose_change (look up any ids first). Do not open forms or click Save on screen." : '')
                 .($made ? "\n\nThe change was just made because the user allowed it: ".mb_substr((string) $last['result'], 9, 300).' Finish now: the headline confirms in a few words what changed (for example "Note added to Acme."), the answer says what changed and that Undo is there. Do not look it up again or propose anything else.' : '')
@@ -181,7 +183,7 @@ class AgentPilot
                     if ($name === 'finish' && $wantsScreen && ! $shown && ! $open && ! isset($pushed['screen'])) {
                         $pushed['screen'] = true;
                         $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
-                        $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Not yet: the goal asks to open or show something on screen. Use screen_action (navigate to the record url) first; finish after the last one is open.'];
+                        $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Not yet: the goal asks to open or show something on screen. For one record, use screen_action navigate; for several, call finish again with open set to their urls in order.'];
 
                         continue;
                     }

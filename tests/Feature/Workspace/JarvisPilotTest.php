@@ -450,3 +450,11 @@ it('finds a task by its title and refuses to complete a different task than the 
     expect($wrong['ok'])->toBeFalse()->and($wrong['error'])->toContain('is called');
     expect($writes->preview(['kind' => 'complete_task', 'task_id' => $id, 'text' => 'zebra quarterly filing'], $admin, null)['ok'])->toBeTrue();
 });
+
+it('steers an open-each goal to one finish with the record list', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::response(pilotTurn([['finish', ['headline' => 'Opened them.', 'answer' => 'The 2 leads are open.', 'open' => ['/admin/workspace/leads/1', '/admin/workspace/leads/2']]]]))]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Find the 2 best leads and open each one', 'page' => pilotPage()])->assertOk()->assertJson(['open' => ['/admin/workspace/leads/1', '/admin/workspace/leads/2']]);
+    Http::assertSent(fn ($r) => str_contains(json_encode($r['messages']), 'opens several records'));
+});
