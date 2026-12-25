@@ -82,6 +82,7 @@ class AgentPilot
         $tools = array_merge($this->brain->lookupTools(), $this->screenTools());
         $looked = [];
         $pushed = [];
+        $ran = [];
         // A goal that asks to open or show something is not done until something was opened on screen.
         $wantsScreen = (bool) preg_match('/\b(open|show|go to|take me|pull up|bring up|navigate|click)\b/i', $goal);
         $shown = collect($done)->contains(fn ($d) => in_array($d['action']['type'] ?? '', ['navigate', 'click'], true));
@@ -93,6 +94,9 @@ class AgentPilot
             $calls = (array) ($message['tool_calls'] ?? []);
             $content = trim((string) ($message['content'] ?? ''));
             if (! $calls) {
+                if ($content === '') {
+                    Log::warning('Jarvis pilot got no reply', ['finish' => $turn['finish'] ?? null, 'usage' => $turn['usage'] ?? null, 'step' => $step]);
+                }
                 if ($content === '' && ! isset($pushed['empty'])) {
                     $pushed['empty'] = true;
                     $messages[] = ['role' => 'user', 'content' => 'Call finish with the full answer text, or screen_action.'];
@@ -100,7 +104,11 @@ class AgentPilot
                     continue;
                 }
 
-                return $this->reply('done', $content ?: 'I could not put an answer together. Try asking in another way.', $step, $limit, $notes, [], $looked);
+                if ($content === '') {
+                    break;
+                }
+
+                return $this->reply('done', $content, $step, $limit, $notes, [], $looked);
             }
             $lookups = collect($calls)->filter(fn ($c) => in_array($c['function']['name'] ?? '', AgentBrain::LOOKUPS, true));
             $final = collect($calls)->first(fn ($c) => in_array($c['function']['name'] ?? '', ['screen_action', 'finish', 'ask_user'], true));
@@ -148,7 +156,10 @@ class AgentPilot
             foreach ($calls as $call) {
                 $name = (string) ($call['function']['name'] ?? '');
                 $args = $this->args($call);
-                $result = $this->brain->lookup($name, $args, $user, $owners);
+                $key = $name.json_encode($args);
+                // The same lookup twice gives the same answer: point back to it instead of filling the context.
+                $result = isset($ran[$key]) ? ['note' => 'Same as the earlier '.$name.' result above. Use it and move on.'] : $this->brain->lookup($name, $args, $user, $owners);
+                $ran[$key] = true;
                 $json = mb_substr(json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 7000);
                 $looked[] = $name;
                 $notes[] = $name.' '.json_encode($args, JSON_UNESCAPED_SLASHES).': '.mb_substr($json, 0, 3500);
@@ -162,6 +173,9 @@ class AgentPilot
         $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 1800]);
         $call = collect((array) ($turn['message']['tool_calls'] ?? []))->first();
         $text = trim((string) ($call ? ($this->args($call)['answer'] ?? '') : ($turn['message']['content'] ?? '')));
+        if ($text === '') {
+            Log::warning('Jarvis pilot final answer was empty', ['finish' => $turn['finish'] ?? null, 'usage' => $turn['usage'] ?? null, 'calls' => mb_substr(json_encode($turn['message']['tool_calls'] ?? null), 0, 400)]);
+        }
 
         return $this->reply($text !== '' ? 'done' : 'ask', $text ?: 'I looked a lot up but could not put it together. What should I focus on?', $step, $limit, $notes, [], $looked);
     }

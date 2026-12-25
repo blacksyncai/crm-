@@ -286,6 +286,7 @@ class AgentBrain
             $fn('stage_changes', 'Deals that moved stage recently: from which stage to which, when, and who owns the deal. Newest first.', ['days' => $int('Default 7'), 'limit' => $int('Default 20, max 40')]),
             Wholesaling::enabled() ? $fn('wholesale_leads', 'Wholesale (property) leads ranked for calling: days to the redemption deadline, county value, free and clear (no mortgage named), phone on file, heirs, title check flag, priority score and the reasons for it. Equity is not known exactly: free and clear plus the county value is the best guide.', [
                 'sort' => $str('Default priority', ['priority', 'deadline', 'value']), 'limit' => $int('Default 10, max 45'), 'free_and_clear_only' => ['type' => 'boolean', 'description' => 'Only ones with no mortgage named'],
+                'title_check_only' => ['type' => 'boolean', 'description' => 'Only ones whose county owner of record does not match the person who died'],
             ]) : null,
             $fn('task_boards', 'The task boards (for example Admin work, Client work) with how many open, overdue and done tasks each has.', []),
             $fn('recent_activity', 'Calls, notes, meetings, tasks and emails logged recently across the CRM, newest first.', ['days' => $int('Default 7'), 'type' => $str('Only this type', ['call', 'note', 'meeting', 'task', 'email']), 'limit' => $int('Default 20')]),
@@ -608,22 +609,24 @@ class AgentBrain
         if (! $summary) {
             return ['error' => 'Wholesaling has no pipeline in this workspace.'];
         }
-        $rows = collect($summary['ranked'])->when(! empty($a['free_and_clear_only']), fn ($c) => $c->where('free_and_clear', true));
+        $rows = collect($summary['ranked'])->when(! empty($a['free_and_clear_only']), fn ($c) => $c->where('free_and_clear', true))
+            ->when(! empty($a['title_check_only']), fn ($c) => $c->where('title_flag', true));
         $rows = match ($a['sort'] ?? 'priority') {
             'deadline' => $rows->sortBy(fn ($d) => $d->days ?? 99999),
             'value' => $rows->sortByDesc(fn ($d) => (int) $d->est_value),
             default => $rows,
         };
 
-        return ['open' => $summary['open'], 'next_deadline' => $summary['next_deadline']?->toDateString(), 'not_contacted' => $summary['never_touched'], 'without_phone' => $summary['no_phone'],
+        return ['open' => $summary['open'], 'matching' => $rows->count(), 'title_checks_needed' => $summary['title_flags'], 'free_and_clear' => $summary['free_and_clear'],
+            'next_deadline' => $summary['next_deadline']?->toDateString(), 'not_contacted' => $summary['never_touched'], 'without_phone' => $summary['no_phone'],
             'leads' => $rows->take(max(1, min(45, (int) ($a['limit'] ?? 10))))->values()->map(function ($d) {
                 $url = $d->organization_id ? route('admin.workspace.leads.view', $d->organization_id) : route('admin.leads.view', $d->id);
                 $this->see('lead', (int) ($d->organization_id ?: $d->id), $d->title, $url, null, trim(($d->days !== null ? $d->days.' days to redeem' : '').($d->est_value ? ' · county value $'.number_format((float) $d->est_value) : ''), ' ·'));
 
-                return array_filter(['deal_id' => $d->id, 'lead_id' => $d->organization_id, 'property' => $d->title, 'stage' => $d->stage, 'days_to_deadline' => $d->days, 'deadline' => $d->deadline?->toDateString(),
-                    'county_value' => $d->est_value ? (int) $d->est_value : null, 'free_and_clear' => $d->free_and_clear, 'phone_on_file' => (bool) $d->phone, 'contact' => $d->contact,
-                    'heirs' => $d->heirs ?: null, 'title_check_needed' => $d->title_flag ?: null, 'last_touch' => $d->last_touch?->toDateString() ?? 'never', 'priority_score' => $d->score,
-                    'reasons' => collect($d->reasons)->map(fn ($r) => ($r['points'] > 0 ? '+' : '').$r['points'].' '.$r['why'])->all(), 'url' => $url], fn ($v) => $v !== null && $v !== []);
+                return array_filter(['lead_id' => $d->organization_id, 'property' => $d->title, 'days_left' => $d->days,
+                    'county_value' => $d->est_value ? (int) $d->est_value : null, 'free_and_clear' => $d->free_and_clear ?: null, 'phone' => $d->phone ? 'yes' : 'no', 'contact' => $d->contact,
+                    'more_heirs' => count($d->heirs ?: []) > 1 ? count($d->heirs) - 1 : null, 'title_check' => $d->title_flag ?: null, 'touched' => $d->last_touch?->toDateString() ?? 'never', 'score' => $d->score,
+                    'why' => collect($d->reasons)->map(fn ($r) => ($r['points'] > 0 ? '+' : '').$r['points'].' '.$r['why'])->implode('; '), 'url' => $url], fn ($v) => $v !== null && $v !== [] && $v !== '');
             })->all()];
     }
 
