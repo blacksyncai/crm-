@@ -31,7 +31,7 @@ function speakable(text: string): string {
 }
 
 let silent: string | null = null;
-function silence(): string {
+export function silence(): string {
   if (silent) return silent;
   const samples = 800;
   const buffer = new ArrayBuffer(44 + samples * 2);

@@ -8,6 +8,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 * [fix] Deals show idle time as whole days ("83 Days"), not "83.625999765382 Days".
 * [fix] Jarvis on screen finds a task by its title, and refuses to propose completing a task other than the one you named. After you allow a change he confirms it in one line and stops, instead of checking or proposing it again.
 * [feature] Jarvis on screen opens a list of records one after another without stopping to think between them, so "find the 5 best and open each" takes seconds, not a minute.
+* [fix] Jarvis's small bar now speaks on phones without opening the full panel: the first tap unlocks sound for it.
+* [feature] Hands-free is now the default for Jarvis voice, in the bar and the panel: after each spoken answer he listens again, until you say "that's all", tap the mic or stay quiet. Tap-to-talk is one switch away in the help sheet.
+* [feature] Jarvis's cursor glides to the menu link and taps it before each page he opens, and stays on screen a moment after he answers.
 * [fix] Brief me in a wholesale workspace says how many leads nobody has contacted yet and when the next deadline is, even when no deadline is close.
 * [feature] "How to use Jarvis": press the ? button in his bar, or ask "help", for what to say, Brief me, Allow, Don't and Undo, Stop and the mic. It is also listed in the keyboard shortcuts.
 * [fix] Jarvis on screen: buttons that keep a change (Save, Create, Add, Update, Done, Complete, Move, Assign and the like) now wait for Allow even when they save with JavaScript outside a form, as do dropdowns outside a form, which can save the moment they change. After you say no to a change he stops and says he left it, instead of proposing it again or doing it by hand.

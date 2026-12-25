@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Check, Hand, HelpCircle, ListChecks, MessageSquare, Mic, Square, Undo2, X } from 'lucide-react';
 import { stageTo } from '@/components/ui/agent-dock';
 import { createFence, installFence } from '@/components/ui/jarvis-fence';
+import { silence } from '@/components/ui/jarvis-voice';
 
 /**
  * Jarvis on screen: a small bar at the top of the CRM that can be dragged anywhere, with its own cursor that moves,
@@ -37,6 +38,7 @@ const ERROR_TITLE = /^(404|403|419|500|503)\b|not found|server error|page expire
 
 const RUN_KEY = 'ws-pilot-run';
 const POS_KEY = 'ws-pilot-pos';
+const HANDS_FREE_KEY = 'ws-jarvis-hands-free';
 const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SELECTOR = 'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [contenteditable="true"]';
@@ -152,6 +154,12 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const [mic, setMic] = React.useState<'off' | 'on' | 'busy'>('off');
   const [talking, setTalking] = React.useState(false);
   const [help, setHelp] = React.useState(false);
+  // Hands-free is the default: after a spoken answer he listens again. Tap-to-talk stays one switch away.
+  const [handsFree, setHandsFree] = React.useState(() => { try { return localStorage.getItem(HANDS_FREE_KEY) !== '0'; } catch { return true; } });
+  const handsFreeRef = React.useRef(handsFree);
+  const convo = React.useRef(false);
+  const player = React.useRef<HTMLAudioElement | null>(null);
+  const sayGen = React.useRef(0);
   const runRef = React.useRef(run);
   const looping = React.useRef(false);
   const recorder = React.useRef<MediaRecorder | null>(null);
@@ -173,6 +181,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
 
   /** Stop talking at once: Zee pressed the mic, started speaking, or stopped the run. */
   const hush = React.useCallback(() => {
+    sayGen.current += 1;
     if (audio.current) { audio.current.pause(); audio.current = null; }
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     bargeIn.current?.(); bargeIn.current = null;
@@ -180,34 +189,92 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   }, []);
 
   const speak = React.useCallback(async (text: string, listen = false) => {
-    if (!text) return;
+    if (!text) { if (listen) listenAgain(); return; }
     hush();
+    const gen = sayGen.current;
     try {
       if (config.voice && config.speakUrl) {
         const r = await fetch(config.speakUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf() }, body: JSON.stringify({ text }) });
         if (r.status === 200) {
-          const a = new Audio(URL.createObjectURL(await r.blob()));
+          const blob = await r.blob();
+          if (gen !== sayGen.current) return;
+          // One player, unlocked by the first tap: phones refuse sound that starts after a network wait otherwise.
+          const a = player.current || (player.current = new Audio());
+          a.src = URL.createObjectURL(blob);
           audio.current = a; setTalking(true);
-          a.onended = () => { if (audio.current === a) hush(); };
-          a.onerror = () => { if (audio.current === a) hush(); };
-          await a.play();
+          const mine = () => gen === sayGen.current && audio.current === a;
+          a.onended = () => { if (mine()) { hush(); if (listen) listenAgain(); } };
+          a.onerror = () => { if (mine()) { hush(); if (listen) listenAgain(); } };
+          try { await a.play(); } catch { if (mine()) { hush(); speakAloud(text, listen); } return; }
           // He was asked by voice: listen while he talks, and go quiet the moment Zee speaks over him.
           if (listen) {
-            const off = await watchVoice(() => { if (audio.current === a) { hush(); startListening(); } });
-            if (audio.current === a) bargeIn.current = off; else off();
+            const off = await watchVoice(() => { if (mine()) { hush(); startListening(); } });
+            if (mine()) bargeIn.current = off; else off();
           }
           return;
         }
       }
-      if ('speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(text);
-        u.onend = () => setTalking(false); setTalking(true);
-        window.speechSynthesis.speak(u);
-        // Some browsers never report the end: don't leave the stop button up.
-        window.setTimeout(() => { if (!window.speechSynthesis.speaking) setTalking(false); }, 1500 + text.length * 90);
-      }
-    } catch { setTalking(false); /* sound is optional */ }
+      if (gen === sayGen.current) speakAloud(text, listen);
+    } catch { setTalking(false); if (listen) listenAgain(); /* sound is optional */ }
   }, [config.voice, config.speakUrl, hush]);
+
+  /** The browser's own voice, when the CRM's voice is off or fails. */
+  const speakAloud = (text: string, listen: boolean) => {
+    if (!('speechSynthesis' in window)) { if (listen) listenAgain(); return; }
+    const gen = sayGen.current;
+    const u = new SpeechSynthesisUtterance(text);
+    let over = false;
+    const end = () => { if (over) return; over = true; setTalking(false); if (listen && gen === sayGen.current) listenAgain(); };
+    u.onend = end; u.onerror = end; setTalking(true);
+    window.speechSynthesis.speak(u);
+    // Some browsers never report the end: don't leave the stop button up.
+    window.setTimeout(() => { if (!window.speechSynthesis.speaking) end(); }, 1500 + text.length * 90);
+  };
+
+  /** Hands-free: once he has answered, listen for the next thing (unless the conversation ended or a run is waiting). */
+  const listenAgain = () => {
+    if (!handsFreeRef.current || !convo.current) return;
+    window.setTimeout(() => {
+      const r = runRef.current;
+      if (convo.current && !recorder.current && (!r || !['running', 'confirm'].includes(r.status))) startListening(true);
+    }, 350);
+  };
+
+  /** Call from a tap: lets the bar's player and the browser voice make sound later, after a network wait. */
+  const unlock = React.useCallback(() => {
+    try {
+      const a = player.current || (player.current = new Audio());
+      if (a.paused && !audio.current) { a.src = silence(); void a.play().catch(() => undefined); }
+    } catch { /* ignore */ }
+    try { if ('speechSynthesis' in window && !window.speechSynthesis.speaking) window.speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* ignore */ }
+  }, []);
+  React.useEffect(() => {
+    const first = () => unlock();
+    window.addEventListener('pointerdown', first, { once: true, capture: true });
+    window.addEventListener('keydown', first, { once: true, capture: true });
+    return () => { window.removeEventListener('pointerdown', first, { capture: true }); window.removeEventListener('keydown', first, { capture: true }); };
+  }, [unlock]);
+  React.useEffect(() => { handsFreeRef.current = handsFree; try { localStorage.setItem(HANDS_FREE_KEY, handsFree ? '1' : '0'); } catch { /* ignore */ } if (!handsFree) convo.current = false; }, [handsFree]);
+
+  /** Skydive-style: before opening a page, glide the cursor to the menu link for it and tap it. */
+  const pointAt = async (url: string) => {
+    let path = '';
+    try { path = new URL(url, location.origin).pathname; } catch { return; }
+    const links = Array.from(document.querySelectorAll('a[href]')) as HTMLAnchorElement[];
+    const seen = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight && !el.closest('#ws-pilot, .ws-pilot-sheet'); };
+    const match = links.find((a) => { try { return new URL(a.href).pathname === path && seen(a); } catch { return false; } })
+      || links.filter((a) => { try { const p = new URL(a.href).pathname; return p.length > 7 && path.startsWith(p + '/') && seen(a); } catch { return false; } }).sort((x, y) => y.pathname.length - x.pathname.length)[0];
+    if (match) {
+      const r = match.getBoundingClientRect();
+      setCursor((c) => ({ ...c, on: true, x: r.left + Math.min(r.width / 2, 28), y: r.top + r.height / 2, ring: new DOMRect(r.left, r.top, r.width, r.height) }));
+      await wait(620);
+      setCursor((c) => ({ ...c, click: c.click + 1 }));
+      await wait(180);
+    } else {
+      setCursor((c) => ({ ...c, on: true, x: window.innerWidth / 2, y: Math.min(160, window.innerHeight / 3), ring: null }));
+      await wait(400);
+    }
+  };
 
   /** Glide the cursor to a control, ring it, then act on it. */
   const perform = React.useCallback(async (step: Step, allowed = false): Promise<string> => {
@@ -242,7 +309,8 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const act = async (step: Step): Promise<string> => {
     const a = step.action;
     if (a.type === 'navigate') {
-      setCursor((c) => ({ ...c, on: true, ring: null }));
+      await pointAt(a.url);
+      setCursor((c) => ({ ...c, ring: null }));
       const s = surface();
       const loaded = s.frame ? new Promise((r) => { s.frame!.addEventListener('load', r, { once: true }); setTimeout(r, 8000); }) : null;
       if (!stageTo(a.url)) { location.assign(a.url); await wait(10000); }
@@ -321,8 +389,9 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
             patch({ caption: 'Opening ' + (i + 1) + ' of ' + step.open.length });
             const s = surface();
             const loaded = s.frame ? new Promise((r) => { s.frame!.addEventListener('load', r, { once: true }); setTimeout(r, 6000); }) : null;
+            await pointAt(url);
             if (!stageTo(url)) break;
-            setCursor((c) => ({ ...c, on: true, ring: null }));
+            setCursor((c) => ({ ...c, ring: null }));
             await (loaded || new Promise((r) => { const f = document.getElementById('ws-stage'); f ? f.addEventListener('load', r, { once: true }) : r(null); setTimeout(r, 6000); }));
             await wait(i === step.open.length - 1 ? 150 : 350);
           }
@@ -332,6 +401,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
           const seconds = runRef.current?.started ? Math.round((Date.now() - runRef.current.started) / 100) / 10 : undefined;
           patch({ status: 'finished', answer: step.action.text || step.say, headline: step.speak, caption: step.action.type === 'ask' ? 'Needs you' : 'Done', cap: !!step.cap, seconds });
           setCursor((c) => ({ ...c, ring: null }));
+          window.setTimeout(() => setCursor((c) => (runRef.current && ['running', 'confirm'].includes(runRef.current.status) ? c : { ...c, on: false })), 1600);
           speak(step.speak || step.action.text || step.say, !!runRef.current?.voice);
           break;
         }
@@ -341,6 +411,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
           const el = step.target ? s.doc.querySelector(`[data-jarvis-id="${step.target.id}"]`) as HTMLElement | null : null;
           if (el) { const r = el.getBoundingClientRect(); const ring = new DOMRect(r.left + s.dx, r.top + s.dy, r.width, r.height); setCursor((c) => ({ ...c, on: true, x: ring.left + 20, y: ring.top + ring.height / 2, ring })); }
           patch({ status: 'confirm', pending: step });
+          if (runRef.current?.voice) speak(step.change ? 'I need your OK: ' + step.change.title + '.' : 'I need your OK for that step.');
           break;
         }
         const result = await perform(step);
@@ -368,14 +439,16 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const start = (text: string, voice = false) => {
     const g = text.trim();
     if (/^(help|\?|how (do i|to|can i) use (you|jarvis|this)\??|what can (you|jarvis) do\??)$/i.test(g)) { setGoal(''); setHelp(true); return; }
+    if (voice && /^(that'?s (all|it)|thanks?( you)?( jarvis)?|thank you|stop( listening)?|bye|goodbye|never ?mind)[.!]?$/i.test(g)) { convo.current = false; hush(); return; }
     if (!g || !config.aiReady) return;
+    if (voice) convo.current = handsFreeRef.current;
     setHelp(false);
     hush();
     setGoal('');
     setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null, notes: [], records: [], count: 0, stretches: 0, started: Date.now(), trail: [], applied: [], voice });
     setTimeout(loop, 50);
   };
-  const stop = () => { hush(); patch({ status: 'stopped', caption: 'Stopped', pending: null }); setCursor((c) => ({ ...c, ring: null, on: false })); };
+  const stop = () => { convo.current = false; hush(); patch({ status: 'stopped', caption: 'Stopped', pending: null }); setCursor((c) => ({ ...c, ring: null, on: false })); };
   const allow = async () => {
     const step = runRef.current?.pending;
     if (!step) return;
@@ -414,7 +487,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const clear = () => { setRun(null); setCursor((c) => ({ ...c, ring: null, on: false })); };
 
   /** Record what Zee says; it ends on the next tap, on letting go after a hold, or after a pause in speech. */
-  async function startListening() {
+  async function startListening(auto = false) {
     if (!config.transcribeUrl || recorder.current) return;
     hush();
     try {
@@ -422,6 +495,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
       const rec = new MediaRecorder(stream);
       const parts: Blob[] = [];
       let quiet: (() => void) | null = null;
+      const heard = { said: false };
       rec.ondataavailable = (e) => parts.push(e.data);
       rec.onstop = async () => {
         quiet?.();
@@ -430,7 +504,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         setMic('busy');
         try {
           const blob = new Blob(parts, { type: rec.mimeType });
-          if (blob.size < 1500) return;
+          if (blob.size < 1500 || (auto && !heard.said)) { if (auto) convo.current = false; return; }
           const form = new FormData();
           form.append('audio', blob, 'pilot.' + (blob.type.includes('webm') ? 'webm' : blob.type.includes('ogg') ? 'ogg' : 'm4a'));
           form.append('language', (navigator.language || 'en').slice(0, 2));
@@ -440,15 +514,17 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         } finally { setMic('off'); }
       };
       recorder.current = rec; rec.start(250); setMic('on');
-      quiet = endOnSilence(stream, () => { if (rec.state === 'recording') rec.stop(); });
+      quiet = endOnSilence(stream, () => { if (rec.state === 'recording') rec.stop(); }, auto ? 8000 : 20000, heard);
     } catch { recorder.current = null; setMic('off'); }
   }
   const stopListening = () => { if (recorder.current?.state === 'recording') recorder.current.stop(); };
   // Tap: talk, then tap again (or pause). Hold: talk while held, let go to send.
   const micDown = (e: React.PointerEvent) => {
     e.preventDefault();
+    unlock();
     hush();
     if (recorder.current) { stopListening(); pressed.current = 0; return; }
+    convo.current = handsFreeRef.current;
     pressed.current = Date.now();
     startListening();
   };
@@ -470,7 +546,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   return (
     <>
       <div id="ws-pilot" ref={bar} className={'ws-pilot' + (active ? ' is-active' : '') + (run?.status === 'confirm' ? ' is-confirm' : '') + (run && !active ? ' is-answer' : '')}
-        style={pos ? { left: pos.x, top: pos.y, transform: 'none' } : undefined} onPointerDown={drag} role="region" aria-label="Jarvis on screen">
+        style={pos ? { left: pos.x, top: pos.y, transform: 'none' } : undefined} onPointerDown={(e) => { unlock(); drag(e); }} role="region" aria-label="Jarvis on screen">
         <span className={'ws-pilot-orb' + (active ? ' is-busy' : '') + (mic === 'on' ? ' is-listening' : '')} aria-hidden="true" />
         {!run || !['running', 'confirm'].includes(run.status) ? (
           <form className="ws-pilot-form" onSubmit={(e) => { e.preventDefault(); start(goal); }}>
@@ -479,7 +555,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         ) : (
           <span className="ws-pilot-caption" aria-live="polite"><b>{run.status === 'confirm' ? 'Your OK needed' : 'Step ' + Math.max(1, (run.count || 0) + (run.status === 'running' ? 1 : 0))}</b>{run.caption}</span>
         )}
-        {config.transcribeUrl && !active ? <button type="button" className={'ws-pilot-btn' + (mic === 'on' ? ' is-on' : '') + (mic === 'busy' ? ' is-busy' : '')} onPointerDown={micDown} onPointerUp={micUp} onPointerLeave={micUp} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); recorder.current ? stopListening() : startListening(); } }} title={mic === 'on' ? 'Listening: tap to send' : 'Tap or hold to talk'} aria-label={mic === 'on' ? 'Stop and send' : 'Talk to Jarvis'} aria-pressed={mic === 'on'}><Mic size={15} /></button> : null}
+        {config.transcribeUrl && !active ? <button type="button" className={'ws-pilot-btn' + (mic === 'on' ? ' is-on' : '') + (mic === 'busy' ? ' is-busy' : '')} onPointerDown={micDown} onPointerUp={micUp} onPointerLeave={micUp} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); recorder.current ? stopListening() : startListening(); } }} title={mic === 'on' ? 'Listening: tap to send' : handsFree ? 'Talk to Jarvis (hands-free)' : 'Tap or hold to talk'} aria-label={mic === 'on' ? 'Stop and send' : 'Talk to Jarvis'} aria-pressed={mic === 'on'}><Mic size={15} /></button> : null}
         {!active && config.aiReady ? <button type="button" className="ws-pilot-btn" onClick={() => start(BRIEF_GOAL)} title="Brief me: today's plan" aria-label="Brief me"><ListChecks size={15} /></button> : null}
         {talking ? <button type="button" className="ws-pilot-btn is-stop" onClick={hush} title="Stop talking" aria-label="Stop talking"><Square size={11} /></button> : null}
         {active ? <button type="button" className="ws-pilot-btn is-stop" onClick={stop} title="Stop (Esc)" aria-label="Stop Jarvis"><Square size={13} /></button> : null}
@@ -492,7 +568,8 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
           <p className="ws-pilot-headline">How to use Jarvis</p>
           <dl>
             <dt>Ask</dt><dd>Type or say what you want, the way you would ask a person: “Which board has the most overdue tasks?”, “Open my biggest deal”, “Show the tax-forfeit-2027 leads”, “Find the 5 best leads and open each one”.</dd>
-            <dt><Mic size={13} /> Talk</dt><dd>Tap the mic, speak, and pause or tap again to send. Or hold it while you talk and let go. Jarvis says the short answer out loud; the full answer and links stay on screen. Start talking to interrupt him.</dd>
+            <dt><Mic size={13} /> Talk</dt><dd>Tap the mic once and talk. Jarvis says the short answer out loud, opens pages as he goes, and keeps the full answer and links on screen. {handsFree ? 'Hands-free is on: after each answer he listens again. Say “that’s all”, tap the mic, or stay quiet for a few seconds to end.' : 'Tap-to-talk is on: tap or hold the mic each time.'} Start talking to interrupt him.
+              <button type="button" className="ws-btn is-ghost is-sm" onClick={() => setHandsFree((h) => !h)} aria-pressed={handsFree}>{handsFree ? 'Switch to tap-to-talk' : 'Switch to hands-free'}</button></dd>
             <dt><ListChecks size={13} /> Brief me</dt><dd>Today’s plan from your CRM, ranked: deadlines, emails waiting on a reply, overdue tasks by board, quiet deals, each with a link.</dd>
             <dt>Changes</dt><dd>He can add a note, create or complete a task, move a deal’s stage and set a follow-up. He shows exactly what will change first. <b>Allow once</b> makes it, <b>Don’t</b> leaves everything as it was, and <b>Undo</b> appears after, to put it back. Anything that saves, sends, deletes or spends waits for your Allow.</dd>
             <dt>Never</dt><dd>He does not send emails or texts, call anyone, import, delete or buy anything.</dd>
@@ -534,7 +611,7 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
         </div>
       ) : null}
 
-      <div className={'ws-pilot-cursor' + (cursor.on && active ? ' is-on' : '')} style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)` }} aria-hidden="true">
+      <div className={'ws-pilot-cursor' + (cursor.on ? ' is-on' : '')} style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)` }} aria-hidden="true">
         <svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.6L21 10.8z" fill="#0b0d12" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" /></svg>
         <span key={cursor.click} className={cursor.click ? 'ws-pilot-tap' : ''} />
         <i>Jarvis</i>
@@ -560,11 +637,11 @@ function level(stream: MediaStream, onLevel: (rms: number) => void): () => void 
 }
 
 /** Ends a recording once Zee has spoken and then gone quiet for a moment (or after 20 seconds). */
-function endOnSilence(stream: MediaStream, end: () => void): () => void {
+function endOnSilence(stream: MediaStream, end: (spoke: boolean) => void, wait = 20000, heard?: { said: boolean }): () => void {
   let spoke = false; let quietFor = 0; const began = Date.now();
   const stop = level(stream, (rms) => {
-    if (rms > 0.04) { spoke = true; quietFor = 0; } else if (spoke) quietFor += 50;
-    if ((spoke && quietFor > 1300) || Date.now() - began > 20000) { stop(); end(); }
+    if (rms > 0.04) { spoke = true; quietFor = 0; if (heard) heard.said = true; } else if (spoke) quietFor += 50;
+    if ((spoke && quietFor > 1300) || (!spoke && Date.now() - began > wait) || Date.now() - began > 30000) { stop(); end(spoke); }
   });
   return stop;
 }

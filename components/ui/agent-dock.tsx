@@ -215,7 +215,7 @@ export function AgentDock({ config }: { config: AgentDockConfig }) {
     voice.current?.say(text);
   }, []);
 
-  const [handsFree, setHandsFree] = React.useState(() => { try { return localStorage.getItem(HANDS_FREE_KEY) === '1'; } catch { return false; } });
+  const [handsFree, setHandsFree] = React.useState(() => { try { return localStorage.getItem(HANDS_FREE_KEY) !== '0'; } catch { return true; } });
   const handsFreeRef = React.useRef(handsFree);
   React.useEffect(() => { handsFreeRef.current = handsFree; try { localStorage.setItem(HANDS_FREE_KEY, handsFree ? '1' : '0'); } catch { /* ignore */ } }, [handsFree]);
   const toggleHandsFree = () => {
