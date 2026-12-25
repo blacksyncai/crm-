@@ -19,7 +19,9 @@ interface Run { goal: string; done: { action: Action; result: string }[]; status
 function linksFor(answer: string, records: Rec[] = []): Rec[] {
   const text = answer.toLowerCase();
   const named = records.filter((r) => r.name && text.includes(r.name.toLowerCase().slice(0, 18)));
-  return (named.length ? named : records).filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i).slice(0, 8);
+  // One link per record: a lead page beats the deal behind it when both carry the same name.
+  const pool = (named.length ? named : records).filter((r, i, all) => all.findIndex((x) => x.url === r.url) === i);
+  return pool.filter((r) => !(r.kind === 'deal' && pool.some((x) => x.kind === 'lead' && x.name === r.name))).slice(0, 8);
 }
 const ERROR_TITLE = /^(404|403|419|500|503)\b|not found|server error|page expired|forbidden/i;
 

@@ -71,6 +71,30 @@ it('looks data up directly, then acts on screen, carrying what it found to the n
     Http::assertSent(fn ($r) => collect($r['messages'] ?? [])->contains(fn ($m) => ($m['role'] ?? '') === 'tool' && ($m['name'] ?? '') === 'find_deals'));
 });
 
+it('looks before it answers, and opens what the goal asks to see before finishing', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['find_deals', ['limit' => 1]], ['finish', ['answer' => '']]]))
+        ->push(pilotTurn([['finish', ['answer' => 'Your top deal is shown.']]]))
+        ->push(pilotTurn([['screen_action', ['type' => 'navigate', 'url' => '/admin/workspace/leads/2', 'say' => 'Opening it']]]))]);
+
+    $step = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Open my top deal', 'page' => pilotPage()])->assertOk()->json();
+
+    expect($step['action'])->toMatchArray(['type' => 'navigate', 'url' => '/admin/workspace/leads/2'])->and($step['gate'])->toBe('run')
+        ->and($step['notes'][0])->toStartWith('find_deals');
+    Http::assertSentCount(3);
+});
+
+it('asks again once when the answer comes back empty', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['finish', ['answer' => 'Done.']]]))
+        ->push(pilotTurn([['finish', ['answer' => '3 deals moved this week.']]]))]);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Which deals moved stage this week?', 'page' => pilotPage()])->assertOk()
+        ->assertJson(['action' => ['type' => 'done', 'text' => '3 deals moved this week.']]);
+});
+
 it('never lets the screen layer use a tool that changes data', function () {
     pilotAi();
     Http::fake(['api.mistral.ai/*' => Http::sequence()

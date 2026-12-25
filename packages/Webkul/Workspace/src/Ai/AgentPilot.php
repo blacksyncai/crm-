@@ -67,7 +67,8 @@ class AgentPilot
                 'Each turn: first call lookup tools to get the facts fast (they read the CRM directly and change nothing). Call several at once when you can.',
                 'Then call exactly one of: screen_action (show something or act on the page: open a page, click, type, pick, scroll) or finish (the final answer) or ask_user (you need a decision).',
                 'Drive the screen when the goal asks to open, show or do something on a page, or to put the most useful record in front of them when you finish digging. Otherwise answer from lookups.',
-                'For a goal like "open each one", open them one after another with navigate to their url, then finish.',
+                'For a goal like "open each one", open them one after another with navigate to their url (one per step), then finish with the answer.',
+                'Never call finish in the same turn as a lookup: wait for the lookup results, then finish.',
                 'Controls are numbered on the page; use only those ids. navigate takes a CRM path like /admin/workspace/leads/12.',
                 'finish.answer: a real answer from the data, short, specific, with names, numbers, dates and why. Never invent values; say when something is not in the CRM.',
                 'Nothing that sends, deletes, spends, calls, texts, imports or saves happens without the user pressing Allow; do those only when they are clearly the goal.',
@@ -80,23 +81,55 @@ class AgentPilot
         ];
         $tools = array_merge($this->brain->lookupTools(), $this->screenTools());
         $looked = [];
+        $pushed = [];
+        // A goal that asks to open or show something is not done until something was opened on screen.
+        $wantsScreen = (bool) preg_match('/\b(open|show|go to|take me|pull up|bring up|navigate|click)\b/i', $goal);
+        $shown = collect($done)->contains(fn ($d) => in_array($d['action']['type'] ?? '', ['navigate', 'click'], true));
 
         for ($i = 0; $i <= self::MAX_LOOKUPS; $i++) {
             $last = $i === self::MAX_LOOKUPS;
             $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 900]);
             $message = $turn['message'];
             $calls = (array) ($message['tool_calls'] ?? []);
+            $content = trim((string) ($message['content'] ?? ''));
             if (! $calls) {
-                return $this->reply('done', trim((string) ($message['content'] ?? '')) ?: 'Done.', $step, $limit, $notes, [], $looked);
+                if ($content === '' && ! isset($pushed['empty'])) {
+                    $pushed['empty'] = true;
+                    $messages[] = ['role' => 'user', 'content' => 'Call finish with the full answer text, or screen_action.'];
+
+                    continue;
+                }
+
+                return $this->reply('done', $content ?: 'I could not put an answer together. Try asking in another way.', $step, $limit, $notes, [], $looked);
             }
+            $lookups = collect($calls)->filter(fn ($c) => in_array($c['function']['name'] ?? '', AgentBrain::LOOKUPS, true));
             $final = collect($calls)->first(fn ($c) => in_array($c['function']['name'] ?? '', ['screen_action', 'finish', 'ask_user'], true));
+            // An answer written in the same breath as the lookups has not seen their results: look first, answer next turn.
+            if ($final && $lookups->isNotEmpty() && ($final['function']['name'] ?? '') !== 'screen_action') {
+                $calls = $lookups->values()->all();
+                $final = null;
+            }
             if ($final) {
                 $args = $this->args($final);
                 $name = $final['function']['name'];
                 if ($name === 'finish' || $name === 'ask_user') {
-                    $text = (string) ($args['answer'] ?? $args['question'] ?? '');
+                    $text = trim((string) ($args['answer'] ?? $args['question'] ?? collect($args)->first(fn ($v) => is_string($v) && trim($v) !== '') ?? ''));
+                    if (($text === '' || $text === 'Done.' || $text === 'Done') && ! isset($pushed['empty'])) {
+                        $pushed['empty'] = true;
+                        $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
+                        $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'The answer was empty. Call finish again with the full answer: names, numbers, dates and why.'];
 
-                    return $this->reply($name === 'finish' ? 'done' : 'ask', $text ?: 'Done.', $step, $limit, $notes, [], $looked);
+                        continue;
+                    }
+                    if ($name === 'finish' && $wantsScreen && ! $shown && ! isset($pushed['screen'])) {
+                        $pushed['screen'] = true;
+                        $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
+                        $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Not yet: the goal asks to open or show something on screen. Use screen_action (navigate to the record url) first; finish after the last one is open.'];
+
+                        continue;
+                    }
+
+                    return $this->reply($name === 'finish' ? 'done' : 'ask', $text ?: 'I could not put an answer together. Try asking in another way.', $step, $limit, $notes, [], $looked);
                 }
                 $action = ['type' => (string) ($args['type'] ?? ''), 'target' => isset($args['target']) && is_numeric($args['target']) ? (int) $args['target'] : null,
                     'text' => mb_substr((string) ($args['text'] ?? ''), 0, 600), 'url' => mb_substr((string) ($args['url'] ?? ''), 0, 300)];
