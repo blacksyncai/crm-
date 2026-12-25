@@ -89,7 +89,7 @@ class AgentPilot
 
         for ($i = 0; $i <= self::MAX_LOOKUPS; $i++) {
             $last = $i === self::MAX_LOOKUPS;
-            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 1800]);
+            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 6000]);
             $message = $turn['message'];
             $calls = (array) ($message['tool_calls'] ?? []);
             $content = trim((string) ($message['content'] ?? ''));
@@ -170,7 +170,7 @@ class AgentPilot
 
         // Out of lookups: one last turn that can only answer, from what was found.
         $messages[] = ['role' => 'user', 'content' => 'Stop looking things up. Call finish now with the best full answer from what you found (names, numbers, dates), or say plainly what is not in the CRM.'];
-        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 1800]);
+        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 6000]);
         $call = collect((array) ($turn['message']['tool_calls'] ?? []))->first();
         $text = trim((string) ($call ? ($this->args($call)['answer'] ?? '') : ($turn['message']['content'] ?? '')));
         if ($text === '') {

@@ -114,7 +114,7 @@ class Mistral
                     'tool_choice' => $tools ? 'auto' : null,
                     'parallel_tool_calls' => $tools ? true : null,
                     'temperature' => 0.2,
-                    'max_tokens' => 1500,
+                    'max_tokens' => (int) config('workspace.ai.agent_max_tokens', 4000),
                 ], $options), fn ($v) => $v !== null));
         } catch (ConnectionException) {
             throw new AiException(trans('workspace::app.ai.errors.unreachable'));
@@ -154,7 +154,7 @@ class Mistral
                     'tool_choice' => $tools ? 'auto' : null,
                     'parallel_tool_calls' => $tools ? true : null,
                     'temperature' => 0.2,
-                    'max_tokens' => 1500,
+                    'max_tokens' => (int) config('workspace.ai.agent_max_tokens', 4000),
                     'stream' => true,
                 ], $options), fn ($v) => $v !== null));
         } catch (ConnectionException) {
