@@ -111,6 +111,8 @@ return [
             'admin.workspace.phone_numbers.index',
             'admin.workspace.phone_numbers.select',
             'admin.workspace.phone_numbers.buy',
+            'admin.workspace.texting.index', 'admin.workspace.texting.connect', 'admin.workspace.texting.disconnect', 'admin.workspace.texting.number', 'admin.workspace.texting.test',
+            'admin.workspace.texting.save', 'admin.workspace.texting.draft', 'admin.workspace.texting.submit', 'admin.workspace.texting.refresh', 'admin.workspace.texting.reopen',
             'admin.workspace.clerk.settings',
             'admin.workspace.settings.general',
             'admin.workspace.subscription.checkout',

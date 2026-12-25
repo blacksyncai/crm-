@@ -34,6 +34,7 @@ use Webkul\Workspace\Console\BlacksyncRecordingsCommand;
 use Webkul\Workspace\Console\BlacksyncScanCommand;
 use Webkul\Workspace\Console\DriveCommand;
 use Webkul\Workspace\Console\HotFitsDigestCommand;
+use Webkul\Workspace\Console\ImportEstateListCommand;
 use Webkul\Workspace\Console\ImportSnapshotCommand;
 use Webkul\Workspace\Console\IndustriesCommand;
 use Webkul\Workspace\Console\LeadInsightsCommand;
@@ -43,7 +44,6 @@ use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
 use Webkul\Workspace\Console\SyncCommand;
-use Webkul\Workspace\Console\ImportEstateListCommand;
 use Webkul\Workspace\Console\TidyNamesCommand;
 use Webkul\Workspace\Console\TimezoneCommand;
 use Webkul\Workspace\DataGrids\PrivateEmailDataGrid;
@@ -57,6 +57,7 @@ use Webkul\Workspace\Http\Controllers\NativeWebhookController;
 use Webkul\Workspace\Http\Controllers\ParallelDialerController;
 use Webkul\Workspace\Http\Controllers\StripeWebhookController;
 use Webkul\Workspace\Http\Controllers\TelephonyController;
+use Webkul\Workspace\Http\Controllers\TwilioWebhookController;
 use Webkul\Workspace\Http\Middleware\BlacksyncApiToken;
 use Webkul\Workspace\Http\Middleware\ClerkSession;
 use Webkul\Workspace\Http\Middleware\EmbeddedWorkspace;
@@ -70,6 +71,7 @@ use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\IndustryRepository;
 use Webkul\Workspace\Repositories\LeadStatusRepository;
 use Webkul\Workspace\Repositories\SmartViewRepository;
+use Webkul\Workspace\Services\A2pRegistration;
 use Webkul\Workspace\Tenancy\Tenancy;
 use Webkul\Workspace\Tenancy\TenantRoute;
 use Webkul\Workspace\Tenancy\TenantsCommand;
@@ -197,6 +199,12 @@ class WorkspaceServiceProvider extends ServiceProvider
             $schedule->command('workspace:drive')->everyFiveMinutes()->withoutOverlapping();
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
+            // A2P registration moves slowly (days): read Twilio's status hourly and file the campaign once the brand is approved.
+            $schedule->call(function () {
+                if (DB::table('workspace_records')->where('kind', 'a2p_registration')->whereIn('status', ['in_review'])->exists()) {
+                    app(A2pRegistration::class)->refresh();
+                }
+            })->hourly()->name('workspace-a2p-refresh')->withoutOverlapping();
             // Heartbeat for Settings → Sync status: proves the scheduler itself is running.
             $schedule->call(fn () => Cache::put(SyncHealth::BEAT, now()->toIso8601String(), 86400))->everyMinute()->name('workspace-heartbeat');
 
@@ -362,6 +370,8 @@ class WorkspaceServiceProvider extends ServiceProvider
         Route::post('/workspace-mcp/oauth/revoke', [McpController::class, 'revokeToken'])->middleware('throttle:30,1');
         $name(Route::match(['get', 'post'], '/workspace-telephony/calls/{id}/{event}', [TelephonyController::class, 'callbackEvent'])->whereNumber('id')->middleware(['signed', 'throttle:120,1']), 'workspace.telephony.callback');
         $name(Route::match(['get', 'post'], '/workspace-telephony/inbound', [TelephonyController::class, 'incoming'])->middleware(['signed', 'throttle:120,1']), 'workspace.telephony.inbound');
+        $name(Route::post('/workspace-twilio/inbound', [TwilioWebhookController::class, 'inbound'])->middleware(['signed', 'throttle:300,1']), 'workspace.twilio.inbound');
+        $name(Route::post('/workspace-twilio/status/{id}', [TwilioWebhookController::class, 'status'])->whereNumber('id')->middleware(['signed', 'throttle:600,1']), 'workspace.twilio.status');
         $name(Route::match(['get', 'post'], '/workspace-telephony/browser', [TelephonyController::class, 'browser'])->middleware(['signed', 'throttle:120,1']), 'workspace.telephony.browser');
         $name(Route::post('/workspace-telephony/parallel/{id}/{event}', [ParallelDialerController::class, 'callback'])->whereNumber('id')->middleware(['signed', 'throttle:600,1']), 'workspace.parallel.callback');
     }

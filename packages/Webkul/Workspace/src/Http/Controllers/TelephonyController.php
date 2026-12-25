@@ -18,6 +18,7 @@ use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\Connections;
 use Webkul\Workspace\Services\ParallelDialer;
 use Webkul\Workspace\Services\Plivo;
+use Webkul\Workspace\Services\Twilio;
 
 class TelephonyController extends Controller
 {
@@ -44,6 +45,10 @@ class TelephonyController extends Controller
             abort_unless($existing->organization_id === $organization->id && $existing->user_id === $this->currentUser()->id, 404);
 
             return response()->json(['message' => 'This request has already been submitted.', 'id' => $existing->id]);
+        }
+        // A workspace that connected its own Twilio texts through it (Settings → Texting); calls stay on Plivo.
+        if ($data['kind'] === 'sms' && app(Twilio::class)->sends()) {
+            return $this->sendWithTwilio($organization, $data);
         }
         $api = $this->api();
         $callerId = $this->callerId();
@@ -87,6 +92,32 @@ class TelephonyController extends Controller
         }
 
         return response()->json(['message' => $data['kind'] === 'sms' ? 'Message submitted to Plivo.' : ($agent ? 'Voice-agent call submitted.' : 'Calling your phone first. Answer to connect to the contact.'), 'id' => $message->id]);
+    }
+
+    protected function sendWithTwilio($organization, array $data)
+    {
+        $twilio = app(Twilio::class);
+        $message = $this->messages->create([
+            'kind' => 'sms', 'organization_id' => $organization->id, 'user_id' => $this->currentUser()->id, 'request_key' => $data['request_key'],
+            'from_number' => $twilio->settings()['from_number'], 'to_number' => $data['to_number'], 'body' => $data['body'], 'status' => 'submitting', 'data' => ['provider' => 'twilio'],
+        ]);
+        try {
+            $response = $twilio->send($data['to_number'], $data['body'], $twilio->statusUrl($message->id));
+        } catch (\Throwable $exception) {
+            $message->update(['status' => 'unconfirmed']);
+            report($exception);
+
+            return response()->json(['message' => 'Twilio did not confirm the text. Check your Twilio message log before retrying, to avoid sending it twice.'], 422);
+        }
+        if (! $response->successful()) {
+            $code = (int) $response->json('code');
+            $message->update(['status' => 'failed', 'data' => ['provider' => 'twilio', 'error_code' => $code, 'error' => TwilioWebhookController::explain($code)]]);
+
+            return response()->json(['message' => (string) ($response->json('message') ?: 'Twilio rejected the text.')], 422);
+        }
+        $message->update(['remote_id' => (string) $response->json('sid'), 'status' => (string) ($response->json('status') ?: 'queued')]);
+
+        return response()->json(['message' => 'Text sent through Twilio.', 'id' => $message->id]);
     }
 
     /** The rep's own phone, remembered so click-to-call doesn't ask every time. */

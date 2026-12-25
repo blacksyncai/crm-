@@ -43,6 +43,7 @@ use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\PhoneNumberController;
 use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\TeamController;
+use Webkul\Workspace\Http\Controllers\Settings\TextingController;
 use Webkul\Workspace\Http\Controllers\SmartViewController;
 use Webkul\Workspace\Http\Controllers\StageSuggestionController;
 use Webkul\Workspace\Http\Controllers\TaskController;
@@ -242,6 +243,18 @@ Route::get('calls/{id}/recording', [CallOutcomeController::class, 'recording'])-
 Route::post('calls/{kind}/{id}/notes', [CallOutcomeController::class, 'notes'])->whereIn('kind', ['activity', 'communication'])->whereNumber('id')->name('admin.workspace.calls.notes');
 Route::get('calls/recent-outcome', [CallOutcomeController::class, 'recent'])->name('admin.workspace.calls.recent');
 Route::get('settings/phone-numbers', [PhoneNumberController::class, 'index'])->name('admin.workspace.phone_numbers.index');
+Route::controller(TextingController::class)->prefix('settings/texting')->group(function () {
+    Route::get('/', 'index')->name('admin.workspace.texting.index');
+    Route::post('connect', 'connect')->middleware('throttle:10,1')->name('admin.workspace.texting.connect');
+    Route::post('disconnect', 'disconnect')->name('admin.workspace.texting.disconnect');
+    Route::post('number', 'number')->middleware('throttle:10,1')->name('admin.workspace.texting.number');
+    Route::post('test', 'test')->middleware('throttle:5,1')->name('admin.workspace.texting.test');
+    Route::post('registration', 'save')->middleware('throttle:60,1')->name('admin.workspace.texting.save');
+    Route::post('registration/draft', 'draft')->name('admin.workspace.texting.draft');
+    Route::post('registration/submit', 'submit')->middleware('throttle:5,1')->name('admin.workspace.texting.submit');
+    Route::post('registration/refresh', 'refresh')->middleware('throttle:10,1')->name('admin.workspace.texting.refresh');
+    Route::post('registration/reopen', 'reopen')->name('admin.workspace.texting.reopen');
+});
 Route::post('settings/phone-numbers/select', [PhoneNumberController::class, 'select'])->name('admin.workspace.phone_numbers.select');
 Route::post('settings/phone-numbers/buy', [PhoneNumberController::class, 'buy'])->middleware('throttle:10,1')->name('admin.workspace.phone_numbers.buy');
 Route::get('settings/connections', [MailboxController::class, 'index'])->name('admin.workspace.mailboxes.index');

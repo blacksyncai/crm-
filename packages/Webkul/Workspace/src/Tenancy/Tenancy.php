@@ -22,7 +22,7 @@ class Tenancy
     public const CENTRAL = 'central';
 
     /** Paths reached without a browser session; their URLs carry /t/{slug}. */
-    public const STATELESS = ['mcp', 'workspace-mcp/oauth/register', 'workspace-mcp/oauth/token', 'workspace-mcp/oauth/revoke', '.well-known/', 'workspace-telephony/', 'workspace-ingest/'];
+    public const STATELESS = ['mcp', 'workspace-mcp/oauth/register', 'workspace-mcp/oauth/token', 'workspace-mcp/oauth/revoke', '.well-known/', 'workspace-telephony/', 'workspace-twilio/', 'workspace-ingest/'];
 
     protected ?object $tenant = null;
 
