@@ -88,7 +88,7 @@ class AgentPilot
 
         for ($i = 0; $i <= self::MAX_LOOKUPS; $i++) {
             $last = $i === self::MAX_LOOKUPS;
-            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 900]);
+            $turn = $this->mistral->turn($messages, $last ? $this->screenTools() : $tools, ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 1800]);
             $message = $turn['message'];
             $calls = (array) ($message['tool_calls'] ?? []);
             $content = trim((string) ($message['content'] ?? ''));
@@ -113,7 +113,10 @@ class AgentPilot
                 $args = $this->args($final);
                 $name = $final['function']['name'];
                 if ($name === 'finish' || $name === 'ask_user') {
-                    $text = trim((string) ($args['answer'] ?? $args['question'] ?? collect($args)->first(fn ($v) => is_string($v) && trim($v) !== '') ?? ''));
+                    $text = trim((string) ($args['answer'] ?? $args['question'] ?? collect($args)->first(fn ($v) => is_string($v) && trim($v) !== '') ?? '')) ?: $content;
+                    if ($text === '') {
+                        Log::warning('Jarvis pilot got an empty answer', ['tool' => $name, 'raw' => mb_substr(json_encode($final['function']['arguments'] ?? null), 0, 600), 'finish' => $turn['finish'] ?? null]);
+                    }
                     if (($text === '' || $text === 'Done.' || $text === 'Done') && ! isset($pushed['empty'])) {
                         $pushed['empty'] = true;
                         $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
@@ -156,7 +159,7 @@ class AgentPilot
 
         // Out of lookups: one last turn that can only answer, from what was found.
         $messages[] = ['role' => 'user', 'content' => 'Stop looking things up. Call finish now with the best full answer from what you found (names, numbers, dates), or say plainly what is not in the CRM.'];
-        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 900]);
+        $turn = $this->mistral->turn($messages, [$this->screenTools()[1]], ['tool_choice' => 'any', 'temperature' => 0.1, 'max_tokens' => 1800]);
         $call = collect((array) ($turn['message']['tool_calls'] ?? []))->first();
         $text = trim((string) ($call ? ($this->args($call)['answer'] ?? '') : ($turn['message']['content'] ?? '')));
 
@@ -166,8 +169,23 @@ class AgentPilot
     protected function args(array $call): array
     {
         $args = $call['function']['arguments'] ?? [];
+        if (is_array($args)) {
+            return $args;
+        }
+        $raw = (string) $args;
+        $data = json_decode($raw, true);
+        // Long answers sometimes carry raw line breaks inside the JSON string.
+        if (! is_array($data)) {
+            $data = json_decode(preg_replace_callback('/"(?:[^"\\\\]|\\\\.)*"/s', fn ($m) => str_replace(["\r\n", "\r", "\n", "\t"], ['\\n', '\\n', '\\n', '\\t'], $m[0]), $raw), true);
+        }
+        if (! is_array($data) && preg_match('/"(answer|question)"\s*:\s*"(.*)"?\s*}?\s*$/s', $raw, $m)) {
+            $data = [$m[1] => stripcslashes(rtrim($m[2], "\"} \n"))];
+        }
+        if (! is_array($data)) {
+            Log::warning('Jarvis pilot could not read tool arguments', ['tool' => $call['function']['name'] ?? null, 'raw' => mb_substr($raw, 0, 600)]);
+        }
 
-        return is_array($args) ? $args : (json_decode((string) $args, true) ?: []);
+        return is_array($data) ? $data : [];
     }
 
     protected function reply(string $type, string $text, int $step, int $limit, array $notes, array $extra = [], array $looked = []): array

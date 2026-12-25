@@ -95,6 +95,18 @@ it('asks again once when the answer comes back empty', function () {
         ->assertJson(['action' => ['type' => 'done', 'text' => '3 deals moved this week.']]);
 });
 
+it('reads an answer whose arguments were cut off or carry raw line breaks', function () {
+    pilotAi();
+    $cut = ['choices' => [['finish_reason' => 'length', 'message' => ['role' => 'assistant', 'content' => '', 'tool_calls' => [
+        ['id' => 'c1', 'type' => 'function', 'function' => ['name' => 'finish', 'arguments' => "{\"answer\": \"Call 6625 Buckingham first:\nheir named, 96 days left, and it is free and"]],
+    ]]]], 'usage' => ['total_tokens' => 100]];
+    Http::fake(['api.mistral.ai/*' => Http::response($cut)]);
+
+    $text = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Who first?', 'page' => pilotPage()])->assertOk()->json('action.text');
+
+    expect($text)->toStartWith('Call 6625 Buckingham first:')->toContain('96 days left');
+});
+
 it('never lets the screen layer use a tool that changes data', function () {
     pilotAi();
     Http::fake(['api.mistral.ai/*' => Http::sequence()
