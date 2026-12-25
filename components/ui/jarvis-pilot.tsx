@@ -231,6 +231,8 @@ export function JarvisPilot({ config }: { config: PilotConfig }) {
   const heldGate = (step: Step | null): boolean => {
     const f = fence.current;
     if (!step || f.held.length <= heldSeen.current) return false;
+    // Opening a page clicks nothing: what that page sends by itself as it loads stays held, quietly.
+    if (step.action.type === 'navigate') { heldSeen.current = f.held.length; return false; }
     const h = f.held[f.held.length - 1];
     heldSeen.current = f.held.length;
     patch({ status: 'confirm', pending: { ...step, gate: 'confirm', why: 'This saves a change (' + h.method + ' ' + h.url + '). Nothing was saved yet.' } });

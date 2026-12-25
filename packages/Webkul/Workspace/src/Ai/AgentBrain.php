@@ -581,7 +581,8 @@ class AgentBrain
         }
 
         return ['tasks' => $rows->map(fn ($r) => array_filter(['task_id' => $r->id, 'title' => $r->title, 'type' => $r->type === TaskBoard::TYPE ? 'task' : $r->type, 'due' => $r->schedule_from, 'lead_id' => $r->lead_id, 'company' => $r->company, 'owner' => $r->owner,
-            'board' => $r->board, 'board_stage' => $r->board_stage, 'priority' => $r->priority !== 'normal' ? $r->priority : null]))->all(), 'tasks_page' => route('admin.workspace.tasks.index')];
+            'board' => $r->board, 'board_stage' => $r->board_stage, 'priority' => $r->priority !== 'normal' ? $r->priority : null]))->all(), 'tasks_page' => route('admin.workspace.tasks.index'),
+            'status' => $scope === 'done_recently' ? 'All of these are done.' : 'All of these are still open (not done). A "Done" button on the page is how to finish one, not its status.'];
     }
 
     protected function stageChanges(array $a): array

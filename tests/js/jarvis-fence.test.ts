@@ -99,9 +99,10 @@ test('while Jarvis is acting, the person touching the page does not open the fen
   assert.equal(sent.length, 1);
 });
 
-test('the page\'s own timezone check is never held', async () => {
+test('the page\'s own housekeeping (timezone, dialer token) is never held', async () => {
   const { win, sent } = fakeWindow();
   const fence = createFence([]); installFence(win, fence); fence.armed = true;
   await win.fetch('/admin/workspace/preferences/timezone', { method: 'POST' });
-  assert.equal(sent.length, 1);
+  await win.fetch('/admin/workspace/phone/token', { method: 'POST' });
+  assert.equal(sent.length, 2);
 });

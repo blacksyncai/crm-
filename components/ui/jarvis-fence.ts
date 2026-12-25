@@ -20,7 +20,7 @@ export type Fence = {
 
 const READS = ['GET', 'HEAD', 'OPTIONS'];
 /** Background requests every page makes for the person's own session, never for records. */
-const HOUSEKEEPING = ['/admin/workspace/preferences/timezone'];
+const HOUSEKEEPING = ['/admin/workspace/preferences/timezone', '/admin/workspace/phone/token'];
 const USER_GRACE_MS = 4000;
 
 export function createFence(own: (string | undefined)[]): Fence {
