@@ -107,6 +107,18 @@ it('reads an answer whose arguments were cut off or carry raw line breaks', func
     expect($text)->toStartWith('Call 6625 Buckingham first:')->toContain('96 days left');
 });
 
+it('refuses a third identical action and answers instead', function () {
+    pilotAi();
+    Http::fake(['api.mistral.ai/*' => Http::sequence()
+        ->push(pilotTurn([['screen_action', ['type' => 'click', 'target' => 1, 'say' => 'Clicking again']]]))
+        ->push(pilotTurn([['screen_action', ['type' => 'click', 'target' => 1, 'say' => 'Clicking again']]]))
+        ->push(pilotTurn([['finish', ['answer' => 'The newest email is from Dana about pricing.']]]))]);
+    $done = array_fill(0, 2, ['action' => ['type' => 'click', 'target' => 1, 'text' => '', 'url' => ''], 'result' => 'clicked']);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.agent.pilot'), ['goal' => 'Who emailed me?', 'page' => pilotPage(), 'done' => $done])->assertOk()
+        ->assertJson(['action' => ['type' => 'done', 'text' => 'The newest email is from Dana about pricing.']]);
+});
+
 it('never lets the screen layer use a tool that changes data', function () {
     pilotAi();
     Http::fake(['api.mistral.ai/*' => Http::sequence()

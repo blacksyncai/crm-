@@ -144,6 +144,18 @@ class AgentPilot
                 }
                 $action = ['type' => (string) ($args['type'] ?? ''), 'target' => isset($args['target']) && is_numeric($args['target']) ? (int) $args['target'] : null,
                     'text' => mb_substr((string) ($args['text'] ?? ''), 0, 600), 'url' => mb_substr((string) ($args['url'] ?? ''), 0, 300)];
+                // The same thing twice already and nothing changed: a third time will not help.
+                $again = collect(array_slice($recent, -2))->filter(fn ($d) => ($d['action']['type'] ?? null) === $action['type'] && ($d['action']['target'] ?? null) === $action['target'] && ($d['action']['url'] ?? '') === $action['url'] && ($d['action']['text'] ?? '') === $action['text'])->count() === 2;
+                if ($again) {
+                    if (isset($pushed['repeat'])) {
+                        break;
+                    }
+                    $pushed['repeat'] = true;
+                    $messages[] = ['role' => 'assistant', 'content' => '', 'tool_calls' => [$final]];
+                    $messages[] = ['role' => 'tool', 'name' => $name, 'tool_call_id' => (string) ($final['id'] ?? ''), 'content' => 'Refused: you did exactly this twice already and it did not get you there. Use a lookup instead, try a different control or page, or finish with what you know.'];
+
+                    continue;
+                }
                 $check = PilotPolicy::check($action, $elements);
                 Log::info('Jarvis pilot', ['user' => $user->id ?? null, 'step' => $step, 'goal' => mb_substr($goal, 0, 200), 'action' => $action, 'gate' => $check['gate'], 'lookups' => $looked]);
 

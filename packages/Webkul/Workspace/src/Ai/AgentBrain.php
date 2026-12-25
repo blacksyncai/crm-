@@ -14,6 +14,7 @@ use Webkul\Workspace\Platform\Timezones;
 use Webkul\Workspace\RealEstate\Estates\WholesaleCommand;
 use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Services\LeadInsights;
+use Webkul\Workspace\Services\NeedsReply;
 use Webkul\Workspace\Services\StageAdvisor;
 use Webkul\Workspace\Services\TaskBoard;
 
@@ -288,6 +289,9 @@ class AgentBrain
                 'sort' => $str('Default priority', ['priority', 'deadline', 'value']), 'limit' => $int('Default 10, max 45'), 'free_and_clear_only' => ['type' => 'boolean', 'description' => 'Only ones with no mortgage named'],
                 'title_check_only' => ['type' => 'boolean', 'description' => 'Only ones whose county owner of record does not match the person who died'],
             ]) : null,
+            $fn('recent_emails', 'The newest emails people sent to the person\'s own connected mailboxes: who, their lead, subject, the start of the message and when. needs_reply_only keeps conversations whose newest message is theirs (no newsletters).', [
+                'days' => $int('Default 7, max 30'), 'needs_reply_only' => ['type' => 'boolean', 'description' => 'Only threads waiting on a reply'], 'limit' => $int('Default 8, max 20'),
+            ]),
             $fn('task_boards', 'The task boards (for example Admin work, Client work) with how many open, overdue and done tasks each has.', []),
             $fn('recent_activity', 'Calls, notes, meetings, tasks and emails logged recently across the CRM, newest first.', ['days' => $int('Default 7'), 'type' => $str('Only this type', ['call', 'note', 'meeting', 'task', 'email']), 'limit' => $int('Default 20')]),
             $fn('crm_report', 'Ready-made numbers: pipeline by stage, won deals, calls logged, new leads.', ['report' => $str('Which report', ['pipeline', 'won', 'calls', 'new_leads', 'closing_soon', 'overdue']), 'days' => $int('Period in days, default 7')], ['report']),
@@ -327,6 +331,7 @@ class AgentBrain
                 'stage_changes' => $this->stageChanges($args),
                 'wholesale_leads' => $this->wholesaleLeads($args),
                 'task_boards' => $this->taskBoards(),
+                'recent_emails' => $this->recentEmails($args),
                 'crm_report' => $this->report($args),
                 'propose_change' => $this->propose($args),
                 'draft_email' => $this->draft((int) ($args['lead_id'] ?? 0), (string) ($args['instruction'] ?? '')),
@@ -630,6 +635,38 @@ class AgentBrain
             })->all()];
     }
 
+    protected function recentEmails(array $a): array
+    {
+        $this->steps[] = 'Read the newest emails';
+        $accounts = DB::table('workspace_connections')->where('user_id', $this->user->id)->where('kind', 'mailbox')->get(['id', 'address']);
+        if ($accounts->isEmpty()) {
+            return ['emails' => [], 'note' => 'No mailbox is connected for this person.'];
+        }
+        $q = DB::table('emails as e')->join('workspace_mail_links as ml', 'ml.email_id', '=', 'e.id')->whereIn('ml.connection_id', $accounts->pluck('id'))
+            ->leftJoin('persons as p', 'p.id', '=', 'e.person_id')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
+            ->where('e.created_at', '>=', now()->subDays(max(1, min(30, (int) ($a['days'] ?? 7)))))->where('e.folders', 'like', '%"inbox"%')
+            ->when($this->owners !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('o.user_id', $this->owners)->orWhereNull('o.id')));
+        foreach ($accounts->pluck('address')->filter() as $own) {
+            $q->where('e.from', 'not like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $own).'%');
+        }
+        if (! empty($a['needs_reply_only'])) {
+            app(NeedsReply::class)->scope($q, $accounts->pluck('address'), 'e', 'ml');
+        }
+        $rows = $q->orderByDesc('e.created_at')->limit(max(1, min(20, (int) ($a['limit'] ?? 8))))
+            ->get(['e.id', 'e.name', 'e.from', 'e.subject', 'e.reply', 'e.created_at', 'p.name as person', 'o.id as lead_id', 'o.name as company']);
+
+        return ['emails' => $rows->map(function ($r) {
+            $url = route('admin.workspace.inbox.index', ['message' => $r->id]);
+            if ($r->lead_id) {
+                $this->see('lead', (int) $r->lead_id, $r->company, route('admin.workspace.leads.view', $r->lead_id));
+            }
+
+            return array_filter(['from' => $r->person ?: $r->name, 'address' => collect(json_decode((string) $r->from, true) ?: [])->first(), 'company' => $r->company, 'lead_id' => $r->lead_id,
+                'subject' => $r->subject ?: '(No subject)', 'start' => Str::limit(trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) $r->reply)))), 400),
+                'when' => Carbon::parse($r->created_at)->toDateTimeString().' ('.Carbon::parse($r->created_at)->diffForHumans().')', 'url' => $url]);
+        })->all()];
+    }
+
     protected function taskBoards(): array
     {
         $this->steps[] = 'Looked at the task boards';
@@ -642,7 +679,7 @@ class AgentBrain
     }
 
     /** The read-only tools Jarvis on screen may call directly: they look things up and change nothing. */
-    public const LOOKUPS = ['search_crm', 'get_lead', 'find_deals', 'list_tasks', 'recent_activity', 'crm_report', 'email_history', 'stage_suggestions', 'stage_changes', 'wholesale_leads', 'task_boards'];
+    public const LOOKUPS = ['search_crm', 'get_lead', 'find_deals', 'list_tasks', 'recent_activity', 'crm_report', 'email_history', 'stage_suggestions', 'stage_changes', 'wholesale_leads', 'task_boards', 'recent_emails'];
 
     /** Tool specs for the read-only lookups, for another loop (Jarvis on screen) to offer the model. */
     public function lookupTools(): array
