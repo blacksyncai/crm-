@@ -1,0 +1,316 @@
+import * as React from 'react';
+import { Check, Hand, MessageSquare, Mic, Square, X } from 'lucide-react';
+import { stageTo } from '@/components/ui/agent-dock';
+
+/**
+ * Jarvis on screen: a small bar at the top of the CRM that can be dragged anywhere, with its own cursor that moves,
+ * clicks and types through the CRM while you watch. Jarvis sees each page as a numbered list of its controls (like
+ * an accessibility tree), the server proposes one action at a time, and its policy decides whether that action runs,
+ * waits for your Allow (anything that sends, deletes, spends, calls or invites), or is refused. Stop ends it at once.
+ */
+export interface PilotConfig { pilotUrl: string; speakUrl?: string; transcribeUrl?: string | null; voice?: boolean; aiReady: boolean; userName: string }
+
+type Action = { type: 'click' | 'type' | 'select' | 'navigate' | 'scroll' | 'done' | 'ask'; target: number | null; text: string; url: string };
+interface Step { say: string; action: Action; gate: 'run' | 'confirm' | 'blocked'; why: string | null; target: { id: number; label: string } | null; step: number }
+interface Run { goal: string; done: { action: Action; result: string }[]; status: 'running' | 'confirm' | 'finished' | 'stopped' | 'error'; caption: string; pending?: Step | null; answer?: string }
+
+const RUN_KEY = 'ws-pilot-run';
+const POS_KEY = 'ws-pilot-pos';
+const csrf = () => document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const SELECTOR = 'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [contenteditable="true"]';
+
+/** The page Jarvis is working on: the staged CRM frame when one is showing, else this page. */
+function surface(): { doc: Document; win: Window; dx: number; dy: number; frame: HTMLIFrameElement | null } {
+  const frame = document.getElementById('ws-stage') as HTMLIFrameElement | null;
+  if (frame && document.documentElement.classList.contains('ws-stage-on') && frame.contentDocument?.body) {
+    const r = frame.getBoundingClientRect();
+    return { doc: frame.contentDocument, win: frame.contentWindow as Window, dx: r.left, dy: r.top, frame };
+  }
+  return { doc: document, win: window, dx: 0, dy: 0, frame: null };
+}
+
+function labelOf(el: Element): string {
+  const e = el as HTMLElement & { value?: string; placeholder?: string; name?: string };
+  const aria = e.getAttribute('aria-label') || e.getAttribute('title') || '';
+  const own = (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim();
+  const field = e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT';
+  let text = field ? (e.placeholder || aria || e.name || '') : (own || aria || (e.tagName === 'INPUT' ? e.value || '' : ''));
+  if (field && e.id) { const l = e.ownerDocument.querySelector(`label[for="${CSS.escape(e.id)}"]`); if (l) text = (l.textContent || '').trim() + (text ? ' · ' + text : ''); }
+  if (field && !text) { const l = e.closest('label'); if (l) text = (l.textContent || '').replace(/\s+/g, ' ').trim(); }
+  return text.slice(0, 90);
+}
+
+/** Numbered controls on screen plus a little visible text: what Jarvis "sees". */
+function snapshot() {
+  const { doc, win } = surface();
+  doc.querySelectorAll('[data-jarvis-id]').forEach((n) => n.removeAttribute('data-jarvis-id'));
+  const vh = win.innerHeight;
+  const all = Array.from(doc.querySelectorAll(SELECTOR)).filter((el) => {
+    const h = el as HTMLElement;
+    if (h.closest('#ws-agent, #ws-pilot, [aria-hidden="true"], [hidden]') || (h as HTMLButtonElement).disabled) return false;
+    if ((h as HTMLInputElement).type === 'hidden') return false;
+    const r = h.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const s = win.getComputedStyle(h);
+    return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05;
+  });
+  // On-screen controls first, then the rest of the page.
+  all.sort((a, b) => Number(b.getBoundingClientRect().top < vh && b.getBoundingClientRect().bottom > 0) - Number(a.getBoundingClientRect().top < vh && a.getBoundingClientRect().bottom > 0));
+  const elements = all.slice(0, 160).map((el, i) => {
+    const id = i + 1;
+    el.setAttribute('data-jarvis-id', String(id));
+    const h = el as HTMLElement & { type?: string; value?: string };
+    const form = h.closest('form');
+    const href = h.tagName === 'A' ? (h.getAttribute('href') || '') : '';
+    let path = '';
+    try { if (href && !href.startsWith('#') && !href.startsWith('javascript')) { const u = new URL(href, doc.baseURI); path = u.origin === location.origin ? u.pathname + u.search : u.href; } } catch { /* ignore */ }
+    return {
+      id, tag: h.tagName.toLowerCase(), role: h.getAttribute('role') || '', label: labelOf(h), type: (h.type || '').toLowerCase(), href: path,
+      value: h.tagName === 'SELECT' ? ((h as unknown as HTMLSelectElement).selectedOptions[0]?.text || '') : (h.type === 'password' ? '' : (h.tagName === 'INPUT' || h.tagName === 'TEXTAREA' ? (h.value || '').slice(0, 60) : '')),
+      form: form ? (form.getAttribute('action') || '').replace(location.origin, '').slice(0, 60) : '', method: form ? (form.getAttribute('method') || 'GET').toUpperCase() : '',
+      submit: !!form && (h.type === 'submit' || (h.tagName === 'BUTTON' && !h.getAttribute('type'))),
+      action: h.tagName === 'A' && (h.hasAttribute('data-method') || /^#|^javascript/i.test(href)),
+      options: h.tagName === 'SELECT' ? Array.from((h as unknown as HTMLSelectElement).options).map((o) => o.text.trim()).slice(0, 25) : [],
+    };
+  });
+  const main = doc.querySelector('main, .ws-main, .ws-content, #app') as HTMLElement | null;
+  const text = ((main || doc.body).innerText || '').replace(/\n{3,}/g, '\n\n').slice(0, 6000);
+  return { path: (surface().win.location.pathname + surface().win.location.search).replace(/[?&]stage=1/, ''), title: doc.title, text, elements };
+}
+
+async function post(url: string, body: unknown) {
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || (r.status === 429 ? 'Too many steps in a row. Give me a few seconds.' : 'Something went wrong.'));
+  return data;
+}
+
+function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  setter ? setter.call(el, value) : (el.value = value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+export function JarvisPilot({ config }: { config: PilotConfig }) {
+  const [run, setRunState] = React.useState<Run | null>(() => { try { return JSON.parse(sessionStorage.getItem(RUN_KEY) || 'null'); } catch { return null; } });
+  const [goal, setGoal] = React.useState('');
+  const [pos, setPos] = React.useState<{ x: number; y: number } | null>(() => { try { return JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch { return null; } });
+  const [cursor, setCursor] = React.useState<{ x: number; y: number; click: number; ring: DOMRect | null; on: boolean }>({ x: window.innerWidth / 2, y: 80, click: 0, ring: null, on: false });
+  const [mic, setMic] = React.useState<'off' | 'on' | 'busy'>('off');
+  const runRef = React.useRef(run);
+  const looping = React.useRef(false);
+  const recorder = React.useRef<MediaRecorder | null>(null);
+  const bar = React.useRef<HTMLDivElement>(null);
+
+  const setRun = React.useCallback((next: Run | null) => {
+    runRef.current = next; setRunState(next);
+    try { next ? sessionStorage.setItem(RUN_KEY, JSON.stringify(next)) : sessionStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
+  }, []);
+  const patch = (p: Partial<Run>) => runRef.current && setRun({ ...runRef.current, ...p });
+
+  const speak = React.useCallback(async (text: string) => {
+    if (!text) return;
+    try {
+      if (config.voice && config.speakUrl) {
+        const r = await fetch(config.speakUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf() }, body: JSON.stringify({ text }) });
+        if (r.status === 200) { const a = new Audio(URL.createObjectURL(await r.blob())); await a.play(); return; }
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    } catch { /* sound is optional */ }
+  }, [config.voice, config.speakUrl]);
+
+  /** Glide the cursor to a control, ring it, then act on it. */
+  const perform = React.useCallback(async (step: Step): Promise<string> => {
+    const a = step.action;
+    if (a.type === 'navigate') {
+      setCursor((c) => ({ ...c, on: true, ring: null }));
+      const s = surface();
+      const loaded = s.frame ? new Promise((r) => { s.frame!.addEventListener('load', r, { once: true }); setTimeout(r, 8000); }) : null;
+      if (!stageTo(a.url)) { location.assign(a.url); await wait(10000); }
+      await (loaded || new Promise((r) => { const f = document.getElementById('ws-stage'); f ? f.addEventListener('load', r, { once: true }) : r(null); setTimeout(r, 8000); }));
+      await wait(700);
+      return 'opened ' + a.url;
+    }
+    const s = surface();
+    const el = s.doc.querySelector(`[data-jarvis-id="${a.target}"]`) as HTMLElement | null;
+    if (!el) return 'control not found';
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    await wait(350);
+    const r = el.getBoundingClientRect();
+    const ring = new DOMRect(r.left + s.dx, r.top + s.dy, r.width, r.height);
+    setCursor((c) => ({ ...c, on: true, x: ring.left + Math.min(ring.width / 2, 40), y: ring.top + ring.height / 2, ring }));
+    await wait(650);
+    if (a.type === 'scroll') return 'scrolled';
+    if (a.type === 'click') {
+      setCursor((c) => ({ ...c, click: c.click + 1 }));
+      await wait(180);
+      const before = s.win.location.href;
+      el.focus(); el.click();
+      await wait(900);
+      return surface().win.location.href !== before ? 'clicked, page changed' : 'clicked';
+    }
+    if (a.type === 'type') {
+      const field = el as HTMLInputElement;
+      field.focus(); setValue(field, '');
+      for (const ch of a.text) { setValue(field, field.value + ch); await wait(18); }
+      const form = field.closest('form');
+      if (form && (form.getAttribute('method') || 'GET').toUpperCase() === 'GET' && (field.type === 'search' || field.name === 'q')) { await wait(300); form.requestSubmit(); await wait(1200); }
+      await wait(500);
+      return 'typed';
+    }
+    if (a.type === 'select') {
+      const sel = el as HTMLSelectElement;
+      const opt = Array.from(sel.options).find((o) => o.text.trim().toLowerCase() === a.text.trim().toLowerCase() || o.value === a.text);
+      if (!opt) return 'no such option';
+      sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(800);
+      return 'selected ' + opt.text.trim();
+    }
+    return 'nothing to do';
+  }, []);
+
+  const loop = React.useCallback(async () => {
+    if (looping.current) return;
+    looping.current = true;
+    try {
+      while (runRef.current?.status === 'running') {
+        const current = runRef.current;
+        let step: Step;
+        try {
+          step = await post(config.pilotUrl, { goal: current.goal, page: snapshot(), done: current.done.slice(-12) });
+        } catch (e) { patch({ status: 'error', caption: e instanceof Error ? e.message : 'Something went wrong.' }); break; }
+        if (runRef.current?.status !== 'running') break;
+        patch({ caption: step.say });
+        if (step.action.type === 'done' || step.action.type === 'ask') {
+          patch({ status: 'finished', answer: step.action.text || step.say, caption: step.action.type === 'ask' ? 'Needs you' : 'Done' });
+          setCursor((c) => ({ ...c, ring: null }));
+          speak(step.action.text || step.say);
+          break;
+        }
+        if (step.gate === 'blocked') { patch({ done: [...current.done, { action: step.action, result: 'refused: ' + (step.why || 'not allowed') }] }); continue; }
+        if (step.gate === 'confirm') {
+          const s = surface();
+          const el = step.target ? s.doc.querySelector(`[data-jarvis-id="${step.target.id}"]`) as HTMLElement | null : null;
+          if (el) { const r = el.getBoundingClientRect(); const ring = new DOMRect(r.left + s.dx, r.top + s.dy, r.width, r.height); setCursor((c) => ({ ...c, on: true, x: ring.left + 20, y: ring.top + ring.height / 2, ring })); }
+          patch({ status: 'confirm', pending: step });
+          break;
+        }
+        const result = await perform(step);
+        patch({ done: [...(runRef.current?.done || []), { action: step.action, result }] });
+      }
+    } finally { looping.current = false; }
+  }, [config.pilotUrl, perform, speak]);
+
+  React.useEffect(() => { if (run?.status === 'running') { const t = setTimeout(loop, 600); return () => clearTimeout(t); } return undefined; }, []); // resume after a reload
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && runRef.current && ['running', 'confirm'].includes(runRef.current.status)) stop(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  const start = (text: string) => {
+    const g = text.trim();
+    if (!g || !config.aiReady) return;
+    setGoal('');
+    setRun({ goal: g, done: [], status: 'running', caption: 'Looking at the screen', pending: null });
+    setTimeout(loop, 50);
+  };
+  const stop = () => { patch({ status: 'stopped', caption: 'Stopped', pending: null }); setCursor((c) => ({ ...c, ring: null, on: false })); };
+  const allow = async () => {
+    const step = runRef.current?.pending;
+    if (!step) return;
+    patch({ status: 'running', pending: null, caption: step.say });
+    const result = await perform(step);
+    patch({ done: [...(runRef.current?.done || []), { action: step.action, result: result + ' (allowed by the user)' }] });
+    loop();
+  };
+  const deny = () => {
+    const step = runRef.current?.pending;
+    if (!step) return;
+    patch({ status: 'running', pending: null, done: [...(runRef.current?.done || []), { action: step.action, result: 'the user said no; do not try this again' }] });
+    loop();
+  };
+  const clear = () => { setRun(null); setCursor((c) => ({ ...c, ring: null, on: false })); };
+
+  const toggleMic = async () => {
+    if (!config.transcribeUrl) return;
+    if (mic === 'on') { recorder.current?.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const parts: Blob[] = [];
+      rec.ondataavailable = (e) => parts.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setMic('busy');
+        try {
+          const blob = new Blob(parts, { type: rec.mimeType });
+          const form = new FormData();
+          form.append('audio', blob, 'pilot.' + (blob.type.includes('webm') ? 'webm' : blob.type.includes('ogg') ? 'ogg' : 'm4a'));
+          form.append('language', (navigator.language || 'en').slice(0, 2));
+          const r = await fetch(config.transcribeUrl as string, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf() }, body: form });
+          const data = await r.json().catch(() => ({}));
+          if (data.text) start(data.text);
+        } finally { setMic('off'); }
+      };
+      recorder.current = rec; rec.start(); setMic('on');
+    } catch { setMic('off'); }
+  };
+
+  // Drag the bar anywhere; it remembers where you left it.
+  const drag = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('input, button')) return;
+    const el = bar.current; if (!el) return;
+    const r = el.getBoundingClientRect(); const ox = e.clientX - r.left; const oy = e.clientY - r.top;
+    const move = (m: PointerEvent) => setPos({ x: Math.max(8, Math.min(window.innerWidth - r.width - 8, m.clientX - ox)), y: Math.max(8, Math.min(window.innerHeight - r.height - 8, m.clientY - oy)) });
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); try { localStorage.setItem(POS_KEY, JSON.stringify(bar.current ? { x: bar.current.getBoundingClientRect().left, y: bar.current.getBoundingClientRect().top } : null)); } catch { /* ignore */ } };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+
+  const active = run && ['running', 'confirm'].includes(run.status);
+  const openChat = () => { (document.querySelector('.ws-agent-fab') as HTMLElement | null)?.click(); };
+
+  return (
+    <>
+      <div id="ws-pilot" ref={bar} className={'ws-pilot' + (active ? ' is-active' : '') + (run?.status === 'confirm' ? ' is-confirm' : '') + (run && !active ? ' is-answer' : '')}
+        style={pos ? { left: pos.x, top: pos.y, transform: 'none' } : undefined} onPointerDown={drag} role="region" aria-label="Jarvis on screen">
+        <span className={'ws-pilot-orb' + (active ? ' is-busy' : '') + (mic === 'on' ? ' is-listening' : '')} aria-hidden="true" />
+        {!run || !['running', 'confirm'].includes(run.status) ? (
+          <form className="ws-pilot-form" onSubmit={(e) => { e.preventDefault(); start(goal); }}>
+            <input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={config.aiReady ? (run?.answer ? 'Ask Jarvis to do something else…' : 'Ask Jarvis to do it on screen…') : 'Jarvis needs the AI model set up'} disabled={!config.aiReady} aria-label="Tell Jarvis what to do" />
+          </form>
+        ) : (
+          <span className="ws-pilot-caption" aria-live="polite"><b>{run.status === 'confirm' ? 'Your OK needed' : 'Working'}</b>{run.caption}</span>
+        )}
+        {config.transcribeUrl && !active ? <button type="button" className={'ws-pilot-btn' + (mic === 'on' ? ' is-on' : '')} onClick={toggleMic} title={mic === 'on' ? 'Stop and send' : 'Speak'} aria-label="Speak to Jarvis"><Mic size={15} /></button> : null}
+        {active ? <button type="button" className="ws-pilot-btn is-stop" onClick={stop} title="Stop (Esc)" aria-label="Stop Jarvis"><Square size={13} /></button> : null}
+        {!active ? <button type="button" className="ws-pilot-btn" onClick={openChat} title="Open the chat" aria-label="Open the Jarvis chat"><MessageSquare size={15} /></button> : null}
+      </div>
+
+      {run?.status === 'confirm' && run.pending ? (
+        <div className="ws-pilot-sheet" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="alertdialog" aria-label="Allow this step?">
+          <p><Hand size={14} /> Jarvis wants to {run.pending.action.type === 'click' ? 'click' : run.pending.action.type} <b>“{run.pending.target?.label || run.pending.action.url}”</b>. {run.pending.why}</p>
+          <div><button type="button" className="ws-btn is-primary is-sm" onClick={allow}><Check size={13} /> Allow once</button><button type="button" className="ws-btn is-sm" onClick={deny}>Don't</button><button type="button" className="ws-btn is-ghost is-sm" onClick={stop}>Stop</button></div>
+        </div>
+      ) : null}
+      {run && ['finished', 'stopped', 'error'].includes(run.status) && (run.answer || run.status !== 'finished') ? (
+        <div className="ws-pilot-sheet" style={pos ? { left: pos.x, top: pos.y + 56, transform: 'none' } : undefined} role="status">
+          <p>{run.status === 'finished' ? run.answer : run.caption}</p>
+          <div><span className="ws-pilot-goal">{run.goal}</span><button type="button" className="ws-btn is-ghost is-sm" onClick={clear} aria-label="Dismiss"><X size={13} /></button></div>
+        </div>
+      ) : null}
+
+      <div className={'ws-pilot-cursor' + (cursor.on && active ? ' is-on' : '')} style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)` }} aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.6L21 10.8z" fill="#0b0d12" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+        <span key={cursor.click} className={cursor.click ? 'ws-pilot-tap' : ''} />
+        <i>Jarvis</i>
+      </div>
+      {cursor.ring && active ? <div className="ws-pilot-ring" style={{ left: cursor.ring.left - 4, top: cursor.ring.top - 4, width: cursor.ring.width + 8, height: cursor.ring.height + 8 }} aria-hidden="true" /> : null}
+    </>
+  );
+}
+
+export default JarvisPilot;

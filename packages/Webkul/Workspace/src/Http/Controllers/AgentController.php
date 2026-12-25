@@ -13,6 +13,7 @@ use Webkul\Workspace\Ai\Agent;
 use Webkul\Workspace\Ai\AgentActions;
 use Webkul\Workspace\Ai\AgentBrain;
 use Webkul\Workspace\Ai\AgentInsights;
+use Webkul\Workspace\Ai\AgentPilot;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
 use Webkul\Workspace\Tenancy\Tenancy;
@@ -273,6 +274,21 @@ class AgentController extends Controller
             report($e);
 
             return response()->json(['type' => 'error', 'reply' => 'Something went wrong on my side. Try again in a moment.'], 500);
+        }
+    }
+
+    /** Jarvis on screen: the next action for a goal, checked by PilotPolicy before the browser may run it. */
+    public function pilot(AgentPilot $pilot): JsonResponse
+    {
+        $data = request()->validate([
+            'goal' => 'required|string|max:1000', 'page' => 'required|array', 'page.path' => 'nullable|string|max:500', 'page.title' => 'nullable|string|max:300',
+            'page.text' => 'nullable|string|max:20000', 'page.elements' => 'nullable|array|max:400', 'done' => 'nullable|array|max:40',
+        ]);
+        abort_unless($pilot->available(), 503, 'Jarvis needs the AI model set up to work on screen.');
+        try {
+            return response()->json($pilot->next($data['goal'], $data['page'], $data['done'] ?? [], $this->currentUser()));
+        } catch (AiException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
         }
     }
 

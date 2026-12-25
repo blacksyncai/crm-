@@ -87,7 +87,7 @@ return [
             'admin.workspace.calcom.connect', 'admin.workspace.calcom.sync', 'admin.workspace.calcom.disconnect', 'admin.workspace.sales_calls.store', 'admin.workspace.sales_calls.score', 'admin.workspace.sales_calls.update', 'admin.workspace.sales_calls.follow_up', 'admin.workspace.sales_calls.to_drafts',
             'admin.workspace.leads.email', 'admin.workspace.mail.compose', 'admin.workspace.mail.jarvis.update', 'admin.workspace.mail.jarvis.dismiss', 'admin.workspace.mail.modify', 'admin.workspace.mail.analyze', 'admin.workspace.mail.action', 'admin.workspace.mail.draft',
             'admin.workspace.ai.draft',
-            'admin.workspace.agent.brief', 'admin.workspace.preferences.timezone', 'admin.workspace.agent.ask', 'admin.workspace.agent.speak', 'admin.workspace.agent.transcribe',
+            'admin.workspace.agent.brief', 'admin.workspace.preferences.timezone', 'admin.workspace.agent.ask', 'admin.workspace.agent.speak', 'admin.workspace.agent.transcribe', 'admin.workspace.agent.pilot',
             'admin.workspace.ai.rewrite',
             'admin.workspace.blacksync.scan',
         ],

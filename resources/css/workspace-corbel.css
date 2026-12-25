@@ -1020,3 +1020,25 @@ p.ws-callout{display:block}
 .ws-dial-start-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--cb-pill,#111);color:var(--cb-on-pill,#fff);margin-bottom:6px}
 .ws-dial-start-go{margin-top:8px;font-weight:600;font-size:13px}
 .ws-dial-tip{display:flex;align-items:center;gap:6px;margin-top:14px}
+/* Jarvis on screen: the floating bar, its cursor and the Allow sheet. */
+.ws-pilot{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:6px;width:min(300px,calc(100vw - 24px));transition:width .25s ease;max-width:calc(100vw - 24px);padding:6px 6px 6px 10px;border-radius:999px;background:#0b0d12f2;color:#fff;box-shadow:0 18px 40px -18px #0b0d12aa,inset 0 0 0 1px #ffffff1f;backdrop-filter:blur(12px);cursor:grab;touch-action:none;user-select:none}
+.ws-pilot:active{cursor:grabbing}.ws-pilot.is-active,.ws-pilot:focus-within,.ws-pilot.is-answer{width:min(460px,calc(100vw - 24px))}
+@media (min-width:1100px){.ws-pilot:not([style]){left:auto;right:200px;transform:none}.ws-pilot-sheet:not([style]){left:auto;right:200px;transform:none}}.ws-pilot.is-confirm{box-shadow:0 0 0 3px #f59e0b99,0 18px 40px -18px #0b0d12aa}
+.ws-pilot-orb{flex:none;width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 8%,#7dd3fc 20%,#6366f1 60%,#312e81);box-shadow:0 0 12px #818cf8aa}
+.ws-pilot-orb.is-busy{animation:wsPilotPulse 1.1s ease-in-out infinite}.ws-pilot-orb.is-listening{background:radial-gradient(circle at 35% 30%,#fff 0 8%,#fca5a5 25%,#ef4444 65%,#7f1d1d);animation:wsPilotPulse .8s ease-in-out infinite}
+@keyframes wsPilotPulse{50%{transform:scale(1.25);box-shadow:0 0 22px #818cf8}}
+.ws-pilot-form{flex:1;min-width:0}.ws-pilot-form input{width:100%;background:transparent;border:0;outline:0;color:#fff;font-size:14px;padding:6px 4px}.ws-pilot-form input::placeholder{color:#ffffff80}
+.ws-pilot-caption{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}.ws-pilot-caption b{font-weight:650;color:#a5b4fc;margin-right:6px}
+.ws-pilot-btn{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:0;background:#ffffff14;color:#fff;cursor:pointer}.ws-pilot-btn:hover{background:#ffffff26}
+.ws-pilot-btn.is-on{background:#ef4444}.ws-pilot-btn.is-stop{background:#ef4444d9}
+.ws-pilot-sheet{position:fixed;top:66px;left:50%;transform:translateX(-50%);z-index:1001;width:min(460px,calc(100vw - 24px));padding:12px 14px;border-radius:16px;background:#fff;color:#0b0d12;box-shadow:0 20px 48px -20px #0b0d1266,0 0 0 1px #0b0d1214;font-size:13px}
+.ws-pilot-sheet p{margin:0 0 10px;line-height:1.45;display:block}.ws-pilot-sheet p svg{vertical-align:-2px;margin-right:4px;color:#d97706}
+.ws-pilot-sheet>div{display:flex;gap:6px;align-items:center;justify-content:flex-end}.ws-pilot-goal{flex:1;min-width:0;font-size:11px;color:#78716c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-pilot-cursor{position:fixed;left:0;top:0;z-index:1003;pointer-events:none;opacity:0;transition:transform .6s cubic-bezier(.2,.8,.2,1),opacity .2s}
+.ws-pilot-cursor.is-on{opacity:1}.ws-pilot-cursor i{position:absolute;left:18px;top:18px;font-style:normal;font-size:11px;font-weight:650;color:#fff;background:#4f46e5;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.ws-pilot-tap{position:absolute;left:-8px;top:-8px;width:20px;height:20px;border-radius:50%;border:2px solid #6366f1;animation:wsPilotTap .5s ease-out forwards}
+@keyframes wsPilotTap{from{transform:scale(.4);opacity:1}to{transform:scale(2.2);opacity:0}}
+.ws-pilot-ring{position:fixed;z-index:1002;pointer-events:none;border-radius:10px;box-shadow:0 0 0 2px #6366f1,0 0 0 6px #6366f133;transition:all .35s ease}
+.ws-staged .ws-pilot,.ws-embedded .ws-pilot{display:none}
+@media (max-width:640px){.ws-pilot{top:auto;bottom:84px;min-width:0;width:calc(100vw - 24px)}.ws-pilot-sheet{top:auto;bottom:140px}}
+@media (prefers-reduced-motion:reduce){.ws-pilot-cursor,.ws-pilot-ring{transition:none}.ws-pilot-orb{animation:none}}
