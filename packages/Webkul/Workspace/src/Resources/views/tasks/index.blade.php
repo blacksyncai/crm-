@@ -230,6 +230,43 @@
 
 @push('styles')
     <style>
+        .ws-tgroup { display: flex; flex-direction: column; gap: 6px; }
+        .ws-tgroup-head { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 0; cursor: pointer; align-self: flex-start; font: inherit; }
+        .ws-tgroup-caret { display: inline-block; width: 12px; color: var(--ws-muted); transform: rotate(90deg); transition: transform .15s; font-size: 15px; line-height: 1; }
+        .ws-tgroup.is-shut .ws-tgroup-caret { transform: none; }
+        .ws-tgroup-pill { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 3px 8px; border-radius: 5px; background: #eef0f3; color: #475467; }
+        .ws-tgroup.is-overdue .ws-tgroup-pill { background: #fdecec; color: #b42318; }
+        .ws-tgroup.is-today .ws-tgroup-pill { background: #fff1e6; color: #c2410c; }
+        .ws-tgroup.is-tomorrow .ws-tgroup-pill, .ws-tgroup.is-week .ws-tgroup-pill { background: #eaf2ff; color: #1d4ed8; }
+        .ws-tgroup-count { font-size: 12px; color: var(--ws-muted); }
+        .ws-ttable { background: var(--cb-glass, #fff); border: 1px solid var(--ws-border); border-radius: 12px; overflow: hidden; }
+        .ws-ttable .ws-trow { border: 0; border-top: 1px solid var(--ws-border); box-shadow: none !important; }
+        .ws-ttable > .ws-trow:first-child { border-top: 0; }
+        .ws-task-card.ws-trow, .ws-trow { display: grid; grid-template-columns: 34px minmax(0, 1fr) 170px 96px 64px 88px; align-items: center; min-height: 40px; padding: 0 12px 0 6px; border-top: 1px solid var(--ws-border); font-size: 13px; cursor: pointer; background: transparent; box-shadow: none; border-radius: 0; }
+        .ws-trow:first-child { border-top: 0; }
+        .ws-ttable .ws-trow:not(.is-head):hover { background: rgba(20, 32, 42, .03); }
+        .ws-trow.is-head { min-height: 30px; font-size: 11px; color: var(--ws-muted); cursor: default; text-transform: none; }
+        .ws-task-advance.ws-tcheck { width: 17px; height: 17px; min-width: 0; padding: 0; margin: 0 auto; border-radius: 50%; border: 1.5px solid #b8c0cc; background: #fff; cursor: pointer; transition: border-color .15s, background .15s; }
+        .ws-task-advance.ws-tcheck:hover { border-color: var(--ws-success, #16a34a); background: #effbf3; }
+        .ws-tname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .ws-ttitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ws-text, #14202a); }
+        .ws-tmeta { flex: none; font-size: 11px; color: var(--ws-muted); }
+        .ws-tmeta.is-ok { color: var(--ws-success, #16a34a); }
+        .ws-tclient a { color: var(--ws-text, #14202a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; padding-right: 10px; }
+        .ws-tclient a:hover { color: var(--ws-accent); text-decoration: underline; }
+        .ws-tdue { color: var(--ws-muted); }
+        .ws-trow.is-late .ws-tdue { color: #b42318; font-weight: 500; }
+        .ws-tdash { color: #c3c9d1; }
+        .ws-tflag { font-size: 12px; font-weight: 500; }
+        .ws-tflag.is-urgent { color: #b42318; }
+        .ws-tflag.is-high { color: #c2410c; }
+        .ws-tmore { width: 100%; border: 0; border-top: 1px solid var(--ws-border); background: none; padding: 9px; font-size: 12.5px; color: var(--ws-muted); cursor: pointer; }
+        .ws-tmore:hover { color: var(--ws-accent); }
+        .ws-trow.is-leaving { opacity: .35; transition: opacity .2s; }
+        @media (max-width: 720px) {
+            .ws-task-card.ws-trow, .ws-trow { grid-template-columns: 30px minmax(0, 1fr) 70px 34px; }
+            .ws-trow .ws-tclient, .ws-trow .ws-tprio, .ws-trow.is-head span:nth-child(3), .ws-trow.is-head span:nth-child(6) { display: none; }
+        }
         .ws-task-extra { display: grid; gap: 14px; border-top: 1px solid var(--ws-border, #eee); padding-top: 12px; }
         .ws-task-extra h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
         .ws-task-check-bar { height: 4px; border-radius: 4px; background: var(--ws-border, #eee); overflow: hidden; margin-bottom: 6px; }
@@ -465,9 +502,43 @@
                     box.querySelector('[data-ws-task-new]')?.addEventListener('click', () => openForm(null, 'todo'));
                     return;
                 }
-                box.innerHTML = counts + groups.filter((g) => g.cards.length).map((g) => '<section class="ws-today-group is-' + g.key + '"><h3>' + g.label + ' <span>' + g.cards.length + '</span></h3>'
-                    + g.cards.map((c) => cardHtml(c, true).replace('class="ws-task-card', 'class="ws-task-card is-row').replace(/<button type="button" class="ws-task-advance" data-advance="[a-z0-9_]+">[^<]*<\/button>/, config.canEdit ? '<button type="button" class="ws-task-advance" data-advance="done">✓ Done</button>' : '')).join('') + '</section>').join('');
+                const shut = JSON.parse(localStorage.getItem('ws-task-shut') || '[]');
+                box.innerHTML = counts + groups.filter((g) => g.cards.length).map((g) => {
+                    const closed = shut.includes(g.key), more = ! closed && g.cards.length > 8 && ! state['all_' + g.key];
+                    return '<section class="ws-tgroup is-' + g.key + (closed ? ' is-shut' : '') + '" data-group="' + g.key + '">'
+                        + '<button type="button" class="ws-tgroup-head" data-group-toggle aria-expanded="' + ! closed + '"><span class="ws-tgroup-caret" aria-hidden="true">›</span><span class="ws-tgroup-pill">' + g.label + '</span><span class="ws-tgroup-count">' + g.cards.length + '</span></button>'
+                        + (closed ? '' : '<div class="ws-ttable"><div class="ws-trow is-head" aria-hidden="true"><span></span><span>Name</span><span>Client</span><span>Due</span><span>Owner</span><span>Priority</span></div>'
+                            + (more ? g.cards.slice(0, 8) : g.cards).map(rowHtml).join('')
+                            + (more ? '<button type="button" class="ws-tmore" data-group-more="' + g.key + '">Show ' + (g.cards.length - 8) + ' more</button>' : '') + '</div>')
+                        + '</section>';
+                }).join('');
             }
+
+            function rowHtml(card) {
+                const board = boardOf(card.pipeline_id);
+                const flag = { urgent: 'Urgent', high: 'High' }[card.priority];
+                return '<div class="ws-task-card ws-trow' + (card.overdue ? ' is-late' : '') + '" data-id="' + card.id + '" tabindex="0" role="button">'
+                    + (config.canEdit ? '<button type="button" class="ws-task-advance ws-tcheck" data-advance="done" title="Mark done" aria-label="Mark ' + escape(card.title) + ' done"></button>' : '<span></span>')
+                    + '<span class="ws-tname"><span class="ws-ttitle">' + escape(card.title) + '</span>'
+                    + (card.pipeline_id ? '<span class="ws-tmeta">' + escape(board.name) + '</span>' : '')
+                    + (card.checklist ? '<span class="ws-tmeta' + (card.checklist.done === card.checklist.total ? ' is-ok' : '') + '">☑ ' + card.checklist.done + '/' + card.checklist.total + '</span>' : '') + '</span>'
+                    + '<span class="ws-tclient">' + (card.client ? '<a data-client="' + card.client.id + '" data-name="' + escape(card.client.name) + '" title="Show this client\'s tasks">' + escape(card.client.name) + '</a>' : '') + '</span>'
+                    + '<span class="ws-tdue">' + (card.due_label ? escape(card.due_label) : '<span class="ws-tdash">–</span>') + '</span>'
+                    + '<span class="ws-towner">' + (card.assignee ? '<span class="ws-avatar is-sm" style="background: ' + escape(card.assignee.color) + '" title="' + escape(card.assignee.name) + '">' + escape(card.assignee.initials) + '</span>' : '<span class="ws-tdash">–</span>') + '</span>'
+                    + '<span class="ws-tprio">' + (flag ? '<span class="ws-tflag is-' + card.priority + '">⚑ ' + flag + '</span>' : '') + '</span>'
+                    + '</div>';
+            }
+            root.querySelector('[data-ws-task-today]').addEventListener('click', function (event) {
+                const toggle = event.target.closest('[data-group-toggle]');
+                const more = event.target.closest('[data-group-more]');
+                if (! toggle && ! more) return;
+                event.stopPropagation();
+                if (more) { state['all_' + more.dataset.groupMore] = true; renderToday(); return; }
+                const key = toggle.closest('[data-group]').dataset.group;
+                const shut = JSON.parse(localStorage.getItem('ws-task-shut') || '[]');
+                localStorage.setItem('ws-task-shut', JSON.stringify(shut.includes(key) ? shut.filter((k) => k !== key) : shut.concat([key])));
+                renderToday();
+            });
             root.querySelectorAll('[data-ws-task-view] [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
             setView(views.current);
 

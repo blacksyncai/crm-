@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [improvement] Tasks Today view redesigned as a clean table: one panel per group (Overdue, Today, Tomorrow, This week, Later, No due date) with collapsible headers, columns for name, client, due, owner and priority, a round check to finish a task, plain due dates (red only when late) instead of pills, and long groups trimmed to 8 rows with Show more.
 * [feature] Tasks: each task now holds a checklist (progress bar, and a 2/5 chip on the card) and a comment thread. Commenting on someone else's task notifies them (a new "Someone comments on a task of mine" notification setting). Deleting a task removes its checklist and comments.
 * [feature] Payments (Settings, Payments): one page to connect how a workspace gets paid. Stripe (restricted read key, with step-by-step setup and its webhook URL), Square (new: access token, live or sandbox; customers and the last 90 days of payments sync, then hourly), or something else (record PayPal, QuickBooks, bank or cash payments on the customer). Payments match customers by email and show on each customer and in Revenue, with the last 30 days collected per account, a review list for customers that didn't match, and disconnect that keeps synced history. Read-only: nothing can charge or refund.
 * [fix] New workspaces start with only their own industry instead of BlackSync's prospecting industries (Business Brokers, Funeral Homes and so on). Existing workspaces are unchanged.
