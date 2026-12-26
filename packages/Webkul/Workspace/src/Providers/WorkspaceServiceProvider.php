@@ -66,6 +66,7 @@ use Webkul\Workspace\Http\Middleware\UserTimezone;
 use Webkul\Workspace\Models\InvitationProxy;
 use Webkul\Workspace\Notifications\EventSubscriber;
 use Webkul\Workspace\Platform\RecordObserver;
+use Webkul\Workspace\Platform\Sequences;
 use Webkul\Workspace\Platform\SyncHealth;
 use Webkul\Workspace\RealEstate\Wholesaling;
 use Webkul\Workspace\Repositories\IndustryRepository;
@@ -200,11 +201,23 @@ class WorkspaceServiceProvider extends ServiceProvider
 
             $schedule->command('workspace:remind')->everyMinute()->withoutOverlapping();
             // A2P registration moves slowly (days): read Twilio's status hourly and file the campaign once the brand is approved.
-            $schedule->call(function () {
+            // Both run in BlackSync's own workspace and in every client workspace, since each has its own Twilio and sequences.
+            $everyWorkspace = function (callable $work) {
+                $tenancy = app(Tenancy::class);
+                rescue(fn () => $tenancy->run(null, $work), report: true);
+                foreach (rescue(fn () => $tenancy->all(), collect(), true) as $tenant) {
+                    if ($tenancy->usable($tenant)) {
+                        rescue(fn () => $tenancy->run($tenant, $work), report: true);
+                    }
+                }
+            };
+            $schedule->call(fn () => $everyWorkspace(function () {
                 if (DB::table('workspace_records')->where('kind', 'a2p_registration')->whereIn('status', ['in_review'])->exists()) {
                     app(A2pRegistration::class)->refresh();
                 }
-            })->hourly()->name('workspace-a2p-refresh')->withoutOverlapping();
+            }))->hourly()->name('workspace-a2p-refresh')->withoutOverlapping();
+            // Follow-up sequences: send each due text, email or task.
+            $schedule->call(fn () => $everyWorkspace(fn () => app(Sequences::class)->tick()))->everyMinute()->name('workspace-sequences')->withoutOverlapping();
             // Heartbeat for Settings → Sync status: proves the scheduler itself is running.
             $schedule->call(fn () => Cache::put(SyncHealth::BEAT, now()->toIso8601String(), 86400))->everyMinute()->name('workspace-heartbeat');
 

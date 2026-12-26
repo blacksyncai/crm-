@@ -55,6 +55,7 @@
                     @endforelse
                 </div>
             </section>
+            @include('workspace::leads._follow-ups')
             @include('workspace::leads._facts')
             @if (! empty($emailMemory) && (($emailMemory['facts']['emails'] ?? 0) || ! empty($emailMemory['meetings']) || ! empty($emailMemory['suggestions'])))@include('workspace::leads._email-memory')@endif
             <section class="ws-card-box">

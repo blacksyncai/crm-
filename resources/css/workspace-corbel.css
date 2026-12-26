@@ -1094,3 +1094,7 @@ p.ws-callout{display:block}
 
 /* Saved texts in the lead Text box */
 .ws-sms-templates{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+
+/* Follow-ups card on the lead */
+.ws-fu-run{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--cb-line)}.ws-fu-run small{display:block;font-size:11.5px}
+.ws-fu-add{display:flex;gap:6px;margin-top:8px}.ws-fu-add select{flex:1;min-width:0}

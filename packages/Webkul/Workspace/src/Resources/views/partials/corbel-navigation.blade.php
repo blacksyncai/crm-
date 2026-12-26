@@ -10,6 +10,7 @@
         ['Conversations', route('admin.workspace.conversations.index'), 'chat', $is('admin.workspace.conversations.*'), 'workspace', false],
         ...(config('workspace.real_estate.enabled') ? [['Real Estate', route('admin.workspace.real_estate.index'), 'globe', $is('admin.workspace.real_estate.*'), 'workspace.real_estate', false]] : []),
         ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace', true],
+        ['Follow-ups', route('admin.workspace.sequences.index'), 'bolt', $is('admin.workspace.sequences.*'), 'workspace', false],
         ['Dialer', route('admin.workspace.parallel.index'), 'phone', $is('admin.workspace.parallel.*'), 'workspace.edit', true],
         ['Customers', route('admin.workspace.customers.index'), 'users', $is('admin.workspace.customers.*'), 'workspace', false],
         ['Calendar', route('admin.workspace.calendar.index'), 'calendar', $is('admin.workspace.calendar.*'), 'workspace', false],

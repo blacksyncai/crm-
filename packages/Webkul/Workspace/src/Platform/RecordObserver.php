@@ -23,9 +23,13 @@ class RecordObserver
             DB::table('workspace_stage_history')->insert(['lead_id' => $lead->id, 'previous_stage_id' => $lead->getRawOriginal('lead_pipeline_stage_id'), 'new_stage_id' => $lead->lead_pipeline_stage_id, 'user_id' => auth()->guard('user')->id(), 'actor' => auth()->guard('user')->check() ? 'human' : 'integration', 'entered_at' => now(), 'seconds_in_previous_stage' => $last ? max(0, now()->timestamp - Carbon::parse($last->entered_at)->timestamp) : null]);
             AttributionService::audit('opportunity.stage_changed', 'lead', $lead->id, ['from' => $lead->getRawOriginal('lead_pipeline_stage_id'), 'to' => $lead->lead_pipeline_stage_id]);
             rescue(fn () => app(PipelineRules::class)->apply($lead), report: true);
+            rescue(fn () => app(Sequences::class)->onStage($lead->fresh()), report: true);
         });
         // A deal created straight into a stage (a booking, an import, an AI call) follows that stage's move rule too.
-        LeadProxy::modelClass()::created(fn ($lead) => rescue(fn () => app(PipelineRules::class)->apply($lead), report: true));
+        LeadProxy::modelClass()::created(function ($lead) {
+            rescue(fn () => app(PipelineRules::class)->apply($lead), report: true);
+            rescue(fn () => app(Sequences::class)->onStage($lead->fresh()), report: true);
+        });
         ActivityProxy::modelClass()::saved(function ($activity) {
             if (! $activity->is_done || ! in_array($activity->type, ['call', 'meeting'])) {
                 return;

@@ -35,6 +35,7 @@ use Webkul\Workspace\Http\Controllers\PreferencesController;
 use Webkul\Workspace\Http\Controllers\RealEstateController;
 use Webkul\Workspace\Http\Controllers\ReportController;
 use Webkul\Workspace\Http\Controllers\SearchController;
+use Webkul\Workspace\Http\Controllers\SequenceController;
 use Webkul\Workspace\Http\Controllers\Settings\ApiKeysController;
 use Webkul\Workspace\Http\Controllers\Settings\GoogleDriveController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
@@ -61,6 +62,15 @@ Route::get('parallel-dialer/{id}', [ParallelDialerController::class, 'show'])->w
 Route::delete('parallel-dialer/{id}', [ParallelDialerController::class, 'stop'])->whereNumber('id')->name('admin.workspace.parallel.stop');
 
 Route::get('pipelines', [PipelineController::class, 'index'])->name('admin.workspace.pipelines.index');
+Route::controller(SequenceController::class)->prefix('follow-ups')->group(function () {
+    Route::get('/', 'index')->name('admin.workspace.sequences.index');
+    Route::post('/', 'save')->name('admin.workspace.sequences.store');
+    Route::put('{id}', 'save')->whereNumber('id')->name('admin.workspace.sequences.update');
+    Route::post('{id}/status', 'status')->whereNumber('id')->name('admin.workspace.sequences.status');
+    Route::delete('{id}', 'destroy')->whereNumber('id')->name('admin.workspace.sequences.delete');
+    Route::post('leads/{organizationId}', 'enroll')->whereNumber('organizationId')->middleware('throttle:60,1')->name('admin.workspace.sequences.enroll');
+    Route::post('runs/{runId}/stop', 'stop')->whereNumber('runId')->name('admin.workspace.sequences.stop');
+});
 Route::post('pipelines', [PipelineController::class, 'save'])->name('admin.workspace.pipelines.store');
 Route::put('pipelines/{id}', [PipelineController::class, 'save'])->whereNumber('id')->name('admin.workspace.pipelines.update');
 Route::post('pipelines/rules', [PipelineController::class, 'storeRule'])->name('admin.workspace.pipelines.rules.store');

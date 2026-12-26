@@ -7,7 +7,7 @@ return [
         'key' => 'workspace',
         'name' => 'workspace::app.acl.title',
         'route' => [
-            'admin.workspace.tasks.index',
+            'admin.workspace.tasks.index', 'admin.workspace.sequences.index',
             'admin.workspace.tasks.board',
             'admin.workspace.tasks.clients',
             'admin.workspace.calendar.index', 'admin.workspace.calendar.connect', 'admin.workspace.calendar.sync', 'admin.workspace.calendar.select', 'admin.workspace.calendar.availability',
@@ -55,6 +55,7 @@ return [
         'key' => 'workspace.edit',
         'name' => 'workspace::app.acl.edit',
         'route' => [
+            'admin.workspace.sequences.store', 'admin.workspace.sequences.update', 'admin.workspace.sequences.status', 'admin.workspace.sequences.delete', 'admin.workspace.sequences.enroll', 'admin.workspace.sequences.stop',
             'admin.workspace.parallel.ponds.save', 'admin.workspace.parallel.csv.template', 'admin.workspace.parallel.csv.upload', 'admin.workspace.parallel.csv.preview', 'admin.workspace.parallel.csv.commit', 'admin.workspace.parallel.csv.progress',
             'admin.workspace.parallel.index', 'admin.workspace.parallel.store', 'admin.workspace.parallel.show', 'admin.workspace.parallel.stop',
             'admin.workspace.documents.upload', 'admin.workspace.industries.store', 'admin.workspace.industries.update', 'admin.workspace.industries.bulk', 'admin.workspace.industries.classify',
