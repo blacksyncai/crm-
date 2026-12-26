@@ -667,7 +667,32 @@
         ws.toast(config.messages.bulkResult.replace('__DONE__', completed).replace('__FAILED__', failed), failed > 0);
     });
 
-    /* ---------- Smart views ---------- */
+    /* ---------- Intelligent Lists and pipeline navigation ---------- */
+    document.addEventListener('click', (event) => {
+        const picker = document.querySelector('[data-pipeline-picker]');
+        if (picker && !picker.contains(event.target)) picker.open = false;
+    });
+    document.addEventListener('keydown', (event) => {
+        const picker = document.querySelector('[data-pipeline-picker][open]');
+        if (picker && event.key === 'Escape') {
+            picker.open = false;
+            picker.querySelector('summary').focus();
+        }
+    });
+    document.querySelector('[data-copy-filters]')?.addEventListener('click', async () => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('view');
+        url.searchParams.delete('page');
+        const pipeline = document.querySelector('.ws-toolbar input[name=pipeline]');
+        if (pipeline) url.searchParams.set('pipeline', pipeline.value);
+        try {
+            await navigator.clipboard.writeText(url.href);
+            ws.toast('Filter link copied');
+        } catch {
+            window.prompt('Copy this filter link', url.href);
+        }
+    });
+
     document.addEventListener('submit', async function (event) {
         const form = event.target.closest('form[data-ws-smart-view]');
 
@@ -676,12 +701,15 @@
         event.preventDefault();
 
         const params = new URLSearchParams(window.location.search);
+        if (form.dataset.wsSmartView === 'opportunities') {
+            params.set('pipeline', document.querySelector('.ws-toolbar input[name=pipeline]').value);
+        }
         const filters = {};
 
         params.forEach(function (value, key) {
-            const clean = key.replace(/\[\]$/, '');
+            const clean = key.replace(/\[\d*\]$/, '');
 
-            if (key.endsWith('[]')) {
+            if (/\[\d*\]$/.test(key)) {
                 filters[clean] = (filters[clean] || []).concat(value);
             } else {
                 filters[clean] = value;

@@ -103,7 +103,7 @@ class LeadController extends Controller
             'statusMap' => $this->leadStatusRepository->statusMap($ids),
             'pipelineStats' => $this->pipelineStats($ids),
             'lastActivity' => $this->lastActivity($ids),
-            'filters' => request()->only(['q', 'status', 'owner', 'tag', 'industry', 'channel', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle']),
+            'filters' => request()->only(['focus', 'match', 'q', 'status', 'owner', 'tag', 'industry', 'channel', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle']),
             'labelOptions' => DB::table('workspace_lead_labels')->whereIn('organization_id', $this->scopeOwned($this->organizationRepository->getModel()->newQuery())->select('id'))->distinct()->orderBy('label')->pluck('label'),
             'tagsByOrganization' => DB::table('workspace_lead_labels')->whereIn('organization_id', $ids)->get()->groupBy('organization_id'),
             'sort' => $sort,
@@ -482,33 +482,54 @@ class LeadController extends Controller
             });
         }
 
+        $focus = request('focus');
+        if ($focus === 'untouched') {
+            $query->where('organizations.created_at', '<=', now()->subDay())
+                ->whereNotExists(function ($profile) {
+                    $profile->selectRaw('1')->from('workspace_lead_profiles')
+                        ->whereColumn('organization_id', 'organizations.id')->whereNotNull('last_contact_at');
+                });
+        } elseif (in_array($focus, ['due', 'hot'], true)) {
+            $query->whereExists(function ($profile) use ($focus) {
+                $profile->selectRaw('1')->from('workspace_lead_profiles')->whereColumn('organization_id', 'organizations.id');
+                if ($focus === 'due') {
+                    $profile->where('next_follow_up_at', '<=', now());
+                } else {
+                    $profile->where('lead_score', '>=', 80);
+                }
+            });
+        }
+
         $advanced = request()->validate(['source' => 'nullable|array|max:30', 'source.*' => 'integer|exists:workspace_acquisition_sources,id', 'acquired_from' => 'nullable|date_format:Y-m-d', 'acquired_to' => 'nullable|date_format:Y-m-d', 'contacted_before' => 'nullable|date_format:Y-m-d', 'followup_before' => 'nullable|date_format:Y-m-d', 'score_min' => 'nullable|integer|min:0|max:100', 'product_interest' => 'nullable|string|max:120', 'lifecycle' => 'nullable|string|max:40']);
         if (array_filter($advanced, fn ($v) => $v !== null && $v !== '' && $v !== [])) {
             $query->whereExists(function ($p) use ($advanced) {
                 $p->selectRaw('1')->from('workspace_lead_profiles')->whereColumn('organization_id', 'organizations.id');
-                if (! empty($advanced['source'])) {
-                    $p->whereIn('original_source_id', $advanced['source']);
-                }
-                if (! empty($advanced['acquired_from'])) {
-                    $p->where('acquired_at', '>=', $advanced['acquired_from'].' 00:00:00');
-                }
-                if (! empty($advanced['acquired_to'])) {
-                    $p->where('acquired_at', '<=', $advanced['acquired_to'].' 23:59:59');
-                }
-                if (! empty($advanced['contacted_before'])) {
-                    $p->where('last_contact_at', '<=', $advanced['contacted_before'].' 23:59:59');
-                }
-                if (! empty($advanced['followup_before'])) {
-                    $p->where('next_follow_up_at', '<=', $advanced['followup_before'].' 23:59:59');
-                }
-                if (isset($advanced['score_min']) && $advanced['score_min'] !== '') {
-                    $p->where('lead_score', '>=', (int) $advanced['score_min']);
-                }
-                foreach (['product_interest', 'lifecycle'] as $field) {
-                    if (! empty($advanced[$field])) {
-                        $p->where($field, $advanced[$field]);
+                $p->where(function ($rules) use ($advanced) {
+                    $boolean = request('match') === 'any' ? 'or' : 'and';
+                    if (! empty($advanced['source'])) {
+                        $rules->whereIn('original_source_id', $advanced['source'], $boolean);
                     }
-                }
+                    if (! empty($advanced['acquired_from'])) {
+                        $rules->where('acquired_at', '>=', $advanced['acquired_from'].' 00:00:00', $boolean);
+                    }
+                    if (! empty($advanced['acquired_to'])) {
+                        $rules->where('acquired_at', '<=', $advanced['acquired_to'].' 23:59:59', $boolean);
+                    }
+                    if (! empty($advanced['contacted_before'])) {
+                        $rules->where('last_contact_at', '<=', $advanced['contacted_before'].' 23:59:59', $boolean);
+                    }
+                    if (! empty($advanced['followup_before'])) {
+                        $rules->where('next_follow_up_at', '<=', $advanced['followup_before'].' 23:59:59', $boolean);
+                    }
+                    if (isset($advanced['score_min']) && $advanced['score_min'] !== '') {
+                        $rules->where('lead_score', '>=', (int) $advanced['score_min'], $boolean);
+                    }
+                    foreach (['product_interest', 'lifecycle'] as $field) {
+                        if (! empty($advanced[$field])) {
+                            $rules->where($field, '=', $advanced[$field], $boolean);
+                        }
+                    }
+                });
             });
         }
         $status = request('status');

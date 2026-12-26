@@ -110,6 +110,8 @@ class OnboardingController extends Controller
             'industry' => ['required', Rule::in(array_keys($industries))],
             'custom_industry' => 'nullable|required_if:industry,other|string|max:100',
             'team_size' => ['required', Rule::in(['1', '2-5', '6-10', '11+'])],
+            'tools' => 'nullable|array|max:6',
+            'tools.*' => ['string', Rule::in(['Google Calendar', 'Gmail', 'Outlook', 'Calendly', 'Another CRM', 'CSV / spreadsheet'])],
             'goal' => ['required', Rule::in(['outbound', 'inbound', 'both'])],
         ]);
         if ($data['industry'] !== 'other') {

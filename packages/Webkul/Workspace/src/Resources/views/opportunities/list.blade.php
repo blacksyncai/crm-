@@ -14,22 +14,19 @@
 @section('content')
     <div class="ws-page-head">
         <div class="ws-page-title-row">
-            <h1 class="ws-page-title">@lang('workspace::app.opportunities.list-title')</h1>
+            <h1 class="ws-page-title">Opportunities</h1>
             <div class="ws-page-actions">
-                @if(bouncer()->hasPermission('workspace.edit') || bouncer()->hasPermission('workspace.settings'))
+                @if(bouncer()->hasPermission('workspace.edit'))
                 <details class="ws-menu"><summary class="ws-btn is-sm">More</summary><div class="ws-menu-list is-right" style="display:block;min-width:220px">
                     @if(bouncer()->hasPermission('workspace.edit'))<a class="ws-menu-item" href="{{ route('admin.workspace.parallel.index', ['source' => 'csv', 'pipeline' => $pipeline->id]) }}">Upload leads CSV</a><a class="ws-menu-item" href="{{ route('admin.workspace.parallel.index', ['pipeline' => $pipeline->id]) }}">Call this pipeline</a>@endif
-                    @if(bouncer()->hasPermission('workspace.settings'))<a class="ws-menu-item" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Edit stages</a><a class="ws-menu-item" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">New pipeline</a>@endif
                 </div></details>
-                @endif
-                @if (bouncer()->hasPermission('workspace.smart_views'))
-                    <button type="button" class="ws-btn is-sm" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
                 @endif
             </div>
         </div>
         @include('workspace::leads._views')
     </div>
 
+    @include('workspace::partials.intelligent-lists', ['entity'=>'opportunities'])
     @include('workspace::opportunities._filters', ['withStage' => true, 'keep' => array_filter(['sort' => request('sort'), 'direction' => request('direction')])])
 
     <div class="ws-summary">

@@ -9,6 +9,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 * [feature] Integrations page shows each app's real logo, with separate Google Calendar, Cal.com, Calendly, Texting and Payments cards.
 * [feature] Inbox has bold Email, Calls, Texts and Missed tabs across the top, with unread and today counts.
 * [fix] The floating Jarvis bar steps aside while a popup window is open, so it can't cover the popup's buttons on phones.
+* [feature] Switch pipelines from Opportunities, save Intelligent Lists with profile filters, and review a guided workspace setup with Jarvis.
+
+* [feature] Browse synced meetings in Month view and select a date to open its daily schedule.
 * [feature] Move a deal to any stage of any pipeline from the lead's page ("Move to" under each deal). Stage history, audit, follow-up triggers and move rules all run as for a board move.
 * [fix] Follow-ups can't be turned on while their text steps have no texting connected, or their email steps no mailbox; the page says what to connect instead of every lead silently stopping at the first step.
 * [fix] New workspaces: the stock "Default Pipeline" is removed when the workspace gets its own industry pipeline (only if it has no deals), and an empty pipeline shows its open stages with an "Add your first deal" prompt instead of folding every stage into a bar.

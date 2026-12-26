@@ -18,9 +18,6 @@
         <div class="ws-page-title-row">
             <h1 class="ws-page-title">{{ $smartView?->name ?? trans('workspace::app.contacts.title') }}</h1>
             <div class="ws-page-actions">
-                @if (bouncer()->hasPermission('workspace.smart_views'))
-                    <button type="button" class="ws-btn is-sm" data-ws-open="ws-save-view">@include('workspace::partials.icon', ['name' => 'pin', 'size' => 14]) @lang('workspace::app.leads.save-as')</button>
-                @endif
                 @if (bouncer()->hasPermission('contacts.persons.create'))
                     <a class="ws-btn is-primary is-sm" href="{{ route('admin.contacts.persons.create') }}">@include('workspace::partials.icon', ['name' => 'plus', 'size' => 14]) @lang('workspace::app.contacts.new')</a>
                 @endif
@@ -28,6 +25,7 @@
         </div>
     </div>
 
+    @include('workspace::partials.intelligent-lists', ['entity'=>'contacts'])
     <form method="GET" class="ws-toolbar" data-ws-autosubmit>
 <select class="ws-select" name="industry" aria-label="Industry"><option value="">All industries</option><option value="unclassified" @selected(request('industry')==='unclassified')>Unclassified</option>@foreach($industries as $item)<option value="{{ $item->id }}" @selected(request('industry')==$item->id)>{{ $item->name }}</option>@endforeach</select>
         @if (request('view'))<input type="hidden" name="view" value="{{ request('view') }}">@endif

@@ -135,12 +135,13 @@
                     <button type="button" class="ws-btn is-sm" data-view="agenda" role="tab">Agenda</button>
                     <button type="button" class="ws-btn is-sm" data-view="day" role="tab">Day</button>
                     <button type="button" class="ws-btn is-sm" data-view="week" role="tab">Week</button>
+                    <button type="button" class="ws-btn is-sm" data-view="month" role="tab">Month</button>
                 </div>
                 <div class="ws-cal-nav" data-ws-cal-nav hidden>
                     <button type="button" class="ws-btn is-sm is-icon" data-step="-1" aria-label="Previous">‹</button>
                     <button type="button" class="ws-btn is-sm" data-step="0">Today</button>
                     <button type="button" class="ws-btn is-sm is-icon" data-step="1" aria-label="Next">›</button>
-                    <strong class="ws-cal-range" data-ws-cal-range></strong>
+                    <strong class="ws-cal-range" aria-live="polite" data-ws-cal-range></strong>
                 </div>
                 <label class="ws-cal-past"><input type="checkbox" data-ws-cal-past> Show past</label>
             </div>
@@ -194,6 +195,7 @@
                 <div class="ws-empty" data-ws-cal-none hidden><h2>Nothing scheduled</h2><p>No meetings in this range.</p></div>
             </div>
 
+            <div class="ws-cal-month" hidden></div>
             <div class="ws-cal-week" data-ws-cal-week hidden></div>
         @endif
     </div>
@@ -323,6 +325,34 @@
         .ws-cal-check input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
         .ws-cal-more { margin: 4px 0 8px; }
         .ws-cal-more summary { cursor: pointer; color: var(--ws-link); font-weight: 600; font-size: 13px; padding: 6px 0; }
+        .ws-cal [hidden] { display: none !important; }
+        .ws-cal-month {
+            display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px;
+            background: var(--ws-border); border: 1px solid var(--ws-border); border-radius: 16px; overflow: hidden;
+        }
+        .ws-cal-month > * { background: var(--ws-surface); padding: 8px; }
+        .ws-cal-month > strong { text-align: center; color: var(--ws-muted); font-size: 12px; }
+        .ws-cal-cell {
+            display: flex; flex-direction: column; gap: 4px; min-height: 112px; min-width: 0;
+            color: inherit; font: inherit; font-size: 13px; text-align: start; border: none; cursor: pointer;
+        }
+        .ws-cal-cell:hover, .ws-cal-cell:focus-visible { box-shadow: inset 0 0 0 2px var(--ws-accent); }
+        .ws-cal-cell.is-outside { color: var(--ws-muted); background: color-mix(in srgb, var(--ws-surface) 86%, transparent); }
+        .ws-cal-cell b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; }
+        .ws-cal-cell[aria-current] b { background: var(--ws-accent); color: white; }
+        .ws-cal-chip {
+            overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 5px;
+            color: var(--ws-link); background: color-mix(in srgb, currentColor 10%, transparent);
+            padding: 3px 5px; font-size: 12px; font-weight: 600;
+        }
+        .ws-cal-count { display: none; }
+        @media (max-width: 900px) {
+            .ws-cal-month > * { padding: 5px 0; }
+            .ws-cal-cell { min-height: 66px; align-items: center; }
+            .ws-cal-chip, .ws-cal-more { display: none; }
+            .ws-cal-count { display: block; font-size: 12px; color: var(--ws-link); }
+            .ws-cal-count::before { content: "• "; }
+        }
         .ws-cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
         .ws-cal-week-col { background: var(--ws-surface); border: 1px solid var(--ws-border); border-radius: 12px; padding: 8px; min-height: 180px; min-width: 0; }
         .ws-cal-week-col.is-today { border-color: var(--ws-accent); }
@@ -367,17 +397,76 @@
             const state = { view: localStorage.getItem('ws-cal-view') || (window.innerWidth < 700 ? 'agenda' : 'agenda'), anchor: parse(todayKey) };
             const pastBox = root.querySelector('[data-ws-cal-past]');
 
+            const month = root.querySelector('.ws-cal-month');
+            const byDate = new Map(days.map(day => [day.dataset.day, day]));
+
+            function renderMonth(range) {
+                const first = new Date(state.anchor);
+                first.setDate(1);
+                range.textContent = first.toLocaleDateString([], { month: 'long', year: 'numeric' });
+                const date = new Date(first);
+                date.setDate(1 - (first.getDay() + 6) % 7);
+                month.replaceChildren();
+
+                function add(parent, tag, text, className = '') {
+                    const node = document.createElement(tag);
+                    node.textContent = text;
+                    node.className = className;
+                    parent.append(node);
+                    return node;
+                }
+
+                for (let i = 0; i < 7; i++) {
+                    const weekday = new Date(date);
+                    weekday.setDate(date.getDate() + i);
+                    add(month, 'strong', weekday.toLocaleDateString([], { weekday: 'short' }));
+                }
+
+                do {
+                    const key = keyOf(date);
+                    const events = byDate.get(key)?.querySelectorAll('.ws-cal-event') || [];
+                    const cell = add(month, 'button', '', 'ws-cal-cell');
+                    cell.type = 'button';
+                    cell.dataset.date = key;
+                    cell.classList.toggle('is-outside', date.getMonth() !== first.getMonth());
+                    if (key === todayKey) cell.setAttribute('aria-current', 'date');
+                    const label = date.toLocaleDateString([], { dateStyle: 'full' });
+                    cell.setAttribute('aria-label', label + ', ' + events.length + (events.length === 1 ? ' meeting' : ' meetings'));
+                    add(cell, 'b', date.getDate());
+                    for (const event of Array.from(events).slice(0, 2)) {
+                        const time = event.querySelector('.ws-cal-when strong').textContent;
+                        const title = event.querySelector('.ws-cal-title').textContent;
+                        add(cell, 'span', time + ' · ' + title, 'ws-cal-chip').title = time + ' · ' + title;
+                    }
+                    if (events.length > 2) add(cell, 'small', '+' + (events.length - 2) + ' more', 'ws-cal-more');
+                    if (events.length) add(cell, 'span', events.length, 'ws-cal-count');
+                    date.setDate(date.getDate() + 1);
+                } while (date.getMonth() === first.getMonth() || date.getDay() !== 1);
+            }
+
+            month.addEventListener('click', (e) => {
+                const cell = e.target.closest('[data-date]');
+                if (! cell) return;
+                state.anchor = parse(cell.dataset.date);
+                const dayTab = root.querySelector('[data-view="day"]');
+                dayTab.click();
+                dayTab.focus();
+            });
+
             function render() {
                 root.querySelectorAll('[data-ws-cal-views] [data-view]').forEach((b) => { const on = b.dataset.view === state.view; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on); });
                 nav.hidden = state.view === 'agenda';
                 pastBox.closest('label').hidden = state.view !== 'agenda';
                 week.hidden = state.view !== 'week';
-                agenda.hidden = state.view === 'week';
+                month.hidden = state.view !== 'month';
+                agenda.hidden = ! week.hidden || ! month.hidden;
                 week.innerHTML = '';
                 days.forEach((d) => { d.style.display = ''; });
                 none.hidden = true;
                 const range = root.querySelector('[data-ws-cal-range]');
-                if (state.view === 'day') {
+                if (state.view === 'month') {
+                    renderMonth(range);
+                } else if (state.view === 'day') {
                     const key = keyOf(state.anchor);
                     let shown = 0;
                     days.forEach((d) => { const on = d.dataset.day === key; d.style.display = on ? 'block' : 'none'; shown += on ? 1 : 0; });
@@ -410,7 +499,13 @@
                 const b = e.target.closest('[data-step]');
                 if (! b) return;
                 const step = Number(b.dataset.step) * (state.view === 'week' ? 7 : 1);
-                if (step === 0) state.anchor = parse(todayKey); else state.anchor.setDate(state.anchor.getDate() + step);
+                if (step === 0) {
+                    state.anchor = parse(todayKey);
+                } else if (state.view === 'month') {
+                    state.anchor.setMonth(state.anchor.getMonth() + step, 1);
+                } else {
+                    state.anchor.setDate(state.anchor.getDate() + step);
+                }
                 render();
             });
             pastBox?.addEventListener('change', () => { root.classList.toggle('show-past', pastBox.checked); render(); });

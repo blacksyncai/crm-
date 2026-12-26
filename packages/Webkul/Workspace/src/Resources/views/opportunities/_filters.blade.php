@@ -7,15 +7,7 @@
         @endforeach
     @endif
 
-    <label class="ws-filter-chip">
-        @include('workspace::partials.icon', ['name' => 'trophy', 'size' => 14])
-        <select name="pipeline">
-            @foreach ($pipelines as $option)
-                <option value="{{ $option->id }}" @selected($option->id === $pipeline->id)>{{ $option->name }}</option>
-            @endforeach
-        </select>
-    </label>
-
+    <input type="hidden" name="pipeline" value="{{ $pipeline->id }}">
     <label class="ws-filter-chip">
         @include('workspace::partials.icon', ['name' => 'calendar', 'size' => 14])
         <span class="ws-muted">@lang('workspace::app.opportunities.close-date'):</span>
