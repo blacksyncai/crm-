@@ -28,7 +28,7 @@ it('connects Cal.com with a key and brings bookings in as leads, meetings and di
     $admin = getDefaultAdmin();
     $this->actingAs($admin, 'user');
 
-    $this->get(route('admin.workspace.mailboxes.index'))->assertOk()->assertSee('Connect Cal.com');
+    $this->get(route('admin.workspace.calendar_apps.index'))->assertOk()->assertSee('Open Cal.com');
     $this->post(route('admin.workspace.calcom.connect'), ['api_key' => 'cal_live_testkey123', 'stage_id' => $stage->id])->assertRedirect()->assertSessionHas('success');
 
     $connection = CalComController::mine($admin->id);

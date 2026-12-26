@@ -18,9 +18,13 @@
                 @foreach ($cards as $card)
                     <a class="ws-hub-card {{ $card['on'] ? 'is-on' : '' }}" href="{{ $card['route'] }}" data-hub="{{ $card['key'] }}">
                         <span class="ws-hub-top">
-                            <strong>{{ $card['name'] }}</strong>
+                            <span class="ws-hub-logos">
+                                @include('workspace::partials.app-logo', ['app' => $card['logo'] ?? null, 'icon' => $card['icon'] ?? 'plug', 'size' => 40])
+                                @if (! empty($card['logo2']))@include('workspace::partials.app-logo', ['app' => $card['logo2'], 'size' => 40])@endif
+                            </span>
                             <span class="ws-hub-pill">{{ $card['status'] }}</span>
                         </span>
+                        <strong class="ws-hub-name">{{ $card['name'] }}</strong>
                         <span class="ws-hub-blurb">{{ $card['blurb'] }}</span>
                         <span class="ws-hub-cta">{{ $card['on'] ? 'Manage' : 'Set up' }} →</span>
                     </a>

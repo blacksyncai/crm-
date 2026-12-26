@@ -9,7 +9,7 @@ use Webkul\Workspace\Repositories\LeadProfileRepository;
 
 class AttributionService
 {
-    public const SOURCES = ['website' => 'Website Lead / Web3Forms', 'ai_outbound' => 'BlackSync AI Outbound', 'ai_inbound' => 'BlackSync AI Inbound', 'cal_com' => 'Cal.com Self-Booked', 'registration' => 'BlackSync.si Registration', 'trial' => 'BlackSync.si Trial', 'manual' => 'Admin / Manual Entry', 'pipeline' => 'Pipeline Creation', 'csv' => 'CSV Import', 'google_drive' => 'Google Drive / Sheets', 'legacy_import' => 'Legacy CRM Import', 'email' => 'Email Outreach', 'referral' => 'Referral', 'partner' => 'Partner', 'api' => 'API / Webhook', 'unknown' => 'Unknown'];
+    public const SOURCES = ['website' => 'Website Lead / Web3Forms', 'ai_outbound' => 'BlackSync AI Outbound', 'ai_inbound' => 'BlackSync AI Inbound', 'cal_com' => 'Cal.com Self-Booked', 'calendly' => 'Calendly Self-Booked', 'registration' => 'BlackSync.si Registration', 'trial' => 'BlackSync.si Trial', 'manual' => 'Admin / Manual Entry', 'pipeline' => 'Pipeline Creation', 'csv' => 'CSV Import', 'google_drive' => 'Google Drive / Sheets', 'legacy_import' => 'Legacy CRM Import', 'email' => 'Email Outreach', 'referral' => 'Referral', 'partner' => 'Partner', 'api' => 'API / Webhook', 'unknown' => 'Unknown'];
 
     public function seed(): void
     {
@@ -22,7 +22,9 @@ class AttributionService
     {
         DB::transaction(function () use ($organizationId, $sourceCode, $eventKey, $type, $metadata, $at) {
             DB::table('organizations')->where('id', $organizationId)->lockForUpdate()->firstOrFail();
-            $source = app(AcquisitionSourceRepository::class)->getModel()->newQuery()->where('code', $sourceCode)->firstOrFail();
+            $source = isset(self::SOURCES[$sourceCode])
+                ? app(AcquisitionSourceRepository::class)->getModel()->newQuery()->firstOrCreate(['code' => $sourceCode], ['label' => self::SOURCES[$sourceCode]])
+                : app(AcquisitionSourceRepository::class)->getModel()->newQuery()->where('code', $sourceCode)->firstOrFail();
             $events = app(AttributionRepository::class)->getModel()->newQuery();
             if ((clone $events)->where('event_key', $eventKey)->exists()) {
                 return;

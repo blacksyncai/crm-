@@ -23,6 +23,7 @@
                 <a href="{{ route('admin.workspace.settings.team.index') }}" class="{{ $link('admin.workspace.settings.team.*') }}">@lang('workspace::app.settings.tabs.team')</a>
             @endif
             <a href="{{ route('admin.workspace.mailboxes.index') }}" class="{{ $link('admin.workspace.mailboxes.*') }}">Email & calling</a>
+            <a href="{{ route('admin.workspace.calendar_apps.index') }}" class="{{ $link('admin.workspace.calendar_apps.*') }}">Calendar & booking</a>
             @if ($canSettings)
                 <a href="{{ route('admin.workspace.phone_numbers.index') }}" class="{{ $link('admin.workspace.phone_numbers.*') }}">Phone numbers</a>
                 <a href="{{ route('admin.workspace.texting.index') }}" class="{{ $link('admin.workspace.texting.*') }}">Texting (SMS)</a>

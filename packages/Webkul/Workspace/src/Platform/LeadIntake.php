@@ -18,7 +18,7 @@ class LeadIntake
     {
         $p = $event->payload;
         $config = $connection->data ?? [];
-        $cal = $connection->provider === 'cal_com';
+        $cal = in_array($connection->provider, ['cal_com', 'calendly'], true);
         $native = $connection->provider === 'blacksync';
         $data = $cal ? ['name' => $p['payload']['attendees'][0]['name'], 'email' => $p['payload']['attendees'][0]['email'], 'company' => $p['payload']['responses']['company']['value'] ?? null, 'message' => $p['payload']['title'] ?? 'Discovery booking', 'landing_page' => null] : $p;
         $email = ContactIdentity::email($data['email'] ?? null);
@@ -62,7 +62,7 @@ class LeadIntake
         if (! $person) {
             $person = app(PersonRepository::class)->create(['entity_type' => 'persons', 'name' => $data['name'] ?? $email ?? $phone, 'organization_id' => $organization->id, 'user_id' => $owner, 'emails' => $email ? [['value' => $email, 'label' => 'work']] : [], 'contact_numbers' => $phone ? [['value' => $phone, 'label' => 'work']] : []]);
         }
-        $source = $cal ? 'cal_com' : ($native ? (($data['call_type'] ?? '') === 'inbound' ? 'ai_inbound' : 'ai_outbound') : 'website');
+        $source = $cal ? $connection->provider : ($native ? (($data['call_type'] ?? '') === 'inbound' ? 'ai_inbound' : 'ai_outbound') : 'website');
         $eventKey = 'ingest:'.$event->id;
         app(AttributionService::class)->touch($organization->id, $source, $eventKey, $event->event_type, collect($data)->only(['campaign', 'agent', 'landing_page', 'referring_url', 'utm_source', 'utm_medium', 'utm_campaign', 'form_name', 'product_interest'])->all(), $event->received_at);
         $profile = app(LeadProfileRepository::class)->getModel()->newQuery()->where('organization_id', $organization->id)->firstOrFail();
@@ -125,19 +125,19 @@ class LeadIntake
         $meeting = $link ? app(ActivityRepository::class)->find($link->activity_id) : null;
         if ($event->event_type === 'BOOKING_CANCELLED') {
             if ($meeting) {
-                $meeting->update(['is_done' => 1, 'comment' => 'Cancelled in Cal.com. '.$p['uid']]);
+                $meeting->update(['is_done' => 1, 'comment' => 'Cancelled in '.($connection->provider === 'calendly' ? 'Calendly' : 'Cal.com').'. '.$p['uid']]);
             }
 
             return;
         }
-        $values = ['type' => 'meeting', 'title' => mb_substr($p['title'] ?? 'Discovery call', 0, 255), 'comment' => 'Cal.com '.$p['uid'].' · '.($p['location'] ?? ''), 'user_id' => $connection->user_id, 'schedule_from' => Carbon::parse($p['startTime']), 'schedule_to' => Carbon::parse($p['endTime']), 'is_done' => 0];
+        $values = ['type' => 'meeting', 'title' => mb_substr($p['title'] ?? 'Discovery call', 0, 255), 'comment' => ($connection->provider === 'calendly' ? 'Calendly ' : 'Cal.com ').$p['uid'].' · '.($p['location'] ?? ''), 'user_id' => $connection->user_id, 'schedule_from' => Carbon::parse($p['startTime']), 'schedule_to' => Carbon::parse($p['endTime']), 'is_done' => 0];
         if ($meeting) {
             $meeting->update($values);
         } else {
             $meeting = app(ActivityRepository::class)->create($values);
             $meeting->persons()->attach($person->id);
             DB::table('workspace_organization_activities')->insertOrIgnore(['organization_id' => $organization->id, 'activity_id' => $meeting->id]);
-            DB::table('workspace_task_triggers')->insert(['trigger_key' => $key, 'activity_id' => $meeting->id, 'source_type' => 'cal_com', 'source_id' => $p['uid'], 'created_at' => now()]);
+            DB::table('workspace_task_triggers')->insert(['trigger_key' => $key, 'activity_id' => $meeting->id, 'source_type' => $connection->provider, 'source_id' => $p['uid'], 'created_at' => now()]);
         }
         // Cal.com already owns the provider calendar event. Never create a second Google event here.
     }

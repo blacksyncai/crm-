@@ -20,6 +20,7 @@
         <p class="ws-muted" style="margin: 4px 0 0;">Every call, voicemail, text and email in one place: open a row for the recording, AI summary and transcript.</p>
     </div>
 
+    @include('workspace::partials.comms-switch', ['active' => in_array($channel, ['calls', 'texts', 'missed'], true) ? $channel : null])
     @include('workspace::conversations._channels', ['channel' => $channel, 'counts' => $counts])
 
     <form method="GET" class="ws-toolbar" data-ws-autosubmit>

@@ -4,6 +4,11 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Calendar & booking settings page: connect Google Calendar, Cal.com or Calendly with real app logos and numbered, paste-and-go steps. Calendly bookings come in as leads and meetings like Cal.com ones, and cancellations close the meeting.
+* [feature] "Book a meeting" on every lead: pick the contact, the calendar app and the meeting type, then a day and time. Cal.com books it straight from the CRM (Cal.com sends the invite); Calendly opens your booking page with their name and email filled in.
+* [feature] Integrations page shows each app's real logo, with separate Google Calendar, Cal.com, Calendly, Texting and Payments cards.
+* [feature] Inbox has bold Email, Calls, Texts and Missed tabs across the top, with unread and today counts.
+* [fix] The floating Jarvis bar steps aside while a popup window is open, so it can't cover the popup's buttons on phones.
 * [feature] Move a deal to any stage of any pipeline from the lead's page ("Move to" under each deal). Stage history, audit, follow-up triggers and move rules all run as for a board move.
 * [fix] Follow-ups can't be turned on while their text steps have no texting connected, or their email steps no mailbox; the page says what to connect instead of every lead silently stopping at the first step.
 * [fix] New workspaces: the stock "Default Pipeline" is removed when the workspace gets its own industry pipeline (only if it has no deals), and an empty pipeline shows its open stages with an "Add your first deal" prompt instead of folding every stage into a bar.

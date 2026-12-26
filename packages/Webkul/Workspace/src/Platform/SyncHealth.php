@@ -22,7 +22,7 @@ class SyncHealth
 
     protected const LABELS = [
         'mailbox' => 'Email', 'calendar' => 'Calendar', 'native' => 'BlackSync AI calls', 'billing' => 'Stripe billing', 'ingestion' => 'Form intake',
-        'google' => 'Gmail', 'microsoft' => 'Outlook', 'imap' => 'IMAP', 'cal_com' => 'Cal.com', 'website' => 'Web3Forms', 'blacksync' => 'BlackSync', 'stripe' => 'Stripe',
+        'google' => 'Gmail', 'microsoft' => 'Outlook', 'imap' => 'IMAP', 'cal_com' => 'Cal.com', 'calendly' => 'Calendly', 'website' => 'Web3Forms', 'blacksync' => 'BlackSync', 'stripe' => 'Stripe',
     ];
 
     public function rows(): array

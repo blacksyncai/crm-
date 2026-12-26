@@ -34,7 +34,7 @@ class CalComController extends Controller
         $connection->credentials = ['api_key' => trim($data['api_key'])];
         $connection->status = 'connected';
         $connection->data = array_merge($connection->data ?? [], [
-            'mode' => 'api', 'label' => 'Cal.com · '.($me['email'] ?? $me['username'] ?? $user->name), 'account_email' => $me['email'] ?? null,
+            'mode' => 'api', 'label' => 'Cal.com · '.($me['email'] ?? $me['username'] ?? $user->name), 'account_email' => $me['email'] ?? null, 'username' => $me['username'] ?? null,
             'pipeline_id' => $stage?->lead_pipeline_id, 'stage_id' => $stage?->id, 'followup_minutes' => 60, 'enabled' => true, 'last_error' => null,
         ]);
         $connection->save();

@@ -2,6 +2,7 @@
 
 namespace Webkul\Workspace\Platform;
 
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Webkul\Workspace\Models\Connection;
@@ -32,6 +33,67 @@ class CalCom
         return ['email' => $me['email'] ?? null, 'name' => $me['name'] ?? ($me['username'] ?? null), 'username' => $me['username'] ?? null];
     }
 
+    protected function http(string $key, string $version)
+    {
+        return Http::withToken($key)->withHeaders(['cal-api-version' => $version])->acceptJson()->timeout(20);
+    }
+
+    /** The person's event types, for booking from the CRM. */
+    public function eventTypes(Connection $connection): array
+    {
+        $key = $connection->credentials['api_key'] ?? null;
+        if (! $key) {
+            return [];
+        }
+        $response = $this->http($key, '2024-06-14')->get(self::API.'/event-types');
+        $types = $response->successful() ? ($response->json('data') ?? []) : [];
+        // Older accounts answer with event type groups.
+        if (isset($types['eventTypeGroups'])) {
+            $types = collect($types['eventTypeGroups'])->flatMap(fn ($g) => $g['eventTypes'] ?? [])->all();
+        }
+
+        return collect($types)->filter(fn ($t) => ! empty($t['id']) && empty($t['hidden']))->map(fn ($t) => [
+            'id' => (string) $t['id'], 'title' => $t['title'] ?? 'Meeting', 'minutes' => $t['lengthInMinutes'] ?? ($t['length'] ?? null),
+            'url' => ! empty($connection->data['username']) && ! empty($t['slug']) ? 'https://cal.com/'.$connection->data['username'].'/'.$t['slug'] : null,
+        ])->values()->all();
+    }
+
+    /** Open start times (UTC ISO) for one event type over the next days, grouped by local day. */
+    public function slots(Connection $connection, string $eventTypeId, string $timeZone, int $days = 7): array
+    {
+        $key = $connection->credentials['api_key'] ?? null;
+        if (! $key) {
+            return [];
+        }
+        $start = now($timeZone)->startOfDay();
+        $response = $this->http($key, '2024-09-04')->get(self::API.'/slots', [
+            'eventTypeId' => $eventTypeId, 'start' => $start->toDateString(), 'end' => $start->copy()->addDays($days)->toDateString(), 'timeZone' => $timeZone,
+        ]);
+        if (! $response->successful()) {
+            throw new \RuntimeException($response->status() === 401 ? 'Cal.com no longer accepts the API key. Connect it again in Settings.' : 'Cal.com answered '.$response->status().' while looking up open times.');
+        }
+
+        return collect($response->json('data') ?? [])->map(fn ($day) => collect($day)->map(fn ($slot) => is_array($slot) ? ($slot['start'] ?? null) : $slot)->filter()
+            ->filter(fn ($t) => Carbon::parse($t)->isFuture())->values()->all())->filter()->all();
+    }
+
+    /** Book a time on the person's Cal.com for a guest. Cal.com sends its usual confirmation emails. */
+    public function book(Connection $connection, string $eventTypeId, string $start, string $name, string $email, string $timeZone): array
+    {
+        $key = $connection->credentials['api_key'] ?? null;
+        abort_unless($key, 422, 'Cal.com isn\'t connected.');
+        $response = $this->http($key, '2024-08-13')->post(self::API.'/bookings', [
+            'start' => Carbon::parse($start)->utc()->toIso8601ZuluString(), 'eventTypeId' => (int) $eventTypeId,
+            'attendee' => ['name' => $name, 'email' => $email, 'timeZone' => $timeZone],
+        ]);
+        if (! $response->successful()) {
+            $message = $response->json('error.message') ?? $response->json('message');
+            throw new \RuntimeException('Cal.com couldn\'t book that time'.(is_string($message) ? ': '.$message : ' ('.$response->status().')').'.');
+        }
+
+        return $response->json('data') ?? [];
+    }
+
     /** The stage new bookings land in when none was picked: one named like "Discovery … booked". */
     public static function defaultStage(): ?object
     {
@@ -46,7 +108,7 @@ class CalCom
         if (! $key) {
             return 0;
         }
-        $response = Http::withToken($key)->withHeaders(['cal-api-version' => self::VERSION])->acceptJson()->timeout(20)
+        $response = $this->http($key, self::VERSION)
             ->get(self::API.'/bookings', ['afterStart' => now()->subDays(30)->toIso8601String(), 'take' => 100, 'sortStart' => 'desc']);
         $data = $connection->data ?? [];
         if (! $response->successful()) {

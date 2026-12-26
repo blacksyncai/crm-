@@ -43,10 +43,11 @@
             <button type="button" class="ws-btn is-sm" data-ws-compose="note">@include('workspace::partials.icon', ['name' => 'note', 'size' => 14]) Note</button>
             <button type="button" class="ws-btn is-sm" data-ws-compose="lunch">@include('workspace::partials.icon', ['name' => 'task', 'size' => 14]) Task</button>
             @include('workspace::partials.remind-me', ['remindTitle' => $organization->name, 'remindOrg' => $organization->id, 'remindPerson' => $organization->persons->first()?->id])
-            <a class="ws-btn is-sm" href="{{ route('admin.workspace.calendar.index', ['organization_id' => $organization->id]) }}" target="_top">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 14]) Meeting</a>
+            <button type="button" class="ws-btn is-sm" data-ws-open="ws-book">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 14]) Book a meeting</button>
             <div class="ws-menu">
                 <button type="button" class="ws-btn is-sm is-icon" data-ws-menu-toggle aria-label="More actions">@include('workspace::partials.icon', ['name' => 'more', 'size' => 15])</button>
                 <div class="ws-menu-list" style="right: 0; left: auto;">
+                    <a class="ws-menu-item" href="{{ route('admin.workspace.calendar.index', ['organization_id' => $organization->id]) }}" target="_top">Add meeting to CRM calendar</a>
                     <button type="button" class="ws-menu-item" data-ws-open="ws-new-ticket">Create ticket</button>
                     <button type="button" class="ws-menu-item" data-ws-open="ws-enroll">Add to workflow</button>
                     <button type="button" class="ws-menu-item" data-ws-open="ws-new-object">Add custom record</button>
@@ -67,3 +68,4 @@
         <div title="{{ $nextTask?->title }}"><b>{{ $nextTask ? $presenter::due($nextTask->schedule_from) : 'None' }}</b><span>Next task</span></div>
     </div>
 </header>
+@if ($canEdit)@include('workspace::leads._booking')@endif

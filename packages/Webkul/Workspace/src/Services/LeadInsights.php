@@ -13,7 +13,7 @@ use Webkul\Workspace\Platform\AttributionService;
  */
 class LeadInsights
 {
-    public const INBOUND = ['website', 'ai_inbound', 'cal_com', 'registration', 'trial', 'referral', 'partner'];
+    public const INBOUND = ['website', 'ai_inbound', 'cal_com', 'calendly', 'registration', 'trial', 'referral', 'partner'];
 
     public const OUTBOUND = ['ai_outbound', 'email', 'csv'];
 

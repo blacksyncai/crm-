@@ -7,6 +7,7 @@
 @section('content')
     @if(session('success'))<p class="ws-mail-flash" role="status">{{ session('success') }}</p>@endif
     @if($errors->any())<p class="ws-mail-flash is-error" role="alert">{{ $errors->first() }}</p>@endif
+    @include('workspace::partials.comms-switch', ['active' => 'email', 'unreadEmail' => $data['unread'] ?? null])
     <div id="blacksync-inbox" class="bs-mail-root">
         <noscript>
             <h1>Inbox</h1>

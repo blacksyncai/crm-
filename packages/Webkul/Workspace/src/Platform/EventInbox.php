@@ -43,11 +43,11 @@ class EventInbox
             if (! DB::table('users')->where('id', $connection->user_id)->where('status', 1)->exists()) {
                 throw new \RuntimeException('Connection owner is no longer active.');
             }
-            app(ConnectionAccess::class)->assertActive($connection, in_array($connection->provider, ['website', 'cal_com']) || ($connection->provider === 'blacksync' && ($connection->data['account_type'] ?? '') === 'internal') ? 'workspace.edit' : 'workspace');
+            app(ConnectionAccess::class)->assertActive($connection, in_array($connection->provider, ['website', 'cal_com', 'calendly']) || ($connection->provider === 'blacksync' && ($connection->data['account_type'] ?? '') === 'internal') ? 'workspace.edit' : 'workspace');
             $event->status = 'processing';
             $event->save();
             $org = match ($connection->provider) {
-                'website','cal_com' => app(LeadIntake::class)->process($connection, $event),
+                'website','cal_com','calendly' => app(LeadIntake::class)->process($connection, $event),
                 'blacksync' => app(NativeEvents::class)->process($connection, $event),
                 'stripe' => app(BillingService::class)->process($connection, $event),
                 default => throw new \RuntimeException('No verified event processor is configured for this provider.')

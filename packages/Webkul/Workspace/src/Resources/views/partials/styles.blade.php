@@ -372,6 +372,28 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-opp:last-child { border-bottom: 0; }
 .ws-opp-top { display: flex; justify-content: space-between; gap: 10px; }
 .ws-opp-bottom { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--ws-muted); }
+.ws-app-logo { flex: none; display: inline-grid; place-items: center; border-radius: 12px; background: color-mix(in srgb, var(--logo) 12%, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--logo) 18%, transparent); }
+.ws-app-logo.is-plain { background: #f2f4f7; color: #344054; box-shadow: inset 0 0 0 1px #e4e7ec; }
+.ws-app-logo.is-solid { background: var(--logo); color: #fff; font-weight: 800; letter-spacing: -.02em; box-shadow: none; }
+/* A popup window owns the screen: the floating Jarvis bar steps aside so it can't cover the popup's buttons. */
+body:has(.ws-modal-backdrop:not([hidden])) #ws-agent { visibility: hidden; }
+.ws-comms-switch { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.ws-comms-tab { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--ws-surface, #fff); border: 1px solid var(--ws-border, #e4e7ec); color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.ws-comms-tab:hover { border-color: var(--ws-border-strong, #d0d5dd); }
+.ws-comms-tab.is-active { background: #14202a; border-color: #14202a; color: #fff; }
+.ws-comms-icon { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: var(--tone-bg); color: var(--tone); }
+.ws-comms-tab.is-email { --tone: #2563eb; --tone-bg: #eaf1ff; }
+.ws-comms-tab.is-calls { --tone: #16a34a; --tone-bg: #e8f7ee; }
+.ws-comms-tab.is-texts { --tone: #9333ea; --tone-bg: #f4ebff; }
+.ws-comms-tab.is-missed { --tone: #dc2626; --tone-bg: #fdecec; }
+.ws-comms-tab.is-active .ws-comms-icon { background: rgba(255,255,255,.14); color: #fff; }
+.ws-comms-text { display: grid; min-width: 0; }
+.ws-comms-text strong { font-size: 15px; }
+.ws-comms-text small { font-size: 12px; color: var(--ws-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-comms-tab.is-active .ws-comms-text small { color: rgba(255,255,255,.7); }
+@media (max-width: 720px) { .ws-comms-switch { gap: 6px; } .ws-comms-tab { flex-direction: column; gap: 6px; padding: 10px 4px; text-align: center; } .ws-comms-text strong { font-size: 13px; } .ws-comms-icon { width: 32px; height: 32px; } }
+.ws-hub-logos { display: flex; gap: 6px; }
+.ws-hub-name { font-size: 15px; }
 .ws-opp-move { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
 .ws-opp-move select { flex: 1; min-width: 0; max-width: 260px; }
 .ws-progress { height: 4px; border-radius: 2px; background: var(--ws-border); overflow: hidden; flex: 1; }

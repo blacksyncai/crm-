@@ -235,6 +235,22 @@ class ConversationController extends Controller
     /**
      * Calls and texts the viewer may see: their team's, or any linked to a company they may see.
      */
+    /** Counts for the Email · Calls · Texts · Missed bar: unread email, and calls, texts and missed calls in the last day. */
+    public static function switchCounts(?array $ids, ?int $unreadEmail = null): array
+    {
+        $since = now()->subDay();
+        $base = fn () => Communication::query()->where('created_at', '>=', $since)
+            ->when($ids !== null, fn ($q) => $q->where(fn ($q) => $q->whereIn('user_id', $ids)
+                ->orWhereIn('organization_id', DB::table('organizations')->whereIn('user_id', $ids)->select('id'))));
+
+        return rescue(fn () => [
+            'email' => $unreadEmail,
+            'calls' => $base()->where('kind', 'call')->count(),
+            'texts' => $base()->where('kind', 'sms')->whereIn('direction', ['incoming', 'inbound'])->count(),
+            'missed' => $base()->where('kind', 'call')->whereIn('direction', ['incoming', 'inbound'])->whereIn('status', ['missed', 'no-answer', 'busy'])->count(),
+        ], ['email' => $unreadEmail, 'calls' => 0, 'texts' => 0, 'missed' => 0], false);
+    }
+
     protected function communications(?array $ids)
     {
         return Communication::query()->whereIn('kind', ['call', 'sms'])
