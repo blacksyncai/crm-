@@ -63,6 +63,9 @@ Route::delete('parallel-dialer/{id}', [ParallelDialerController::class, 'stop'])
 Route::get('pipelines', [PipelineController::class, 'index'])->name('admin.workspace.pipelines.index');
 Route::post('pipelines', [PipelineController::class, 'save'])->name('admin.workspace.pipelines.store');
 Route::put('pipelines/{id}', [PipelineController::class, 'save'])->whereNumber('id')->name('admin.workspace.pipelines.update');
+Route::post('pipelines/rules', [PipelineController::class, 'storeRule'])->name('admin.workspace.pipelines.rules.store');
+Route::post('pipelines/rules/{id}/toggle', [PipelineController::class, 'toggleRule'])->whereNumber('id')->name('admin.workspace.pipelines.rules.toggle');
+Route::delete('pipelines/rules/{id}', [PipelineController::class, 'deleteRule'])->whereNumber('id')->name('admin.workspace.pipelines.rules.delete');
 
 Route::get('search', SearchController::class)->name('admin.workspace.search');
 

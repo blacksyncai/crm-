@@ -122,6 +122,7 @@ return [
             'admin.workspace.tenants.update',
             'admin.workspace.tenants.stripe',
             'admin.workspace.pipelines.index', 'admin.workspace.pipelines.store', 'admin.workspace.pipelines.update',
+            'admin.workspace.pipelines.rules.store', 'admin.workspace.pipelines.rules.toggle', 'admin.workspace.pipelines.rules.delete',
             'admin.workspace.settings.test_email',
             'admin.workspace.settings.integrations.index',
             'admin.workspace.blacksync_ai.index',

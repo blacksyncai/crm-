@@ -79,9 +79,44 @@
     </form>
 </div>
 
+@php
+    $stageName = function (int $id) use ($pipelines) {
+        foreach ($pipelines as $p) { if ($s = $p->stages->firstWhere('id', $id)) { return $p->name.' → '.$s->name; } }
+        return 'A removed stage';
+    };
+@endphp
+<section class="pl-rules" id="move-rules">
+    <div class="pl-rules-head"><h2>Move rules</h2><small>When a deal lands in a stage, move it to a stage in another pipeline. For example: AI agents → Appointment booked goes to SMB sales → Discovery call. Rules act only on deals that land there after you save; deals already sitting in a stage stay put.</small></div>
+    @forelse ($rules as $rule)
+        <div class="pl-rule {{ $rule->active ? '' : 'is-paused' }}">
+            <span class="pl-rule-from">{{ $stageName($rule->from_stage_id) }}</span><span aria-hidden="true">⟶</span><span class="pl-rule-to">{{ $stageName($rule->to_stage_id) }}</span>
+            <small>{{ $rule->active ? 'On' : 'Paused' }} · moved {{ $rule->moved }}</small>
+            <span class="ws-spacer"></span>
+            <form method="POST" action="{{ route('admin.workspace.pipelines.rules.toggle', $rule->id) }}">@csrf<button class="ws-btn is-sm">{{ $rule->active ? 'Pause' : 'Turn on' }}</button></form>
+            <form method="POST" action="{{ route('admin.workspace.pipelines.rules.delete', $rule->id) }}" data-ws-confirm="Remove this move rule? Deals it already moved stay where they are.">@csrf @method('DELETE')<button class="ws-btn is-sm is-ghost">Remove</button></form>
+        </div>
+    @empty
+        <p class="ws-muted">No move rules yet.</p>
+    @endforelse
+    @if ($pipelines->count() > 1)
+    <form method="POST" action="{{ route('admin.workspace.pipelines.rules.store') }}" class="pl-rule-form">@csrf
+        <label>When a deal lands in<select class="ws-select" name="from_stage_id" required><option value="">Pick a stage</option>@foreach ($pipelines as $p)<optgroup label="{{ $p->name }}">@foreach ($p->stages as $s)<option value="{{ $s->id }}" @selected(old('from_stage_id') == $s->id)>{{ $s->name }}</option>@endforeach</optgroup>@endforeach</select></label>
+        <label>Move it to<select class="ws-select" name="to_stage_id" required><option value="">Pick a stage</option>@foreach ($pipelines as $p)<optgroup label="{{ $p->name }}">@foreach ($p->stages as $s)<option value="{{ $s->id }}" @selected(old('to_stage_id') == $s->id)>{{ $s->name }}</option>@endforeach</optgroup>@endforeach</select></label>
+        <button class="ws-btn is-primary">Add rule</button>
+    </form>
+    @else
+        <p class="ws-muted">Create a second pipeline to add move rules.</p>
+    @endif
+</section>
+
 <template id="new-stage-row"><li class="pl-stage is-open is-new" data-stage-row><span class="pl-grip" aria-hidden="true">⋮⋮</span><input class="pl-stage-name" data-field="name" required maxlength="100" placeholder="Stage name" aria-label="Stage name"><select class="pl-type-select" data-field="type" aria-label="Stage type"><option value="open">Open</option><option value="won">Won</option><option value="lost">Lost</option></select><label class="pl-prob"><input type="number" data-field="probability" min="0" max="100" required value="20" aria-label="Win probability">%</label><span class="pl-count"></span><span class="pl-move"><button type="button" data-stage-up aria-label="Move up">↑</button><button type="button" data-stage-down aria-label="Move down">↓</button></span><button type="button" class="pl-remove" data-stage-remove aria-label="Remove stage">✕</button></li></template>
 
 <style>
+.pl-rules{margin-top:16px;padding:20px;border-radius:20px;background:var(--cb-glass,#fff);border:1px solid var(--cb-line,#e5e7eb)}
+.pl-rules-head{display:grid;gap:4px;margin-bottom:12px}.pl-rules-head h2{margin:0;font-size:15px}.pl-rules-head small{color:var(--cb-muted,#6b7280);max-width:760px}
+.pl-rule{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:14px;border:1px solid var(--cb-line,#e5e7eb);margin-bottom:6px;font-size:13.5px}
+.pl-rule.is-paused{opacity:.6}.pl-rule-from,.pl-rule-to{font-weight:600}.pl-rule small{color:var(--cb-muted,#6b7280)}
+.pl-rule-form{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-top:12px}.pl-rule-form label{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--cb-muted,#6b7280);min-width:220px}
 .pl-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .pl-errors{margin:12px 0;padding:10px 14px;border-radius:14px;background:#fee2e2;color:#991b1b;font-size:13px}.pl-errors p{margin:2px 0}
 .pl-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}

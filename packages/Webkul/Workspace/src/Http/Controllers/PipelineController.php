@@ -8,6 +8,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Webkul\Lead\Repositories\PipelineRepository;
 use Webkul\Lead\Repositories\StageRepository;
+use Webkul\Workspace\Platform\PipelineRules;
 
 class PipelineController extends Controller
 {
@@ -26,7 +27,32 @@ class PipelineController extends Controller
         $old = old('_pipeline_key');
         $selected = $old ?? ($template || request()->has('new') ? 'new' : (string) (request('pipeline') ?: ($pipelines->firstWhere('is_default', true) ?? $pipelines->first())?->id ?? 'new'));
 
-        return view('workspace::pipelines.index', ['template' => $template, 'templateStages' => $templateStages, 'pipelines' => $pipelines, 'stageCounts' => $stageCounts, 'selected' => $selected]);
+        return view('workspace::pipelines.index', ['template' => $template, 'templateStages' => $templateStages, 'pipelines' => $pipelines, 'stageCounts' => $stageCounts, 'selected' => $selected, 'rules' => app(PipelineRules::class)->all()]);
+    }
+
+    public function storeRule()
+    {
+        abort_unless(bouncer()->hasPermission('workspace.settings'), 403);
+        $data = request()->validate(['from_stage_id' => 'required|integer|exists:lead_pipeline_stages,id', 'to_stage_id' => 'required|integer|exists:lead_pipeline_stages,id']);
+        app(PipelineRules::class)->save((int) $data['from_stage_id'], (int) $data['to_stage_id'], auth()->guard('user')->id());
+
+        return back()->with('success', 'Move rule saved. It applies to deals that land in that stage from now on; deals already there stay put.');
+    }
+
+    public function toggleRule(int $id)
+    {
+        abort_unless(bouncer()->hasPermission('workspace.settings'), 403);
+        app(PipelineRules::class)->toggle($id);
+
+        return back()->with('success', 'Move rule updated.');
+    }
+
+    public function deleteRule(int $id)
+    {
+        abort_unless(bouncer()->hasPermission('workspace.settings'), 403);
+        app(PipelineRules::class)->delete($id);
+
+        return back()->with('success', 'Move rule removed. No deals were moved back.');
     }
 
     public function save(?int $id = null)
