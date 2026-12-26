@@ -36,6 +36,8 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/html/public \
 
 RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
     && sed -ri 's!AllowOverride None!AllowOverride All!g' /etc/apache2/apache2.conf \
+    && printf "# Sign-in cookies (Clerk dev + live + CRM session) can pass Apache's 8 KB default per header.\nLimitRequestFieldSize 65536\nLimitRequestLine 16384\n" > /etc/apache2/conf-available/large-headers.conf \
+    && a2enconf large-headers \
     && printf "upload_max_filesize=20M\npost_max_size=25M\nmemory_limit=512M\nopcache.validate_timestamps=0\n" > /usr/local/etc/php/conf.d/app.ini
 
 WORKDIR /var/www/html
