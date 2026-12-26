@@ -26,6 +26,7 @@
             @if ($canSettings)
                 <a href="{{ route('admin.workspace.phone_numbers.index') }}" class="{{ $link('admin.workspace.phone_numbers.*') }}">Phone numbers</a>
                 <a href="{{ route('admin.workspace.texting.index') }}" class="{{ $link('admin.workspace.texting.*') }}">Texting (SMS)</a>
+                <a href="{{ route('admin.workspace.billing.index') }}" class="{{ $link('admin.workspace.billing.*') }}">Payments</a>
             @endif
             <a href="{{ route('admin.workspace.settings.notifications.edit') }}" class="{{ $link('admin.workspace.settings.notifications.*') }}">@lang('workspace::app.settings.tabs.notifications')</a>
             @if (! $isMainWorkspace)

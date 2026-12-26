@@ -10,6 +10,7 @@ use Throwable;
 use Webkul\Workspace\Platform\BillingService;
 use Webkul\Workspace\Platform\ConnectionAccess;
 use Webkul\Workspace\Platform\NativeClient;
+use Webkul\Workspace\Platform\SquareBilling;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 
 class SyncBilling implements ShouldQueue
@@ -41,6 +42,18 @@ class SyncBilling implements ShouldQueue
         $state = $c->data ?? [];
         $state['last_attempt_at'] = now()->toIso8601String();
         $c->update(['status' => 'syncing', 'data' => $state]);
+        if ($c->provider === 'square') {
+            try {
+                app(ConnectionAccess::class)->assertActive($c);
+                app(SquareBilling::class)->sync($c->refresh());
+            } catch (Throwable $e) {
+                report($e);
+                $state['last_error'] = $e instanceof \RuntimeException ? $e->getMessage() : 'Square sync failed. It will try again.';
+                $c->update(['status' => 'error', 'data' => $state]);
+            }
+
+            return;
+        }
         try {
             app(ConnectionAccess::class)->assertActive($c);
             $client = $billing->client($c);

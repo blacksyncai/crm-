@@ -36,7 +36,7 @@ it('stores verified image bytes durably and blocks non image and private network
 });
 it('renders customer billing and calendar screens without inventing connected metrics', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.customers.index'))->assertOk();
-    test()->get(route('admin.workspace.billing.index'))->assertOk()->assertSee('Restricted API key');
+    test()->get(route('admin.workspace.billing.index'))->assertOk()->assertSee('Restricted key (rk_live_');
     test()->get(route('admin.workspace.calendar.index'))->assertOk()->assertSee('See your meetings next to your leads')->assertSee('Connect Google Calendar');
     test()->get(route('admin.workspace.revenue.index'))->assertOk()->assertSee('Connect billing')->assertDontSee('$1');
 });

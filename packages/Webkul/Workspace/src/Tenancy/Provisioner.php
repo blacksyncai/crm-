@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Installer\Helpers\DatabaseManager;
+use Webkul\Workspace\Repositories\IndustryRepository;
 
 /** Creates a self-serve workspace: its registry row, database, schema and owner. */
 class Provisioner
@@ -48,7 +49,8 @@ class Provisioner
             $central->statement('CREATE DATABASE IF NOT EXISTS `'.$tenant->database.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
             $this->tenancy->run($tenant, function () use ($tenant) {
                 Artisan::call('migrate', ['--force' => true]);
-                if (! DB::table('users')->exists()) {
+                $fresh = ! DB::table('users')->exists();
+                if ($fresh) {
                     Artisan::call('db:seed', ['--force' => true]);
                 }
                 $data = json_decode($tenant->data ?? '[]', true) ?: [];
@@ -60,6 +62,9 @@ class Provisioner
                 ]);
                 app(DatabaseManager::class)->markInstallationCompleted();
                 self::industryPipeline($data['onboarding']['industry'] ?? null, $data['onboarding']['custom_industry'] ?? null);
+                if ($fresh) {
+                    self::ownIndustries($data['onboarding']['industry'] ?? null, $data['onboarding']['custom_industry'] ?? null);
+                }
                 if (! empty($data['onboarding']) && ! DB::table('workspace_records')->where('kind', 'onboarding')->exists()) {
                     DB::table('workspace_records')->insert(['kind' => 'onboarding', 'user_id' => $owner->id, 'title' => $tenant->name, 'status' => 'complete',
                         'data' => json_encode($data['onboarding'] + ['completed_at' => now()->toIso8601String()]), 'created_at' => now(), 'updated_at' => now()]);
@@ -96,6 +101,20 @@ class Provisioner
      * A new workspace's own sales pipeline, from the industry it chose: made the default so the board, Home and
      * imports use it. Only in a workspace with no deals yet, and never twice. Krayin's stock pipeline is left alone.
      */
+    /**
+     * A new workspace starts with only its own industry. The migration seeds BlackSync's prospecting
+     * verticals (Business Brokers, Funeral Homes...), which mean nothing to a client's book of business.
+     */
+    public static function ownIndustries(?string $industry, ?string $custom = null): void
+    {
+        DB::table('workspace_industries')->whereNotIn('id', DB::table('workspace_industry_assignments')->whereNotNull('industry_id')->select('industry_id'))->delete();
+        $templates = require __DIR__.'/../Config/onboarding.php';
+        $name = $industry === 'other' ? trim((string) $custom) : (string) ($templates[$industry]['name'] ?? '');
+        if ($name !== '') {
+            app(IndustryRepository::class)->named(mb_substr($name, 0, 120));
+        }
+    }
+
     public static function industryPipeline(?string $industry, ?string $custom = null): ?int
     {
         $templates = require __DIR__.'/../Config/onboarding.php';

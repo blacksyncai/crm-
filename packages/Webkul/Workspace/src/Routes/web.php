@@ -355,6 +355,8 @@ Route::controller(CustomerController::class)->group(function () {
     Route::get('operations/billing', 'billing')->name('admin.workspace.billing.index');
     Route::post('operations/billing', 'connectBilling')->name('admin.workspace.billing.connect');
     Route::post('operations/billing/{id}/sync', 'syncBilling')->whereNumber('id')->name('admin.workspace.billing.sync');
+    Route::post('operations/billing/square', 'connectSquare')->middleware('throttle:10,1')->name('admin.workspace.billing.square');
+    Route::delete('operations/billing/{id}', 'disconnectBilling')->whereNumber('id')->name('admin.workspace.billing.disconnect');
     Route::post('operations/billing-links/{id}', 'linkBilling')->whereNumber('id')->name('admin.workspace.billing.link');
     Route::get('revenue', 'revenue')->name('admin.workspace.revenue.index');
 });

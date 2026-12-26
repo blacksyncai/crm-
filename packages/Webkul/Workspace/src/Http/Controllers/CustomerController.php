@@ -14,6 +14,7 @@ use Webkul\Workspace\Jobs\SyncBilling;
 use Webkul\Workspace\Platform\AttributionService;
 use Webkul\Workspace\Platform\CustomerLedger;
 use Webkul\Workspace\Platform\RevenueMetrics;
+use Webkul\Workspace\Platform\SquareBilling;
 use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\CustomerRepository;
 
@@ -378,7 +379,7 @@ class CustomerController extends Controller
 
     public function billing(ConnectionRepository $connections)
     {
-        return view('workspace::operations.billing', ['connections' => $connections->getModel()->newQuery()->where('kind', 'billing')->where('user_id', $this->currentUser()->id)->get(), 'links' => DB::table('workspace_billing_links')->whereIn('connection_id', $connections->getModel()->newQuery()->where('kind', 'billing')->where('user_id', $this->currentUser()->id)->select('id'))->whereNull('customer_id')->get(), 'organizations' => $this->scopeOwned(app(OrganizationRepository::class)->getModel()->newQuery())->orderBy('name')->get(['id', 'name'])]);
+        return view('workspace::operations.billing', ['connections' => $connections->getModel()->newQuery()->where('kind', 'billing')->where('status', '!=', 'disconnected')->get(), 'links' => DB::table('workspace_billing_links')->whereIn('connection_id', $connections->getModel()->newQuery()->where('kind', 'billing')->select('id'))->whereNull('customer_id')->limit(200)->get(), 'collected' => DB::table('workspace_receipts')->where('status', 'collected')->where('paid_at', '>=', now()->subDays(30))->selectRaw('connection_id, sum(amount_minor - refunded_minor) as net, count(*) as n')->groupBy('connection_id')->get()->keyBy('connection_id'), 'organizations' => $this->scopeOwned(app(OrganizationRepository::class)->getModel()->newQuery())->orderBy('name')->get(['id', 'name'])]);
     }
 
     public function connectBilling(ConnectionRepository $connections)
@@ -398,6 +399,29 @@ class CustomerController extends Controller
         SyncBilling::dispatch($connection->id)->afterCommit();
 
         return back()->with('success', 'Stripe authenticated. Read-only billing synchronization queued.');
+    }
+
+    public function connectSquare(ConnectionRepository $connections)
+    {
+        $data = request()->validate(['access_token' => 'required|string|min:20|max:500', 'environment' => 'required|in:production,sandbox']);
+        $merchant = app(SquareBilling::class)->verify($data['access_token'], $data['environment']);
+        $connection = $connections->getModel()->newQuery()->where('kind', 'billing')->where('provider', 'square')->where('address', $merchant['id'])->first()
+            ?? $connections->getModel()->newInstance(['kind' => 'billing', 'provider' => 'square', 'user_id' => $this->currentUser()->id, 'address' => $merchant['id']]);
+        $connection->credentials = ['access_token' => $data['access_token']];
+        $connection->data = ['enabled' => true, 'account_id' => $merchant['id'], 'name' => $merchant['name'], 'environment' => $data['environment'], 'initial_sync_complete' => false];
+        $connection->status = 'queued';
+        $connection->save();
+        SyncBilling::dispatch($connection->id)->afterCommit();
+
+        return back()->with('success', 'Square connected ('.$merchant['name'].'). Customers and the last 90 days of payments are syncing now.');
+    }
+
+    public function disconnectBilling(int $id, ConnectionRepository $connections)
+    {
+        $c = $connections->getModel()->newQuery()->where('kind', 'billing')->findOrFail($id);
+        $c->update(['status' => 'disconnected', 'credentials' => [], 'data' => array_merge($c->data ?? [], ['enabled' => false])]);
+
+        return back()->with('success', ucfirst($c->provider).' disconnected. Payments already synced stay on your customers.');
     }
 
     public function syncBilling(int $id, ConnectionRepository $connections)
