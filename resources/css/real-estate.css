@@ -110,3 +110,16 @@ details.re-score-box{margin:0 0 12px}details.re-score-box summary{cursor:pointer
 .re-ws-head-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
 .re-badge.is-hot{background:#fde2e1;color:#b42318}.re-badge.is-warm{background:#fef0c7;color:#93370d}.re-badge.is-cold{background:#eef0f3;color:#475467}
 .re-ws-inline input[name=zip]{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--cb-line);border-radius:10px;background:var(--cb-float);color:inherit}
+/* Land */
+.re-kind{display:flex;align-items:center;gap:4px;padding:4px;margin:0 0 8px;border-radius:999px;background:var(--cb-glass);border:1px solid var(--cb-line)}
+.re-kind button{flex:1;border:0;background:none;padding:7px 12px;border-radius:999px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cb-muted);cursor:pointer}
+.re-kind button[aria-pressed=true]{background:var(--cb-pill);color:var(--cb-on-pill)}
+.re-kind-link{padding:0 10px;font-size:12px;font-weight:600;white-space:nowrap;text-transform:none;letter-spacing:0}
+.re-land-filters{border:1px solid var(--cb-line);border-radius:10px;padding:8px 10px;margin:4px 0;display:grid;gap:6px}
+.re-land-filters legend{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--cb-muted);padding:0 4px}
+.re-badge.is-land{background:#ecfccb;color:#3f6212}
+.re-land h4{margin:12px 0 6px;font-size:13px}
+.re-land-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.re-land-row label{display:flex;align-items:center;gap:4px;font-size:12.5px}
+.re-land-row input{width:58px}
+.re-comps tr.is-off td{opacity:.45}

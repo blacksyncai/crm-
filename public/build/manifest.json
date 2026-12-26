@@ -104,7 +104,7 @@
     "isEntry": true
   },
   "resources/css/real-estate.css": {
-    "file": "assets/real-estate-CGKgeJxc.css",
+    "file": "assets/real-estate-M0NWehA8.css",
     "src": "resources/css/real-estate.css",
     "isEntry": true
   },
@@ -168,12 +168,12 @@
     ]
   },
   "resources/js/real-estate-deal.ts": {
-    "file": "assets/real-estate-deal-CO11hwxM.js",
+    "file": "assets/real-estate-deal-CP2kxCPA.js",
     "name": "real-estate-deal",
     "src": "resources/js/real-estate-deal.ts",
     "isEntry": true,
     "css": [
-      "assets/real-estate-CGKgeJxc.css"
+      "assets/real-estate-M0NWehA8.css"
     ]
   },
   "resources/js/real-estate-swarm.ts": {
@@ -190,7 +190,7 @@
     ]
   },
   "resources/js/real-estate.ts": {
-    "file": "assets/real-estate-Dzvw9Zij.js",
+    "file": "assets/real-estate-CluriYo2.js",
     "name": "real-estate",
     "src": "resources/js/real-estate.ts",
     "isEntry": true,
@@ -199,7 +199,7 @@
       "__commonjsHelpers-CqkleIqs.js"
     ],
     "css": [
-      "assets/real-estate-CGKgeJxc.css"
+      "assets/real-estate-M0NWehA8.css"
     ]
   },
   "resources/js/workspace-theme.ts": {

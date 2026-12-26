@@ -25,6 +25,8 @@ class Wholesaling
         'probate' => ['label' => 'Probate', 'points' => 20],
         'vacant' => ['label' => 'Vacant', 'points' => 15],
         'code_violation' => ['label' => 'Code violation', 'points' => 10],
+        'out_of_state' => ['label' => 'Out-of-state owner', 'points' => 15],
+        'inherited' => ['label' => 'Inherited', 'points' => 20],
     ];
 
     /** Lists a property must be on to count as stacked. */

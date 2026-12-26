@@ -83,9 +83,9 @@ class HomeHarvest implements PropertyProvider
      *
      * @return array<int, array> normalised records with sold price and date
      */
-    public function comps(string $address, float $radius = 1.0, int $days = 180, int $limit = 20): array
+    public function comps(string $address, float $radius = 1.0, int $days = 180, int $limit = 20, array $types = []): array
     {
-        $rows = $this->run(['mode' => 'comps', 'address' => $address, 'radius' => $radius, 'past_days' => $days, 'limit' => $limit], 'comps');
+        $rows = $this->run(['mode' => 'comps', 'address' => $address, 'radius' => $radius, 'past_days' => $days, 'limit' => $limit] + ($types ? ['property_type' => array_values($types)] : []), $types ? 'land_comps' : 'comps');
 
         return array_values(array_filter(array_map(fn ($r) => $this->normalise($r) + ['sold_price' => $this->int($r['sold_price'] ?? null), 'sold_date' => $this->date($r['last_sold_date'] ?? null)], $rows),
             fn ($c) => $c['sold_price'] && $c['address_line']));

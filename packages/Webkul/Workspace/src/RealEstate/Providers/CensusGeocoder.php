@@ -48,6 +48,48 @@ class CensusGeocoder
         });
     }
 
+    /**
+     * Many addresses in one request (the Census batch service takes up to 10,000, free). Returns map points by the
+     * caller's own keys; addresses the Census can't place are left out.
+     *
+     * @param  array<int|string, array{street: string, city: ?string, state: ?string, zip: ?string}>  $addresses
+     * @return array<int|string, array{lat: float, lng: float}>
+     */
+    public function batch(array $addresses): array
+    {
+        if (! $addresses) {
+            return [];
+        }
+        $csv = '';
+        foreach (array_slice($addresses, 0, 10000, true) as $key => $a) {
+            $csv .= implode(',', array_map(fn ($v) => '"'.str_replace('"', '', (string) $v).'"', [$key, $a['street'], $a['city'] ?? '', $a['state'] ?? '', $a['zip'] ?? '']))."\n";
+        }
+        try {
+            $response = Http::timeout(300)->asMultipart()->attach('addressFile', $csv, 'addresses.csv')
+                ->post('https://geocoding.geo.census.gov/geocoder/locations/addressbatch', ['benchmark' => 'Public_AR_Current']);
+        } catch (\Throwable) {
+            throw new ProviderException('The Census address service did not respond. Try again in a minute.', 503);
+        }
+        if (! $response->successful()) {
+            throw new ProviderException('The Census address service is unavailable right now (HTTP '.$response->status().').', 503);
+        }
+        Registry::record('census', 'batch', 'ok', 0);
+        $points = [];
+        foreach (preg_split('/\r?\n/', trim($response->body())) as $line) {
+            $cols = str_getcsv($line);
+            // id, input, Match/No_Match/Tie, Exact/Non_Exact, matched address, "lng,lat", tiger id, side
+            if (($cols[2] ?? '') !== 'Match' || empty($cols[5]) || ! str_contains($cols[5], ',')) {
+                continue;
+            }
+            [$lng, $lat] = array_map('floatval', explode(',', $cols[5]));
+            if ($lat && $lng) {
+                $points[$cols[0]] = ['lat' => round($lat, 7), 'lng' => round($lng, 7)];
+            }
+        }
+
+        return $points;
+    }
+
     private function get(string $path, array $query): array
     {
         try {

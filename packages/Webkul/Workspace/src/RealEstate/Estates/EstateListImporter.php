@@ -5,6 +5,7 @@ namespace Webkul\Workspace\RealEstate\Estates;
 use Illuminate\Support\Facades\DB;
 use Webkul\Workspace\Mcp\Context;
 use Webkul\Workspace\Mcp\Tools\Companies;
+use Webkul\Workspace\RealEstate\Land;
 use Webkul\Workspace\RealEstate\PropertyStore;
 use Webkul\Workspace\RealEstate\Providers\CensusGeocoder;
 use Webkul\Workspace\RealEstate\Providers\WayneCountyAssessor;
@@ -85,6 +86,7 @@ class EstateListImporter
             }
 
             DB::transaction(function () use ($row, $parcel, $providerId, $name, $assessment, $existing, $pipeline, $context, &$report) {
+                $extra = $assessment['extra'] ?? [];
                 $id = $existing?->id ?? $this->store->upsert(self::SOURCE, ['provider_id' => $providerId, 'address_line' => $row['address'], 'city' => $row['city'],
                     'state' => 'MI', 'county' => 'Wayne County', 'apn' => $parcel ?: null]);
                 $this->forfeiture($id, $row);
@@ -101,6 +103,8 @@ class EstateListImporter
                 }
                 Wholesaling::mark([$id], 'tax_delinquent', true);
                 Wholesaling::mark([$id], 'probate', true);
+                // A vacant class (102, 202, 302, 402, 502) on the roll is a lot, not a house.
+                $isLand = $assessment && Land::tag($id, $assessment + ['extra' => $extra]);
 
                 $property = DB::table('re_properties')->find($id);
                 if (! $property->organization_id && $context) {
@@ -110,12 +114,13 @@ class EstateListImporter
                         // The CRM keeps one contact without a phone or email per lead; other heirs are named on it and on the property.
                         'contact' => ['name' => $contacts[0], 'job_title' => mb_substr(($row['heirs'] ? 'Heir / estate contact (county list)' : 'Estate (decedent: '.$row['decedent'].')')
                             .(count($contacts) > 1 ? '; also named: '.implode(', ', array_slice($contacts, 1)) : ''), 0, 190)],
-                        'opportunity' => ['title' => $name, 'pipeline_id' => $pipeline->id, 'value' => 0, 'tags' => self::TAGS],
+                        'opportunity' => ['title' => $name, 'pipeline_id' => $pipeline->id, 'value' => 0, 'tags' => $isLand ? [...self::TAGS, Land::PIPELINE_TAG] : self::TAGS],
                     ], $context);
                     DB::table('re_properties')->where('id', $id)->update(['organization_id' => $result['id'], 'person_id' => $result['contact_id'] ?? null,
                         'opportunity_id' => $result['opportunity_id'] ?? null, 'saved_at' => now(), 'updated_at' => now()]);
                     $report['created']++;
                 } else {
+                    $isLand && $property->opportunity_id && Land::tagDeal($property->opportunity_id);
                     $report['existing']++;
                 }
             });

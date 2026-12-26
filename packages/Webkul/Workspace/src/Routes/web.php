@@ -1,8 +1,6 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Webkul\Workspace\Http\Controllers\Settings\NangoController;
-use Webkul\Workspace\Http\Controllers\IntelligentListController;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AgentController;
 use Webkul\Workspace\Http\Controllers\AiController;
@@ -20,6 +18,8 @@ use Webkul\Workspace\Http\Controllers\ConversationController;
 use Webkul\Workspace\Http\Controllers\CustomerController;
 use Webkul\Workspace\Http\Controllers\EmailController;
 use Webkul\Workspace\Http\Controllers\IndustryController;
+use Webkul\Workspace\Http\Controllers\IntelligentListController;
+use Webkul\Workspace\Http\Controllers\LandController;
 use Webkul\Workspace\Http\Controllers\LeadController;
 use Webkul\Workspace\Http\Controllers\LeadDocumentController;
 use Webkul\Workspace\Http\Controllers\MailboxController;
@@ -43,6 +43,7 @@ use Webkul\Workspace\Http\Controllers\Settings\ApiKeysController;
 use Webkul\Workspace\Http\Controllers\Settings\GoogleDriveController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationController;
 use Webkul\Workspace\Http\Controllers\Settings\IntegrationHubController;
+use Webkul\Workspace\Http\Controllers\Settings\NangoController;
 use Webkul\Workspace\Http\Controllers\Settings\NotificationSettingsController;
 use Webkul\Workspace\Http\Controllers\Settings\PhoneNumberController;
 use Webkul\Workspace\Http\Controllers\Settings\SettingsController;
@@ -472,6 +473,19 @@ Route::controller(RealEstateController::class)->prefix('real-estate')->group(fun
 });
 
 // Wholesaling, inside real estate workspaces only (404 elsewhere).
+// Land deals on the wholesaling side (free county roll and sold land).
+Route::controller(LandController::class)->prefix('real-estate/wholesale/land')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.real_estate.land');
+    Route::post('import', 'import')->middleware('throttle:6,1')->name('admin.workspace.real_estate.land.import');
+    Route::post('tag-forfeited', 'tagForfeited')->name('admin.workspace.real_estate.land.tag_forfeited');
+    Route::get('properties/{id}/price', 'price')->whereNumber('id')->middleware('throttle:20,1')->name('admin.workspace.real_estate.land.price');
+    Route::post('properties/{id}/pipeline', 'pipeline')->whereNumber('id')->name('admin.workspace.real_estate.land.pipeline');
+    Route::get('properties/{id}/neighbors', 'neighbors')->whereNumber('id')->name('admin.workspace.real_estate.land.neighbors');
+    Route::get('buyers', 'buyers')->name('admin.workspace.real_estate.land.buyers');
+    Route::post('buyers', 'saveBuyers')->name('admin.workspace.real_estate.land.buyers.save');
+    Route::get('lists/{list}/letters', 'letters')->whereNumber('list')->name('admin.workspace.real_estate.land.letters');
+});
+
 Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->group(function () {
     Route::get('', 'deals')->name('admin.workspace.real_estate.wholesale');
     Route::post('deals/{id}/terms', 'saveTerms')->whereNumber('id')->name('admin.workspace.real_estate.wholesale.terms');

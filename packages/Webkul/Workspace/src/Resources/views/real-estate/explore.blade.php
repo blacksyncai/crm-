@@ -29,6 +29,11 @@
 
     <div class="re-body">
         <aside class="re-left" data-re-left>
+            <div class="re-kind" role="group" aria-label="Houses or land">
+                <button type="button" data-re-kind="houses" aria-pressed="true">Houses</button>
+                <button type="button" data-re-kind="land" aria-pressed="false">Land</button>
+                @if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())<a href="{{ route('admin.workspace.real_estate.land') }}" class="re-kind-link">Land tools</a>@endif
+            </div>
             <details class="re-filters">
                 <summary>Filters <span data-re-filter-count></span></summary>
                 <form data-re-filters>
@@ -40,6 +45,17 @@
                     <label>In the CRM<select name="crm"><option value="">All</option><option value="saved">Saved</option><option value="unsaved">Not saved</option></select></label>
                     <label>List<select name="list" data-re-list-filter><option value="">Any</option></select></label>
                     <label class="re-check"><input type="checkbox" name="absentee" value="1"> Absentee owner (reported)</label>
+                    <fieldset class="re-land-filters" data-re-land-filters hidden>
+                        <legend>Land</legend>
+                        <div class="re-pair"><label>Min acres<input name="min_acres" inputmode="decimal"></label><label>Max acres<input name="max_acres" inputmode="decimal"></label></div>
+                        <div class="re-pair"><label>Land use<select name="land_use[]" multiple size="3">@foreach(\Webkul\Workspace\RealEstate\PropertySearch::LAND_USES as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label><label>Max $ per acre<input name="max_per_acre" inputmode="numeric" placeholder="$"></label></div>
+                        <label class="re-check"><input type="checkbox" name="out_of_state" value="1"> Owner lives out of state</label>
+                        <label class="re-check"><input type="checkbox" name="delinquent" value="1"> Tax delinquent or forfeited</label>
+                        <label class="re-check"><input type="checkbox" name="inherited" value="1"> Inherited (estate or probate)</label>
+                        <label class="re-check"><input type="checkbox" name="company_owner" value="1"> Owned by a company</label>
+                        <label class="re-check"><input type="checkbox" name="free_clear" value="1"> No mortgage holder (where a list says so)</label>
+                    </fieldset>
+                    <input type="hidden" name="land">
                     <label class="re-check"><input type="checkbox" name="unknown" value="1"> Include properties where a filtered value is unknown</label>
                     <label class="re-check" data-re-sample-toggle hidden><input type="checkbox" name="sample" value="1"> Show sample data instead of real data</label>
                     <input type="hidden" name="quick"><input type="hidden" name="distress">
@@ -47,7 +63,7 @@
                 </form>
             </details>
             <div class="re-quick" data-re-quick role="group" aria-label="One-tap lists">
-                @foreach(\Webkul\Workspace\RealEstate\PropertySearch::QUICK as $key => $label)<button type="button" data-quick="{{ $key }}" aria-pressed="false">{{ $label }}</button>@endforeach
+                @foreach(\Webkul\Workspace\RealEstate\PropertySearch::QUICK as $key => $label)<button type="button" data-quick="{{ $key }}" aria-pressed="false" @if(in_array($key, \Webkul\Workspace\RealEstate\PropertySearch::LAND_QUICK, true)) data-re-land-only hidden @endif>{{ $label }}</button>@endforeach
                 @if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())@foreach(\Webkul\Workspace\RealEstate\Wholesaling::MARKERS as $key => $marker)<button type="button" data-distress="{{ $key }}" aria-pressed="false">{{ $marker['label'] }}</button>@endforeach @endif
                 <p class="re-quick-note" data-re-quick-note hidden></p>
             </div>

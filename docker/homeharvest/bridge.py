@@ -74,13 +74,23 @@ def main():
         address = str(request.get("address", ""))[:200]
         if len(address) < 5:
             raise ValueError("Address is too short.")
-        frame = scrape_property(
+        options = dict(
             location=address,
-            radius=max(0.1, min(float(request.get("radius") or 1), 5)),
+            radius=max(0.1, min(float(request.get("radius") or 1), 25)),
             listing_type="sold",
-            past_days=max(30, min(int(request.get("past_days") or 180), 730)),
-            limit=max(1, min(int(request.get("limit") or 20), 50)),
+            past_days=max(30, min(int(request.get("past_days") or 180), 1095)),
+            limit=max(1, min(int(request.get("limit") or 20), 100)),
         )
+        # Land comps: only vacant land and farm sales.
+        kinds = [k for k in (request.get("property_type") or []) if k in ("land", "farm")]
+        if kinds:
+            options["property_type"] = kinds
+        try:
+            frame = scrape_property(**options)
+        except TypeError as error:
+            if "property_type" in str(error):
+                raise ValueError("Land comps need a newer HomeHarvest on this server.") from None
+            raise
     else:
         raise ValueError("Unknown mode.")
 

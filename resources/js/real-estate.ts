@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import '../css/real-estate.css';
 
 type Point = { id: number; lat: number; lng: number; value: number | null; listing: string | null; saved: boolean; score: number; band: string; years_held: number | null; boundary: any };
-type Row = { id: number; address: string; type: string | null; beds: number | null; baths: number | null; sqft: number | null; value: number | null; value_kind: string | null; last_sale_date: string | null; last_sale_price: number | null; listing: string | null; saved: boolean; sample: boolean; lat: number | null; lng: number | null; score: number; band: string; motivation?: number; list_count?: number };
+type Row = { id: number; address: string; type: string | null; beds: number | null; baths: number | null; sqft: number | null; value: number | null; value_kind: string | null; last_sale_date: string | null; last_sale_price: number | null; listing: string | null; saved: boolean; sample: boolean; lat: number | null; lng: number | null; score: number; band: string; motivation?: number; list_count?: number; acres?: number | null; land_use?: string | null };
 type Config = any;
 
 const root = document.querySelector<HTMLElement>('[data-re-explore]');
@@ -247,7 +247,33 @@ function boot() {
     tax_delinquent: 'Only properties you marked or imported (county lists).', probate: 'Only properties you marked or imported.',
     vacant: 'Only properties you marked or imported.', code_violation: 'Only properties you marked or imported.',
     foreclosure: 'Marked automatically when you pull Foreclosures from Realtor.com.',
+    land_vacant: 'Vacant classes on the county roll (102, 202, 302, 402, 502). Bring a city in from Land tools.',
+    land_out_of_state: 'Land whose owner gets mail outside the state, from the county roll.',
+    land_delinquent: 'Land on a tax delinquent or forfeited list you imported.', land_inherited: 'Land on an estate or probate list you imported.',
+    out_of_state: 'Marked automatically when a lot\'s owner mails outside the state.', inherited: 'Marked automatically for estate-list lots.',
   };
+  const kindBox = document.querySelector<HTMLElement>('.re-kind');
+  kindBox?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-re-kind]');
+    if (!btn) return;
+    const land = btn.dataset.reKind === 'land';
+    kindBox.querySelectorAll('[data-re-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    (filtersForm.elements.namedItem('land') as HTMLInputElement).value = land ? '1' : '';
+    (document.querySelector('[data-re-land-filters]') as HTMLElement).hidden = !land;
+    document.querySelectorAll<HTMLElement>('[data-re-land-only]').forEach((b) => { b.hidden = !land; });
+    document.querySelectorAll<HTMLElement>('[data-re-quick] [data-quick]:not([data-re-land-only])').forEach((b) => { b.hidden = land; });
+    const quick = filtersForm.elements.namedItem('quick') as HTMLInputElement;
+    if (quick.value && (quick.value.startsWith('land_') !== land)) { quick.value = ''; quickBox?.querySelectorAll('[aria-pressed]').forEach((b) => b.setAttribute('aria-pressed', 'false')); if (quickNote) quickNote.hidden = true; }
+    search();
+  });
+  {
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('land')) setTimeout(() => {
+      kindBox?.querySelector<HTMLButtonElement>('[data-re-kind="land"]')?.click();
+      const quick = qs.get('quick');
+      if (quick) quickBox?.querySelector<HTMLButtonElement>(`[data-quick="${CSS.escape(quick)}"]`)?.click();
+    }, 0);
+  }
   quickBox?.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-quick],[data-distress]');
     if (!btn) return;
@@ -374,7 +400,7 @@ function boot() {
       <label class="re-row-check" title="Select"><input type="checkbox" ${state.selected.has(r.id) ? 'checked' : ''} data-select="${r.id}" aria-label="Select ${esc(r.address)}"></label>
       <button type="button" class="re-row-main" data-focus="${r.id}">
         <strong>${esc(r.address)}${r.sample ? ' <em class="re-badge is-sample">Sample</em>' : ''}${r.saved ? ' <em class="re-badge is-crm">CRM</em>' : ''}${cfg.wholesaling && r.motivation ? ` <em class="re-badge is-motivated" title="Seller motivation">Motivation ${r.motivation}</em>` : ''}${cfg.wholesaling && (r.list_count || 0) >= cfg.wholesaling.stacked ? ` <em class="re-badge is-stacked" title="On ${r.list_count} lists">Stacked ×${r.list_count}</em>` : ''}</strong>
-        <span>${[r.type, r.beds !== null ? r.beds + ' bd' : null, r.baths !== null ? r.baths + ' ba' : null, r.sqft ? num(r.sqft) + ' sq ft' : null].filter(Boolean).map(esc).join(' · ') || 'Address only'}</span>
+        <span>${r.type === 'Land' ? [r.land_use ? r.land_use[0].toUpperCase() + r.land_use.slice(1) + ' land' : 'Land', r.acres ? r.acres + ' ac' : null].filter(Boolean).map(esc).join(' · ') : [r.type, r.beds !== null ? r.beds + ' bd' : null, r.baths !== null ? r.baths + ' ba' : null, r.sqft ? num(r.sqft) + ' sq ft' : null].filter(Boolean).map(esc).join(' · ') || 'Address only'}</span>
         <span>${r.value !== null ? `${money(r.value)} <small>${r.value_kind === 'asking' ? 'asking' : 'estimate'}</small>` : '<small>No value</small>'}${r.last_sale_date ? ` · sold ${esc(r.last_sale_date.slice(0, 4))}` : ''}${r.listing ? ` · ${esc(r.listing.replace('_', ' '))}` : ''}</span>
       </button>
       <span class="re-score is-${r.band}" title="Opportunity score">${r.score}</span></li>`).join('');
@@ -448,6 +474,83 @@ function boot() {
     return esc(v);
   }
 
+  // ── Land: facts, per-acre price and offer, pipeline, neighbors ──
+  let landProperty: any = null;
+  const USE_LABEL: Record<string, string> = { agricultural: 'Agricultural', commercial: 'Commercial', industrial: 'Industrial', residential: 'Residential', timber: 'Timber' };
+  function landPriced(l: any) {
+    const pr = l.priced;
+    if (!pr || !pr.market_value) return '<p class="re-muted-line" data-land-out>Not priced yet. Price it from sold land nearby in the same acreage band.</p>';
+    return `<div class="re-offer-grid" data-land-out><div><small>Market value</small><b>${money(pr.market_value)}</b></div><div><small>${pr.per_acre ? 'Median $/acre' : 'Basis'}</small><b>${pr.per_acre ? money(pr.per_acre) : 'SEV × 2'}</b></div><div><small>Open at ${esc(String(pr.offer_pct ?? l.pct))}%</small><b>${money(pr.offer)}</b></div></div>
+      <p class="re-muted-line">From ${esc(pr.priced_from || '')}${pr.priced_on ? ' · ' + esc(pr.priced_on) : ''}.</p>`;
+  }
+  function landSection(p: any) {
+    const l = p.land;
+    landProperty = p;
+    const yes = (v: any) => v === true ? 'Yes' : v === false ? 'No' : '<span class="re-missing">Unknown</span>';
+    const rows: [string, string][] = [
+      ['Land use', l.use ? esc(USE_LABEL[l.use] || l.use) : '<span class="re-missing">—</span>'],
+      ['Acres', l.acres !== null && l.acres !== undefined ? esc(String(l.acres)) : '<span class="re-missing">—</span>'],
+      ['Frontage', l.frontage_ft ? `${num(l.frontage_ft)} ft` : '<span class="re-missing">—</span>'],
+      ['Land value (county)', l.land_value ? money(l.land_value) : '<span class="re-missing">—</span>'],
+      ['Assessed (SEV)', l.sev ? `${money(l.sev)} <small>× 2 = ${money(l.floor)} floor</small>` : '<span class="re-missing">—</span>'],
+      ['Out-of-state owner', yes(l.out_of_state) + (l.owner_state ? ` <small>(${esc(l.owner_state)})</small>` : '')],
+      ['Years owned', l.years_owned !== null ? esc(String(l.years_owned)) : '<span class="re-missing">—</span>'],
+      ['Tax delinquent', l.delinquent ? `Yes <small>(${esc(l.delinquent.list || '')}${l.delinquent.since ? ', unpaid since ' + esc(l.delinquent.since) : ''}${l.delinquent.amount ? ', ' + money(l.delinquent.amount) : ', amount not on the list'})</small>` : 'Not on a list'],
+    ];
+    return `<section class="re-sec re-land" data-land>
+      <h3>Land <em class="re-badge is-land">Vacant lot</em></h3>
+      <table class="re-facts">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
+      ${l.routes ? `<h4>Price and offer</h4>
+        <div class="re-land-price">${landPriced(l)}</div>
+        <div class="re-land-row"><label>Offer at <input type="number" min="1" max="100" value="${esc(String(l.pct))}" data-land-pct>%</label>
+          <label>Within <select data-land-radius><option value="2">2 mi</option><option value="5" selected>5 mi</option><option value="10">10 mi</option><option value="25">25 mi</option></select></label>
+          <button type="button" class="ws-btn is-sm" data-land-act="price">${l.priced ? 'Price again' : 'Price it'}</button></div>
+        <div data-land-comps></div>
+        <div class="re-actions">
+          ${cfg.can.edit ? `<button type="button" class="ws-btn is-primary is-sm" data-land-act="pipeline">${p.crm.opportunity_id ? 'Open the deal' : '+ Add to Wholesaling (land)'}</button>` : ''}
+          ${cfg.can.owners ? '<button type="button" class="ws-btn is-sm" data-land-act="neighbors">Neighbors who might buy</button>' : ''}
+        </div>
+        <div data-land-neighbors></div>
+        <p class="re-muted-line">Mail first: a blind-offer letter goes to the owner's mailing address (Land tools, Letters CSV). AI calls go only to owners who opted in.</p>` : '<p class="re-muted-line">Turn on wholesaling to price lots and add them to a pipeline.</p>'}
+    </section>`;
+  }
+  inspector.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-land-act]');
+    if (!btn || !landProperty?.land?.routes) return;
+    const p = landProperty, l = p.land, box = inspector.querySelector('[data-land]') as HTMLElement;
+    const act = btn.dataset.landAct;
+    btn.disabled = true;
+    try {
+      if (act === 'price') {
+        const pct = (box.querySelector('[data-land-pct]') as HTMLInputElement).value || '25';
+        const radius = (box.querySelector('[data-land-radius]') as HTMLSelectElement).value;
+        btn.textContent = 'Pricing…';
+        const d = await api('GET', `${l.routes.price}?pct=${encodeURIComponent(pct)}&radius=${encodeURIComponent(radius)}`);
+        l.priced = { market_value: d.market_value, per_acre: d.per_acre, offer: d.offer, offer_pct: d.pct, priced_from: d.from, priced_on: new Date().toISOString().slice(0, 10) };
+        (box.querySelector('.re-land-price') as HTMLElement).innerHTML = landPriced(l);
+        (box.querySelector('[data-land-comps]') as HTMLElement).innerHTML = d.comps.length
+          ? `<table class="re-comps"><thead><tr><th>Sold lot</th><th>Acres</th><th>Price</th><th>$/acre</th><th>Sold</th></tr></thead><tbody>${d.comps.slice(0, 12).map((c: any) => `<tr class="${c.in_band ? '' : 'is-off'}"><td>${esc(c.address)}${c.city ? ', ' + esc(c.city) : ''}</td><td>${esc(String(c.acres))}</td><td>${money(c.sold_price)}</td><td>${money(c.per_acre)}</td><td>${esc(c.sold_date || '')}</td></tr>`).join('')}</tbody></table>
+             <p class="re-muted-line">${d.used} in the ${esc(d.band)} band count; greyed ones are other sizes.</p>${d.warning ? `<p class="re-warn">${esc(d.warning)}</p>` : ''}`
+          : `<p class="re-muted-line">No sold land found within ${esc(radius)} miles in the last 2 years${d.floor ? '; using twice the assessed value' : ''}. Try a wider radius.</p>`;
+        btn.textContent = 'Price again';
+      } else if (act === 'pipeline') {
+        if (p.crm.opportunity_url && p.crm.opportunity_id) { location.href = p.crm.opportunity_url; return; }
+        const d = await api('POST', l.routes.pipeline, { offer: l.priced?.offer ?? null });
+        p.crm.opportunity_id = d.deal_id; p.crm.opportunity_url = d.deal_url; p.crm.saved = true;
+        btn.textContent = 'Open the deal';
+        toast(d.message);
+      } else if (act === 'neighbors') {
+        btn.textContent = 'Reading the county roll…';
+        const d = await api('GET', l.routes.neighbors);
+        (box.querySelector('[data-land-neighbors]') as HTMLElement).innerHTML = d.neighbors.length
+          ? `<table class="re-comps"><thead><tr><th>Next door</th><th>Owner</th><th>Mailing</th></tr></thead><tbody>${d.neighbors.map((n: any) => `<tr><td>${esc(n.address)}${n.vacant ? ' <em class="re-badge is-land">Lot</em>' : ''}</td><td>${esc(n.owner)}</td><td><small>${esc(n.mailing || '—')}</small></td></tr>`).join('')}</tbody></table>`
+          : '<p class="re-muted-line">No neighbors found on the same street in the county roll.</p>';
+        btn.textContent = 'Neighbors who might buy';
+      }
+    } catch (err: any) { toast(err.message, true); btn.textContent = act === 'price' ? 'Price it' : btn.textContent; }
+    btn.disabled = false;
+  });
+
   function renderInspector(p: any) {
     const ev = fact(p, 'est_value'), lo = fact(p, 'est_value_low'), hi = fact(p, 'est_value_high');
     const score = p.score;
@@ -498,7 +601,8 @@ function boot() {
       ${cfg.wholesaling && p.motivation ? `<section class="re-sec"><h3>Seller motivation <strong class="re-band ${p.motivation.score >= 40 ? 'is-high' : p.motivation.score >= 15 ? 'is-medium' : 'is-low'}">${p.motivation.score}</strong></h3>
         ${p.motivation.reasons.length ? `<ul class="re-motivation">${p.motivation.reasons.map((r: any) => `<li>+${r.points} ${esc(r.text)}</li>`).join('')}</ul>` : '<p class="re-muted-line">No distress markers yet. Tick what you know; lists it is on count too (3 or more lists = stacked).</p>'}
         ${cfg.can.edit ? `<div class="re-distress">${cfg.wholesaling.markers.map((m: any) => `<label class="${p.motivation.markers.includes(m.key) ? 'is-on' : ''}"><input type="checkbox" data-distress="${m.key}" ${p.motivation.markers.includes(m.key) ? 'checked' : ''}>${esc(m.label)}</label>`).join('')}</div>` : ''}</section>` : ''}
-      ${p.offer ? `<section class="re-sec re-offer"><h3>Offer</h3>
+      ${p.land ? landSection(p) : ''}
+      ${p.offer && !p.land ? `<section class="re-sec re-offer"><h3>Offer</h3>
         <div class="re-offer-grid"><div><small>ARV</small><b>${money(p.offer.arv)}</b></div><div><small>Max offer (70%)</small><b>${money(p.offer.max_offer)}</b></div><div><small>Open at</small><b>${money(p.offer.opening_offer)}</b></div></div>
         <p class="re-muted-line">${esc(p.offer.arv_basis)}. ${esc(p.offer.note)}</p></section>` : ''}
       ${cfg.can.owners && !p.sample ? `<section class="re-sec re-skip" data-re-skip><h3>Owner phone & email</h3>

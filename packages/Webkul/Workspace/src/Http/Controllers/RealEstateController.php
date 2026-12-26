@@ -19,6 +19,7 @@ use Webkul\Workspace\Platform\CampaignEnrollment;
 use Webkul\Workspace\Platform\ContactIdentity;
 use Webkul\Workspace\Platform\NativeClient;
 use Webkul\Workspace\RealEstate\Geo;
+use Webkul\Workspace\RealEstate\Land;
 use Webkul\Workspace\RealEstate\OpportunityScore;
 use Webkul\Workspace\RealEstate\Pipelines;
 use Webkul\Workspace\RealEstate\PropertySearch;
@@ -916,6 +917,10 @@ class RealEstateController extends Controller
 
     protected function center(): array
     {
+        // Opened from Land tools: start on the lots brought in most recently.
+        if (request('land') && ($lot = DB::table('re_properties')->where('property_type', 'Land')->where('is_demo', false)->whereNotNull('lat')->latest('id')->first(['lat', 'lng']))) {
+            return ['lat' => (float) $lot->lat, 'lng' => (float) $lot->lng, 'zoom' => 13];
+        }
         $row = DB::table('re_properties')->whereNotNull('lat')->where('is_demo', false)->selectRaw('AVG(lat) as lat, AVG(lng) as lng')->first();
         if ($row && $row->lat) {
             return ['lat' => (float) $row->lat, 'lng' => (float) $row->lng, 'zoom' => 14];
@@ -954,6 +959,7 @@ class RealEstateController extends Controller
             'last_sale_date' => $p->last_sale_date, 'last_sale_price' => $p->last_sale_price, 'listing' => $p->listing_status, 'saved' => (bool) $p->saved_at,
             'sample' => (bool) $p->is_demo, 'lat' => $p->lat !== null ? (float) $p->lat : null, 'lng' => $p->lng !== null ? (float) $p->lng : null,
             'motivation' => (int) ($p->motivation ?? 0), 'list_count' => (int) ($p->list_count ?? 0),
+            'acres' => $p->property_type === 'Land' ? Land::acres($p->lot_sqft) : null, 'land_use' => $p->property_type === 'Land' ? (Land::facts($p)['use'] ?? null) : null,
         ] + Arr::only(OpportunityScore::score($p), ['score', 'band']))->values(), 'next_cursor' => $more ? base64_encode((string) ($offset + self::PAGE)) : null];
     }
 
@@ -1049,7 +1055,28 @@ class RealEstateController extends Controller
                 'consent' => $consent ? ['status' => $consent->status] + Arr::only(json_decode($consent->data, true) ?: [], ['source', 'scope', 'obtained_at']) : null],
             'lists' => DB::table('re_list_members as m')->join('re_lists as l', 'l.id', '=', 'm.list_id')->where('m.property_id', $p->id)->get(['l.id', 'l.name']),
             'analyses' => DB::table('re_deal_analyses')->where('property_id', $p->id)->orderByDesc('version')->limit(5)->get(['id', 'version', 'status', 'created_at']),
+            'land' => Land::isLand($p) ? $this->landProfile($p, $events) : null,
             'can' => $this->can(), 'county_search' => $p->county && $p->state ? 'https://www.google.com/search?q='.urlencode($p->county.' County '.$p->state.' assessor parcel search') : null,
+        ];
+    }
+
+    /** Land facts for the inspector: acres, use, frontage, values, owner state, years owned, delinquency and the last price. */
+    protected function landProfile(object $p, $events): array
+    {
+        $facts = Land::facts($p);
+        $mailing = json_decode((string) $p->owner_mailing, true) ?: [];
+
+        return [
+            'use' => $facts['use'] ?? null, 'acres' => $facts['acres'] ?? Land::acres($p->lot_sqft), 'frontage_ft' => $facts['frontage_ft'] ?? null,
+            'land_value' => $facts['land_value'] ?? null, 'sev' => $facts['sev'] ?? null, 'floor' => ! empty($facts['sev']) ? $facts['sev'] * 2 : null,
+            'out_of_state' => $facts['out_of_state'] ?? Land::outOfState($mailing, $p->state), 'owner_state' => $this->can()['owners'] ? ($mailing['state'] ?? null) : null,
+            'years_owned' => Land::yearsOwned($p->last_sale_date), 'delinquent' => $facts['delinquent'] ?? null,
+            'company_owner' => $p->owner_type === 'organization', 'absentee' => $p->owner_occupied === 0 || $p->owner_occupied === false,
+            'priced' => isset($facts['market_value']) ? array_intersect_key($facts, array_flip(['market_value', 'per_acre', 'offer', 'offer_pct', 'priced_on', 'priced_from'])) : null,
+            'pct' => (int) ($facts['offer_pct'] ?? Land::OFFER_PCT),
+            'wholesaling' => Wholesaling::enabled(),
+            'routes' => Wholesaling::enabled() ? ['price' => route('admin.workspace.real_estate.land.price', $p->id), 'pipeline' => route('admin.workspace.real_estate.land.pipeline', $p->id),
+                'neighbors' => route('admin.workspace.real_estate.land.neighbors', $p->id)] : null,
         ];
     }
 

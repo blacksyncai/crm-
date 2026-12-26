@@ -94,7 +94,9 @@ class WayneCountyAssessor
             'zip' => substr(trim((string) ($r['ParcelMaster.propzip'] ?? '')), 0, 5) ?: null,
             'county' => 'Wayne County',
             'state' => 'MI',
+            // Vacant classes (102, 202, 302, 402, 502) are land, whatever their use.
             'property_type' => match (true) {
+                self::landUse($class) !== null => 'Land',
                 str_starts_with($class, '4') => 'Residential', str_starts_with($class, '2') => 'Commercial', str_starts_with($class, '3') => 'Industrial', default => null,
             },
             'beds' => $int('ParcelMaster.resb_nbed'),
@@ -124,11 +126,56 @@ class WayneCountyAssessor
                 'land_value' => $int('ParcelMaster.landvalue'),
                 'frontage_ft' => $int('ParcelMaster.frontage'),
                 'prop_class' => $class ?: null,
+                'land_use' => self::landUse($class),
                 'status' => trim((string) ($r['Parcels.propstatus'] ?? '')) ?: null,
                 'legal' => trim((string) ($r['ParcelReadonly.legalDescription'] ?? '')) ?: null,
                 'source_file' => self::url($city),
             ], fn ($v) => $v !== null && $v !== ''),
         ];
+    }
+
+    /** Michigan's vacant class codes and what the land is zoned for; null for any parcel with a building class. */
+    public const LAND_USES = ['102' => 'agricultural', '202' => 'commercial', '302' => 'industrial', '402' => 'residential', '502' => 'timber'];
+
+    /** @return array<int, string> the vacant class codes, as strings (PHP turns numeric array keys into integers) */
+    public static function landClasses(): array
+    {
+        return array_map('strval', array_keys(self::LAND_USES));
+    }
+
+    public static function landUse(?string $class): ?string
+    {
+        return self::LAND_USES[trim((string) $class)] ?? null;
+    }
+
+    /**
+     * Every parcel in one city's roll, read row by row from disk, normalised, with its street address and city.
+     * Pass a class filter to read only those (for example the vacant classes).
+     *
+     * @param  array<int, string>|null  $classes
+     * @return \Generator<int, array{address: string, city: string, record: array}>
+     */
+    public function parcels(string $city, ?array $classes = null): \Generator
+    {
+        $handle = fopen($this->file($city), 'r');
+        $head = fgetcsv($handle);
+        $classAt = array_search('Parcels.propclass', $head, true);
+        $streetAt = array_search('ParcelMaster.propstreetcombined', $head, true);
+        try {
+            while (($line = fgetcsv($handle)) !== false) {
+                if (count($line) !== count($head) || ($classes !== null && ! in_array(trim((string) $line[$classAt]), $classes, true))) {
+                    continue;
+                }
+                $row = array_combine($head, array_map(fn ($v) => mb_convert_encoding((string) $v, 'UTF-8', 'ISO-8859-1'), $line));
+                $address = $streetAt !== false ? trim(preg_replace('/\s+/', ' ', (string) $row['ParcelMaster.propstreetcombined'])) : '';
+                if ($address === '') {
+                    continue;
+                }
+                yield ['address' => Str::title(Str::lower($address)), 'city' => Str::title(Str::lower(trim($city))), 'record' => $this->normalise($row, $city)];
+            }
+        } finally {
+            fclose($handle);
+        }
     }
 
     protected function date(?string $value): ?string
@@ -219,7 +266,13 @@ class WayneCountyAssessor
             }
         }
         throw_unless($name, ProviderException::class, "The Wayne County file for {$city} has no CSV in it.", 502);
-        file_put_contents($csv, $archive->getFromName($name));
+        // Stream it out: Detroit's file is over 250 MB, too big to hold in memory.
+        $in = $archive->getStream($name);
+        $out = fopen($csv.'.part', 'w');
+        stream_copy_to_stream($in, $out);
+        fclose($in);
+        fclose($out);
+        rename($csv.'.part', $csv);
         $archive->close();
         @unlink($zip);
         Registry::record('wayne_assessor', $slug, 'ok', 0);

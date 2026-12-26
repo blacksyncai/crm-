@@ -26,7 +26,19 @@ class PropertySearch
         'stale' => 'Stale listings (90+ days)',
         'expired' => 'Expired & withdrawn',
         'company' => 'Owned by a company',
+        // Land lists (shown under Land): vacant classes on the county roll.
+        'land_vacant' => 'Vacant land',
+        'land_out_of_state' => 'Out-of-state land owners',
+        'land_delinquent' => 'Delinquent land',
+        'land_inherited' => 'Inherited land',
     ];
+
+    public const LAND_QUICK = ['land_vacant', 'land_out_of_state', 'land_delinquent', 'land_inherited'];
+
+    public const LAND_USES = ['agricultural' => 'Agricultural', 'commercial' => 'Commercial', 'industrial' => 'Industrial', 'residential' => 'Residential', 'timber' => 'Timber'];
+
+    /** Land use as recorded under fields.land.use. */
+    protected const LAND_USE_SQL = "JSON_UNQUOTE(JSON_EXTRACT(p.fields, '$.land.use'))";
 
     public static function filters(array $in): array
     {
@@ -48,6 +60,14 @@ class PropertySearch
             'sample' => ! empty($in['sample']) ?: null,
             'distress' => isset($in['distress']) && isset(Wholesaling::MARKERS[$in['distress']]) ? $in['distress'] : null,
             'quick' => in_array($in['quick'] ?? null, array_keys(self::QUICK), true) ? $in['quick'] : null,
+            'land' => ! empty($in['land']) ?: null,
+            'min_acres' => $num('min_acres'), 'max_acres' => $num('max_acres'), 'max_per_acre' => $num('max_per_acre'),
+            'land_use' => array_values(array_intersect((array) ($in['land_use'] ?? []), array_keys(self::LAND_USES))) ?: null,
+            'out_of_state' => ! empty($in['out_of_state']) ?: null,
+            'delinquent' => ! empty($in['delinquent']) ?: null,
+            'inherited' => ! empty($in['inherited']) ?: null,
+            'company_owner' => ! empty($in['company_owner']) ?: null,
+            'free_clear' => ! empty($in['free_clear']) ?: null,
         ], fn ($v) => $v !== null && $v !== '');
     }
 
@@ -107,6 +127,23 @@ class PropertySearch
         if (! empty($f['distress'])) {
             $q->whereNotNull('p.distress->'.$f['distress']);
         }
+        if (! empty($f['land']) || in_array($f['quick'] ?? null, self::LAND_QUICK, true)) {
+            $q->where('p.property_type', 'Land');
+        }
+        $range('p.lot_sqft / 43560', $f['min_acres'] ?? null, $f['max_acres'] ?? null);
+        if (isset($f['max_per_acre'])) {
+            $q->whereRaw('p.lot_sqft > 0 AND COALESCE(p.list_price, p.est_value) / (p.lot_sqft / 43560) <= ?', [$f['max_per_acre']]);
+        }
+        if (! empty($f['land_use'])) {
+            $q->whereIn(DB::raw(self::LAND_USE_SQL), $f['land_use']);
+        }
+        ! empty($f['out_of_state']) && $q->whereNotNull('p.distress->out_of_state');
+        ! empty($f['delinquent']) && $q->whereNotNull('p.distress->tax_delinquent');
+        ! empty($f['inherited']) && $q->where(fn ($w) => $w->whereNotNull('p.distress->inherited')->orWhereNotNull('p.distress->probate'));
+        ! empty($f['company_owner']) && $q->where('p.owner_type', 'organization');
+        // "No mortgage holder": only where a list says so (the forfeited list notes free and clear). Loans aren't on the free roll.
+        ! empty($f['free_clear']) && $q->whereExists(fn ($e) => $e->from('re_property_events as fe')->whereColumn('fe.property_id', 'p.id')
+            ->where('fe.kind', 'tax_forfeiture')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(fe.data, '$.free_and_clear')) = 'yes'"));
         match ($f['quick'] ?? null) {
             'absentee' => $q->where('p.owner_occupied', false),
             'high_equity' => $q->where('p.last_sale_date', '<=', now()->subYears(10)->toDateString())->where('p.last_sale_price', '>', 0)
@@ -115,6 +152,9 @@ class PropertySearch
             'stale' => $q->where('p.listing_status', 'active')->where('p.listed_at', '<=', now()->subDays(90)->toDateString()),
             'expired' => $q->whereIn('p.listing_status', ['expired', 'withdrawn', 'canceled']),
             'company' => $q->where('p.owner_type', 'organization'),
+            'land_out_of_state' => $q->whereNotNull('p.distress->out_of_state'),
+            'land_delinquent' => $q->whereNotNull('p.distress->tax_delinquent'),
+            'land_inherited' => $q->where(fn ($w) => $w->whereNotNull('p.distress->inherited')->orWhereNotNull('p.distress->probate')),
             default => null,
         };
         if (! empty($f['list'])) {
