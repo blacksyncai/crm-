@@ -3,6 +3,7 @@
 namespace Webkul\Workspace\RealEstate;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
 
@@ -29,6 +30,31 @@ class Swarm
      *
      * @return array<string, mixed>
      */
+    /** The house photo for a property row: the first listing photo kept from Swarm, if any. */
+    public static function photo(?object $property): ?string
+    {
+        $fields = $property ? (json_decode((string) ($property->fields ?? ''), true) ?: []) : [];
+        $url = $fields['swarm']['photos'][0] ?? null;
+
+        return is_string($url) && str_starts_with($url, 'https://') ? $url : null;
+    }
+
+    /**
+     * House photos for deals on a board, keyed by deal id.
+     *
+     * @param  array<int, int>  $dealIds
+     * @return array<int, string>
+     */
+    public static function photosForDeals(array $dealIds): array
+    {
+        if (! $dealIds) {
+            return [];
+        }
+
+        return rescue(fn () => DB::table('re_properties')->whereIn('opportunity_id', $dealIds)->whereNotNull('fields')->orderBy('id')->get(['opportunity_id', 'fields'])
+            ->mapWithKeys(fn ($p) => ($url = self::photo($p)) ? [(int) $p->opportunity_id => $url] : [])->all(), [], false);
+    }
+
     public static function deal(array $r, string $market): array
     {
         $listing = (array) ($r['listing'] ?? []);

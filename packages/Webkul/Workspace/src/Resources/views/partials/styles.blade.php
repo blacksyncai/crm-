@@ -392,6 +392,9 @@ body:has(.ws-modal-backdrop:not([hidden])) #ws-agent { visibility: hidden; }
 .ws-comms-text small { font-size: 12px; color: var(--ws-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-comms-tab.is-active .ws-comms-text small { color: rgba(255,255,255,.7); }
 @media (max-width: 720px) { .ws-comms-switch { gap: 6px; } .ws-comms-tab { flex-direction: column; gap: 6px; padding: 10px 4px; text-align: center; } .ws-comms-text strong { font-size: 13px; } .ws-comms-icon { width: 32px; height: 32px; } }
+.ws-deal-photo { margin: -10px -12px 10px; pointer-events: none; height: 118px; overflow: hidden; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; background: #eef1f4; }
+.ws-deal-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.re-ws-photo { display: block; width: 100%; height: 170px; object-fit: cover; border-radius: 12px; margin-bottom: 12px; background: #eef1f4; }
 .ws-hub-logos { display: flex; gap: 6px; }
 .ws-hub-name { font-size: 15px; }
 .ws-opp-move { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }

@@ -125,3 +125,34 @@ it('keeps Swarm out of workspaces without wholesaling', function () {
     test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.real_estate.swarm.run'), ['location' => 'Testville, IN', 'market' => 'off', 'batch' => 'expired', 'limit' => 10])->assertNotFound();
     test()->get(route('admin.workspace.real_estate.swarm'))->assertOk()->assertDontSee('Run swarm');
 });
+
+it('puts a swarm lead on a pipeline once, and its house photo shows on the board', function () {
+    $pipeline = DB::table('lead_pipelines')->whereRaw('LOWER(name) = ?', ['wholesaling'])->first();
+    if (! $pipeline) {
+        $pipelineId = DB::table('lead_pipelines')->insertGetId(['name' => 'Wholesaling', 'is_default' => 0, 'rotten_days' => 30, 'created_at' => now(), 'updated_at' => now()]);
+        foreach (['New lead', 'Offer made', 'Under contract'] as $i => $name) {
+            DB::table('lead_pipeline_stages')->insert(['code' => 'ws-'.$i.'-'.uniqid(), 'name' => $name, 'probability' => 10, 'sort_order' => $i + 1, 'lead_pipeline_id' => $pipelineId]);
+        }
+        $pipeline = DB::table('lead_pipelines')->find($pipelineId);
+    }
+    swarmFake(['rows' => [swarmRow(['full_street_line' => '99 Pipeline Way'])]]);
+    $run = test()->actingAs(getDefaultAdmin(), 'user')->postJson(route('admin.workspace.real_estate.swarm.run'), ['location' => 'Testville, IN', 'market' => 'off', 'batch' => 'expired', 'limit' => 10])->assertOk();
+    $key = $run->json('deals.0.key');
+
+    test()->get(route('admin.workspace.real_estate.swarm'))->assertOk()->assertSee('"pipelines"', false)->assertSee('Wholesaling');
+
+    $added = test()->postJson(route('admin.workspace.real_estate.swarm.save'), ['key' => $key, 'arv' => 200000, 'rehab' => 30000, 'pct' => 70, 'pipeline_id' => $pipeline->id, 'offer' => 110000])->assertOk();
+    $lead = DB::table('leads')->find($added->json('deal_id'));
+    $property = DB::table('re_properties')->find($added->json('id'));
+    expect($lead->lead_pipeline_id)->toBe($pipeline->id)
+        ->and((int) $lead->lead_value)->toBe(110000)
+        ->and($lead->title)->toContain('99 Pipeline Way')
+        ->and($property->opportunity_id)->toBe($lead->id)
+        ->and($added->json('message'))->toBe('Added to Wholesaling.');
+
+    $again = test()->postJson(route('admin.workspace.real_estate.swarm.save'), ['key' => $key, 'pipeline_id' => $pipeline->id])->assertOk();
+    expect($again->json('deal_id'))->toBe($lead->id)->and($again->json('message'))->toBe('Already on Wholesaling.');
+
+    test()->get(route('admin.workspace.opportunities.index', ['pipeline' => $pipeline->id]))->assertOk()
+        ->assertSee('class="ws-deal-photo"', false)->assertSee('https://ap.rdcpix.com/fixture-1.jpg', false);
+});

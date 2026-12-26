@@ -7,6 +7,9 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Webkul\Workspace\Ai\AiException;
 use Webkul\Workspace\Ai\Mistral;
+use Webkul\Workspace\Mcp\Context;
+use Webkul\Workspace\Mcp\Tools\Companies;
+use Webkul\Workspace\Mcp\Tools\Deals;
 use Webkul\Workspace\RealEstate\BuyerFinder;
 use Webkul\Workspace\RealEstate\Estates\WholesaleCommand;
 use Webkul\Workspace\RealEstate\PropertySearch;
@@ -277,6 +280,8 @@ class WholesaleController extends Controller
         return view('workspace::real-estate.swarm', ['config' => [
             'routes' => ['run' => route('admin.workspace.real_estate.swarm.run'), 'comps' => route('admin.workspace.real_estate.swarm.comps'), 'repairs' => route('admin.workspace.real_estate.swarm.repairs'),
                 'save' => route('admin.workspace.real_estate.swarm.save')],
+            'pipelines' => bouncer()->hasPermission('workspace.edit') ? DB::table('lead_pipelines')->orderByRaw('LOWER(name) = ? DESC', [mb_strtolower(Wholesaling::PIPELINE)])
+                ->orderByDesc('is_default')->orderBy('name')->get(['id', 'name'])->map(fn ($p) => ['id' => $p->id, 'name' => $p->name])->all() : [],
             'rehab' => Swarm::REHAB, 'pct' => Swarm::OFFER_PCT, 'canSave' => bouncer()->hasPermission('workspace.real_estate.edit'), 'ai' => app(Mistral::class)->configured(),
             'place' => DB::table('re_properties')->whereNotNull('city')->where('is_demo', false)->orderByDesc('id')->value(DB::raw("CONCAT(city, ', ', state)")),
         ]]);
@@ -343,7 +348,8 @@ class WholesaleController extends Controller
     public function swarmSave()
     {
         abort_unless(bouncer()->hasPermission('workspace.real_estate.edit'), 403, 'You need Real Estate edit access to save properties.');
-        $data = request()->validate(['key' => 'required|string|size:16', 'arv' => 'nullable|integer|min:0|max:100000000', 'rehab' => 'nullable|integer|min:0|max:10000000', 'pct' => 'nullable|integer|min:30|max:100']);
+        $data = request()->validate(['key' => 'required|string|size:16', 'arv' => 'nullable|integer|min:0|max:100000000', 'rehab' => 'nullable|integer|min:0|max:10000000', 'pct' => 'nullable|integer|min:30|max:100',
+            'pipeline_id' => 'nullable|integer|exists:lead_pipelines,id', 'offer' => 'nullable|integer|min:0|max:100000000']);
         $deal = Swarm::find($data['key']);
         abort_unless($deal, 404, 'Run the swarm again: this property is no longer in memory.');
         $store = app(PropertyStore::class);
@@ -361,8 +367,52 @@ class WholesaleController extends Controller
         $fields['swarm'] = ['photos' => array_slice($deal['photos'], 0, 16), 'description' => $deal['description'], 'signals' => $deal['signals'],
             'arv' => $data['arv'] ?? $deal['arv'], 'rehab' => $data['rehab'] ?? $deal['rehab'], 'pct' => $data['pct'] ?? Swarm::OFFER_PCT, 'saved_at' => now()->toIso8601String()];
         DB::table('re_properties')->where('id', $id)->update(['fields' => json_encode($fields), 'updated_at' => now()]);
+        $out = ['id' => $id, 'message' => 'Saved. It is on the Explore map and in the deal analyzer.', 'analyze' => route('admin.workspace.real_estate.analyze', $id)];
 
-        return response()->json(['id' => $id, 'message' => 'Saved. It is on the Explore map and in the deal analyzer.', 'analyze' => route('admin.workspace.real_estate.analyze', $id)]);
+        if (! empty($data['pipeline_id'])) {
+            $out = $this->swarmToPipeline($id, $deal, (int) $data['pipeline_id'], $data['offer'] ?? null) + $out;
+        }
+
+        return response()->json($out);
+    }
+
+    /**
+     * Put a Swarm property on a pipeline: a company named for the address, an owner contact to fill in,
+     * and a deal in the pipeline's first stage. A property already on a pipeline keeps its deal.
+     */
+    protected function swarmToPipeline(int $propertyId, array $deal, int $pipelineId, ?int $offer): array
+    {
+        abort_unless(bouncer()->hasPermission('workspace.edit'), 403, 'You need edit access to add deals to a pipeline.');
+        $property = DB::table('re_properties')->find($propertyId);
+        $pipeline = DB::table('lead_pipelines')->find($pipelineId);
+        $lead = $property->opportunity_id ? DB::table('leads')->find($property->opportunity_id) : null;
+
+        if (! $lead) {
+            $name = trim($deal['address'].', '.implode(' ', array_filter([$deal['city'] ? $deal['city'].',' : null, $deal['state'], $deal['zip']])), ' ,');
+            $context = new Context(auth()->guard('user')->user(), ['read', 'write'], null, 'Swarm analysis');
+            $opportunity = ['title' => $name, 'pipeline_id' => $pipelineId, 'value' => (int) ($offer ?? 0), 'tags' => ['Swarm']];
+            $result = app(Companies::class)->create(['name' => $name, 'address' => $name, 'tags' => ['Swarm'],
+                'contact' => ['name' => 'Owner of '.$deal['address'], 'job_title' => 'Property owner (not looked up yet)'],
+                'opportunity' => $opportunity], $context);
+
+            if (! empty($result['duplicate'])) {
+                // The address is already a company: add the deal to it instead of a second company.
+                $dealResult = app(Deals::class)->create($opportunity + ['company_id' => $result['id']], $context, false);
+                $result = ['id' => $result['id'], 'contact_id' => DB::table('persons')->where('organization_id', $result['id'])->orderBy('id')->value('id'), 'opportunity_id' => $dealResult['id'] ?? null];
+            }
+            DB::table('re_properties')->where('id', $propertyId)->update(['organization_id' => $result['id'], 'person_id' => $result['contact_id'] ?? null,
+                'opportunity_id' => $result['opportunity_id'] ?? null, 'saved_at' => now(), 'updated_at' => now()]);
+            $lead = DB::table('leads')->find($result['opportunity_id'] ?? 0);
+            $added = true;
+        }
+        abort_unless($lead, 422, 'The deal could not be created.');
+        $onPipeline = DB::table('lead_pipelines')->where('id', $lead->lead_pipeline_id)->value('name');
+        $organizationId = DB::table('persons')->where('id', $lead->person_id)->value('organization_id');
+
+        return ['deal_id' => $lead->id, 'pipeline' => $onPipeline,
+            'message' => ! empty($added) ? 'Added to '.$pipeline->name.'.' : 'Already on '.$onPipeline.'.',
+            'deal_url' => $organizationId ? route('admin.workspace.leads.view', [$organizationId, 'opportunity' => $lead->id]) : route('admin.leads.view', $lead->id),
+            'board_url' => route('admin.workspace.opportunities.index', ['pipeline' => $lead->lead_pipeline_id])];
     }
 
     public function scout()

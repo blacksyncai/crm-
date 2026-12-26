@@ -95,3 +95,16 @@ body.sw-sheet-open{overflow:hidden}
 .sw-sheet{top:auto;left:0;right:0;bottom:0;width:100%;height:calc(100dvh - 40px);border-radius:22px 22px 0 0}
 .sw-gallery img{height:240px}
 }
+
+/* Add to pipeline: in the property sheet and as a quick button on each list card. */
+.sw-li { position: relative; }
+.sw-quick { position: absolute; z-index: 2; top: 10px; right: 10px; padding: 5px 10px; border-radius: 999px; border: 0; background: #111; color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.sw-quick:hover { background: #000; }
+.sw-quick.is-done { background: #16a34a; }
+.sw-quick:disabled { opacity: .6; cursor: default; }
+.sw-actions { flex-wrap: wrap; }
+.sw-pipe { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; padding: 12px; border-radius: 14px; background: #f3f5f8; }
+.sw-pipe-pick { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; font-size: 13px; font-weight: 600; }
+.sw-pipe-pick select { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 10px; border: 1px solid #d0d5dd; background: #fff; font: inherit; font-weight: 500; }
+.sw-pipe.is-done { background: #e8f7ee; color: #166534; font-weight: 600; font-size: 13px; }
+.sw-pipe.is-done span { flex: 1; min-width: 160px; }

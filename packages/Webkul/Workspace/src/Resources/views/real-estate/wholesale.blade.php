@@ -60,6 +60,7 @@
                     $address = $p ? trim($p->address_line.', '.implode(' ', array_filter([$p->city ? $p->city.',' : null, $p->state, $p->zip])), ' ,') : null;
                 @endphp
                 <article class="re-card re-ws-deal">
+                    @if ($photo = \Webkul\Workspace\RealEstate\Swarm::photo($p))<img class="re-ws-photo" src="{{ $photo }}" alt="Photo of {{ $address }}" loading="lazy" referrerpolicy="no-referrer">@endif
                     <header>
                         <div>
                             <h3><a href="{{ route('admin.leads.view', $deal->id) }}">{{ $deal->title }}</a></h3>

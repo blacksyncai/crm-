@@ -13,9 +13,14 @@ interface Deal {
 }
 interface Comp { address: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; beds: number | null; baths: number | null; sqft: number | null; sold_price: number; sold_date: string | null; photo: string | null; miles: number | null; per_sqft: number | null; off?: boolean }
 interface Repairs { items: { area: string; condition: string; note: string; cost: number; photo: string | null }[]; total: number; confidence: number; summary: string; photos: number }
-interface Config { routes: Record<string, string>; rehab: Record<string, number>; pct: number; canSave: boolean; ai: boolean; place: string | null }
+interface Config { routes: Record<string, string>; rehab: Record<string, number>; pct: number; canSave: boolean; ai: boolean; place: string | null; pipelines?: { id: number; name: string }[] }
+interface Saved { id: number; analyze: string; message: string; deal_id?: number; deal_url?: string; board_url?: string; pipeline?: string }
 
 const cfg: Config = JSON.parse(document.getElementById('sw-config')?.textContent || '{}');
+// Deals already put on a pipeline in this visit, by listing key.
+const onPipeline = new Map<string, Saved>();
+const pipelines = cfg.canSave ? cfg.pipelines || [] : [];
+let lastPipeline = pipelines[0]?.id ?? 0;
 const csrf = document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content || '';
 const $ = <T extends HTMLElement = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector(s) as T;
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -126,7 +131,10 @@ function sorted(): Deal[] {
 function card(d: Deal): string {
   const status = d.status === 'active' ? 'For sale' : d.status === 'expired' ? 'Expired listing' : d.status === 'withdrawn' ? 'Withdrawn' : d.status === 'off_market' ? 'Off market' : d.status || 'Listing';
   const good = d.spread !== null && d.spread >= 0;
-  return `<li><button type="button" class="sw-deal" data-key="${esc(d.key)}">
+  const added = onPipeline.get(d.key);
+  const quick = pipelines.length ? (added?.deal_url ? `<a class="sw-quick is-done" href="${esc(added.deal_url)}" title="On ${esc(added.pipeline || 'a pipeline')}">✓ In pipeline</a>`
+    : `<button type="button" class="sw-quick" data-sw-quick="${esc(d.key)}" title="Add to ${esc(pipelines.find((x) => x.id === lastPipeline)?.name || 'pipeline')}">+ Pipeline</button>`) : '';
+  return `<li class="sw-li">${quick}<button type="button" class="sw-deal" data-key="${esc(d.key)}">
     <span class="sw-deal-photo">${d.photos[0] ? `<img src="${esc(d.photos[0])}" alt="" loading="lazy">` : '<i>No photo</i>'}</span>
     <span class="sw-deal-body">
       <b class="sw-deal-addr">${esc(d.address)}</b>
@@ -142,7 +150,22 @@ function card(d: Deal): string {
 function renderList() {
   list.innerHTML = sorted().map(card).join('');
 }
-list.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-key]'); if (b) open(b.dataset.key as string); });
+list.addEventListener('click', (e) => {
+  const q = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-sw-quick]');
+  if (q) { quickAdd(q); return; }
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-key]'); if (b) open(b.dataset.key as string);
+});
+
+// One tap from the list: the deal goes on the last pipeline used, with the list's own numbers.
+async function quickAdd(b: HTMLButtonElement) {
+  const d = deals.find((x) => x.key === b.dataset.swQuick); if (!d || !lastPipeline) return;
+  b.disabled = true; b.textContent = 'Adding…';
+  try {
+    const res = await post<Saved>(cfg.routes.save, { key: d.key, arv: d.arv, rehab: d.rehab, pct: cfg.pct, pipeline_id: lastPipeline, offer: d.max_offer });
+    onPipeline.set(d.key, res);
+    b.outerHTML = `<a class="sw-quick is-done" href="${esc(res.deal_url || '#')}" title="${esc(res.message)}">✓ In pipeline</a>`;
+  } catch (err) { b.disabled = false; b.textContent = '+ Pipeline'; b.title = err instanceof Error ? err.message : 'Could not add it.'; }
+}
 
 // ── Property sheet ──
 interface Pick { deal: Deal; pct: number; level: 'light' | 'medium' | 'heavy' | 'ai'; rehab: number | null; repairs: Repairs | null; comps: Comp[]; compsArv: number | null; useComps: boolean; saved: { id: number; analyze: string } | null }
@@ -214,10 +237,31 @@ function renderSheet() {
     </section>
     ${d.description ? `<section class="sw-sec"><h3>From the listing</h3><p class="sw-desc">${esc(d.description)}</p></section>` : ''}
     <div class="sw-actions">
-      ${p.saved ? `<a class="sw-btn is-primary" href="${esc(p.saved.analyze)}">Open deal analyzer</a>` : cfg.canSave ? '<button type="button" class="sw-btn is-primary" data-sw-save>♡ Save property</button>' : ''}
+      ${pipelineBox(p)}
+      ${p.saved ? `<a class="sw-btn" href="${esc(p.saved.analyze)}">Open deal analyzer</a>` : cfg.canSave ? '<button type="button" class="sw-btn" data-sw-save>♡ Save property</button>' : ''}
       ${d.url ? `<a class="sw-btn" href="${esc(d.url)}" target="_blank" rel="noopener">Listing on Realtor.com</a>` : ''}
     </div>`;
   wire();
+}
+
+function pipelineBox(p: Pick): string {
+  if (!pipelines.length) return '';
+  const done = onPipeline.get(p.deal.key);
+  if (done?.deal_url) return `<div class="sw-pipe is-done"><span>✓ ${esc(done.message)}</span><a class="sw-btn is-primary" href="${esc(done.deal_url)}">Open deal</a>${done.board_url ? `<a class="sw-btn" href="${esc(done.board_url)}">See the board</a>` : ''}</div>`;
+  return `<div class="sw-pipe"><label class="sw-pipe-pick"><span>Add to</span><select data-sw-pipe aria-label="Pipeline">${pipelines.map((x) => `<option value="${x.id}" ${x.id === lastPipeline ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <button type="button" class="sw-btn is-primary" data-sw-addpipe>+ Add to pipeline</button></div>`;
+}
+
+async function addToPipeline(e: Event) {
+  const p = pick; if (!p) return;
+  const b = e.currentTarget as HTMLButtonElement; const sel = $<HTMLSelectElement>('[data-sw-pipe]', sheet);
+  lastPipeline = Number(sel.value); b.disabled = true; b.textContent = 'Adding…';
+  try {
+    const res = await post<Saved>(cfg.routes.save, { key: p.deal.key, arv: arvOf(p), rehab: rehabOf(p), pct: p.pct, pipeline_id: lastPipeline, offer: maxOf(p) });
+    onPipeline.set(p.deal.key, res); p.saved = { id: res.id, analyze: res.analyze };
+    if (pick === p) renderSheet();
+    renderList();
+  } catch (err) { b.disabled = false; b.textContent = '+ Add to pipeline'; b.insertAdjacentHTML('afterend', `<span class="sw-small is-bad">${esc(err instanceof Error ? err.message : 'Could not add it.')}</span>`); }
 }
 
 function repairsHtml(p: Pick): string {
@@ -250,6 +294,7 @@ function wire() {
   sheet.querySelector<HTMLButtonElement>('[data-sw-ai]')?.addEventListener('click', aiRepairs);
   $<HTMLSelectElement>('[data-sw-radius]', sheet).addEventListener('change', () => loadComps());
   sheet.querySelector<HTMLButtonElement>('[data-sw-save]')?.addEventListener('click', save);
+  sheet.querySelector<HTMLButtonElement>('[data-sw-addpipe]')?.addEventListener('click', addToPipeline);
 }
 
 async function aiRepairs(e: Event) {
@@ -317,6 +362,6 @@ async function save(e: Event) {
   try {
     const res = await post<{ id: number; analyze: string; message: string }>(cfg.routes.save, { key: p.deal.key, arv: arvOf(p), rehab: rehabOf(p), pct: p.pct });
     p.saved = { id: res.id, analyze: res.analyze };
-    b.outerHTML = `<a class="sw-btn is-primary" href="${esc(res.analyze)}">Open deal analyzer</a><span class="sw-small">${esc(res.message)}</span>`;
+    b.outerHTML = `<a class="sw-btn" href="${esc(res.analyze)}">Open deal analyzer</a><span class="sw-small">${esc(res.message)}</span>`;
   } catch (err) { b.disabled = false; b.textContent = '♡ Save property'; b.insertAdjacentHTML('afterend', `<span class="sw-small is-bad">${esc(err instanceof Error ? err.message : 'Save failed.')}</span>`); }
 }

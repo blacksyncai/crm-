@@ -58,7 +58,11 @@
         <div class="ws-board-bar">
             <p class="ws-board-help">Swipe sideways for stages. Scroll inside a stage for more opportunities.</p>
         </div>
-        @php $boardEmpty = collect($columns)->sum('count') === 0; @endphp
+        @php
+            $boardEmpty = collect($columns)->sum('count') === 0;
+            // House photos for real estate deals (kept from Swarm listings), shown on top of their cards.
+            $dealPhotos = \Webkul\Workspace\RealEstate\Swarm::photosForDeals(collect($columns)->flatMap(fn ($c) => collect($c['leads'])->pluck('id'))->all());
+        @endphp
         <div class="ws-board" tabindex="0" aria-label="Sales pipeline stages">
             @foreach ($columns as $column)
                 @php $stage = $column['stage']; @endphp
@@ -97,6 +101,7 @@
                                 $subParts = array_values(array_filter([$lead->title !== $heading ? $lead->title : null, $lead->person && $lead->person->name !== $heading ? $lead->person->name : null]));
                             @endphp
                             <article class="ws-card ws-deal{{ $stage->code === 'won' ? ' is-won' : ($stage->code === 'lost' ? ' is-lost' : '') }}" style="--ws-prob: {{ $prob }}%" @if ($canEdit) draggable="true" @endif data-id="{{ $lead->id }}" data-value="{{ (float) $lead->lead_value }}" data-url="{{ route('admin.workspace.opportunities.stage', $lead->id) }}">
+                                @if ($photo = $dealPhotos[$lead->id] ?? null)<div class="ws-deal-photo"><img src="{{ $photo }}" alt="Photo of {{ $heading }}" loading="lazy" referrerpolicy="no-referrer"></div>@endif
                                 <div class="ws-deal-top">
                                     <a class="ws-card-title" href="{{ $organization ? route('admin.workspace.leads.view', [$organization->id,'opportunity'=>$lead->id]) : route('admin.leads.view', $lead->id) }}" draggable="false">
                                         @include('workspace::partials.record-avatar',['avatarType'=>$organization?'organization':'person','avatarId'=>$organization?->id??$lead->person_id,'avatarName'=>$heading,'avatarFallbackType'=>'person','avatarFallbackId'=>$lead->person_id])
