@@ -448,6 +448,11 @@ return [
                 'title' => 'New for you: :name',
                 'body' => 'Due :due',
             ],
+            'task_comment' => [
+                'label' => 'Someone comments on a task of mine',
+                'title' => ':actor commented on :name',
+                'body' => ':comment',
+            ],
             'task_due' => [
                 'label' => 'Reminders before my tasks and meetings',
                 'title' => 'Coming up at :time: :name',

@@ -30,6 +30,7 @@ class Notifier
         'deal_won' => 'trophy',
         'task_assigned' => 'task',
         'task_flagged' => 'alert',
+        'task_comment' => 'chat',
         'task_due' => 'calendar',
         'email_received' => 'mail',
         'invite_accepted' => 'user',

@@ -125,3 +125,27 @@ it('lets view-only users see the board but not change it', function () {
     test()->actingAs($viewer, 'user')->getJson(route('admin.workspace.tasks.board'))->assertOk();
     test()->actingAs($viewer, 'user')->postJson(route('admin.workspace.tasks.store'), ['title' => 'TB Nope'])->assertStatus(401);
 });
+
+it('keeps a checklist and comments inside a task, shows progress on the card and tells the assignee about a comment', function () {
+    $admin = getDefaultAdmin();
+    $rep = taskUser();
+    $id = createTask($admin, ['title' => 'TB Checklist task', 'user_id' => $rep->id]);
+
+    test()->postJson(route('admin.workspace.tasks.items.store', $id), ['title' => 'Pull comps'])->assertOk();
+    $items = test()->postJson(route('admin.workspace.tasks.items.store', $id), ['title' => 'Send offer'])->assertOk()->json('items');
+    test()->putJson(route('admin.workspace.tasks.items.update', $items[0]['id']), ['done' => true])->assertOk()->assertJsonPath('items.0.done', true);
+
+    $card = collect(test()->getJson(route('admin.workspace.tasks.board', ['assignee' => $rep->id]))->json('columns.todo'))->firstWhere('id', $id);
+    expect($card['checklist'])->toBe(['done' => 1, 'total' => 2]);
+
+    test()->postJson(route('admin.workspace.tasks.comments.store', $id), ['body' => 'Comps are in the drive'])->assertOk()
+        ->assertJsonPath('comments.0.body', 'Comps are in the drive')->assertJsonPath('comments.0.author', $admin->name);
+    expect(DB::table('notifications')->where('user_id', $rep->id)->where('title', 'like', '%commented on TB Checklist task%')->exists())->toBeTrue();
+
+    // A rep who can't see the task can't read or add to its thread.
+    $other = taskUser('individual');
+    test()->actingAs($other, 'user')->getJson(route('admin.workspace.tasks.details', $id))->assertUnauthorized();
+
+    test()->actingAs($admin, 'user')->deleteJson(route('admin.workspace.tasks.delete', $id))->assertOk();
+    expect(DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment'])->where('data->activity_id', $id)->count())->toBe(0);
+});

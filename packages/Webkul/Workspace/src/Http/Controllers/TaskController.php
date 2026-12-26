@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -15,6 +16,7 @@ use Webkul\Contact\Repositories\OrganizationRepository;
 use Webkul\User\Repositories\UserRepository;
 use Webkul\Workspace\Models\TaskPipeline;
 use Webkul\Workspace\Models\TaskState;
+use Webkul\Workspace\Notifications\Notifier;
 use Webkul\Workspace\Repositories\TaskPipelineRepository;
 use Webkul\Workspace\Repositories\TaskStateRepository;
 use Webkul\Workspace\Services\Presenter;
@@ -239,9 +241,75 @@ class TaskController extends Controller
         $activity = $this->task($id);
         Event::dispatch('activity.delete.before', $activity->id);
         $this->activities->delete($activity->id);
+        DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment'])->where('data->activity_id', $activity->id)->delete();
         Event::dispatch('activity.delete.after', $activity->id);
 
         return response()->json(['message' => 'Task deleted.']);
+    }
+
+    /* ---------- Checklist and comments inside a task ---------- */
+
+    public function details(int $id): JsonResponse
+    {
+        $activity = $this->task($id);
+        $rows = DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment'])->where('data->activity_id', $activity->id)->orderBy('id')->get();
+        $users = DB::table('users')->whereIn('id', $rows->pluck('user_id')->filter()->unique())->pluck('name', 'id');
+
+        return response()->json([
+            'items' => $rows->where('kind', 'task_item')->values()->map(fn ($r) => ['id' => $r->id, 'title' => $r->title, 'done' => $r->status === 'done']),
+            'comments' => $rows->where('kind', 'task_comment')->values()->map(fn ($r) => ['id' => $r->id, 'body' => (string) (json_decode((string) $r->data, true)['body'] ?? ''), 'author' => $users[$r->user_id] ?? 'Someone',
+                'mine' => (int) $r->user_id === (int) $this->currentUser()->id, 'when' => Carbon::parse($r->created_at)->diffForHumans()]),
+        ]);
+    }
+
+    public function addItem(int $id): JsonResponse
+    {
+        $activity = $this->task($id);
+        $title = request()->validate(['title' => 'required|string|max:255'])['title'];
+        abort_if(DB::table('workspace_records')->where('kind', 'task_item')->where('data->activity_id', $activity->id)->count() >= 100, 422, 'A task can hold up to 100 checklist items.');
+        DB::table('workspace_records')->insert(['kind' => 'task_item', 'title' => $title, 'status' => 'open', 'user_id' => $this->currentUser()->id, 'data' => json_encode(['activity_id' => $activity->id]), 'created_at' => now(), 'updated_at' => now()]);
+
+        return $this->details($activity->id);
+    }
+
+    public function updateItem(int $itemId): JsonResponse
+    {
+        $item = DB::table('workspace_records')->where('kind', 'task_item')->where('id', $itemId)->first() ?? abort(404);
+        $activityId = (int) (json_decode((string) $item->data, true)['activity_id'] ?? 0);
+        $this->task($activityId);
+        $data = request()->validate(['done' => 'sometimes|boolean', 'title' => 'sometimes|string|max:255', 'delete' => 'sometimes|boolean']);
+        if (! empty($data['delete'])) {
+            DB::table('workspace_records')->where('id', $itemId)->delete();
+        } else {
+            DB::table('workspace_records')->where('id', $itemId)->update(array_filter(['status' => isset($data['done']) ? ($data['done'] ? 'done' : 'open') : null, 'title' => $data['title'] ?? null]) + ['updated_at' => now()]);
+        }
+
+        return $this->details($activityId);
+    }
+
+    public function addComment(int $id): JsonResponse
+    {
+        $activity = $this->task($id);
+        $body = request()->validate(['body' => 'required|string|max:5000'])['body'];
+        DB::table('workspace_records')->insert(['kind' => 'task_comment', 'title' => 'Comment', 'status' => 'active', 'user_id' => $this->currentUser()->id, 'data' => json_encode(['activity_id' => $activity->id, 'body' => $body]), 'created_at' => now(), 'updated_at' => now()]);
+        // Let the assignee know when someone else comments on their task.
+        if ($activity->user_id && (int) $activity->user_id !== (int) $this->currentUser()->id) {
+            rescue(fn () => app(Notifier::class)->send($activity->user_id, 'task_comment', ['actor' => $this->currentUser()->name, 'name' => Str::limit((string) $activity->title, 60), 'comment' => Str::limit($body, 160)], route('admin.workspace.tasks.index', ['task' => $activity->id])), report: true);
+        }
+
+        return $this->details($activity->id);
+    }
+
+    /** Checklist progress for each task card, loaded once per request. */
+    protected ?Collection $checklists = null;
+
+    protected function checklist(int $activityId): ?array
+    {
+        $this->checklists ??= DB::table('workspace_records')->where('kind', 'task_item')
+            ->selectRaw("CAST(JSON_UNQUOTE(JSON_EXTRACT(data, '$.activity_id')) AS UNSIGNED) as aid, count(*) as total, sum(status = 'done') as done")->groupBy('aid')->get()->keyBy('aid');
+        $row = $this->checklists->get($activityId);
+
+        return $row ? ['done' => (int) $row->done, 'total' => (int) $row->total] : null;
     }
 
     /** Clients (companies) the user can see, for attaching a task. */
@@ -367,6 +435,7 @@ class TaskController extends Controller
             'priority' => $priority,
             'points' => $state->points ?? TaskState::DEFAULT_POINTS[$priority],
             'points_awarded' => $state?->points_awarded,
+            'checklist' => $this->checklist((int) $activity->id),
             'position' => $state->position ?? 0,
             'due' => $due?->toIso8601String(),
             'due_label' => $due ? ($due->isToday() ? 'Today' : ($due->isTomorrow() ? 'Tomorrow' : ($due->isYesterday() ? 'Yesterday' : $due->format($due->year === now()->year ? 'M j' : 'M j, Y')))) : null,

@@ -12,6 +12,10 @@
                 'update' => route('admin.workspace.tasks.update', '__ID__'),
                 'move' => route('admin.workspace.tasks.move', '__ID__'),
                 'delete' => route('admin.workspace.tasks.delete', '__ID__'),
+                'details' => route('admin.workspace.tasks.details', '__ID__'),
+                'items' => route('admin.workspace.tasks.items.store', '__ID__'),
+                'item' => route('admin.workspace.tasks.items.update', '__ID__'),
+                'comments' => route('admin.workspace.tasks.comments.store', '__ID__'),
                 'pipelineStore' => route('admin.workspace.tasks.pipelines.store'),
                 'pipelineUpdate' => route('admin.workspace.tasks.pipelines.update', '__ID__'),
                 'pipelineDelete' => route('admin.workspace.tasks.pipelines.delete', '__ID__'),
@@ -172,6 +176,19 @@
                     </div>
                 </div>
                 <p class="ws-faint" style="margin: 0; font-size: 12px;" data-ws-task-meta></p>
+                <div class="ws-task-extra" data-ws-task-extra hidden>
+                    <section class="ws-task-items">
+                        <h3>Checklist <span class="ws-faint" data-ws-check-count></span></h3>
+                        <div class="ws-task-check-bar"><i data-ws-check-bar></i></div>
+                        <ul data-ws-check-list></ul>
+                        @if ($canEdit)<div class="ws-task-inline"><input class="ws-input is-full" data-ws-check-new maxlength="255" placeholder="Add an item, press Enter"></div>@endif
+                    </section>
+                    <section class="ws-task-thread">
+                        <h3>Comments</h3>
+                        <div data-ws-comment-list></div>
+                        <div class="ws-task-inline"><textarea class="ws-textarea" rows="2" data-ws-comment-new maxlength="5000" placeholder="Write a comment. The person it's assigned to gets notified."></textarea><button type="button" class="ws-btn is-sm" data-ws-comment-send>Comment</button></div>
+                    </section>
+                </div>
             </div>
             <div class="ws-modal-foot">
                 <button type="button" class="ws-btn is-danger" data-ws-task-delete hidden style="margin-right: auto;">Delete</button>
@@ -213,6 +230,21 @@
 
 @push('styles')
     <style>
+        .ws-task-extra { display: grid; gap: 14px; border-top: 1px solid var(--ws-border, #eee); padding-top: 12px; }
+        .ws-task-extra h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+        .ws-task-check-bar { height: 4px; border-radius: 4px; background: var(--ws-border, #eee); overflow: hidden; margin-bottom: 6px; }
+        .ws-task-check-bar i { display: block; height: 100%; width: 0; background: var(--ws-accent, #f97316); transition: width .2s; }
+        .ws-task-items ul { list-style: none; margin: 0 0 6px; padding: 0; }
+        .ws-task-items li { display: flex; align-items: center; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+        .ws-task-items li label { display: flex; gap: 8px; align-items: center; cursor: pointer; flex: 1; }
+        .ws-task-items li.is-done span { text-decoration: line-through; opacity: .55; }
+        .ws-task-x { border: 0; background: none; color: inherit; opacity: .4; cursor: pointer; font-size: 16px; line-height: 1; }
+        .ws-task-x:hover { opacity: .9; }
+        .ws-task-inline { display: flex; gap: 6px; align-items: flex-end; }
+        .ws-task-inline textarea { flex: 1; }
+        .ws-task-comment { font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--ws-border, #f1f1f1); }
+        .ws-task-comment p { margin: 3px 0 0; white-space: normal; }
+        .ws-task-thread [data-ws-comment-list] { max-height: 220px; overflow: auto; margin-bottom: 6px; }
         .ws-tasks { padding: 14px 24px 24px; }
         .ws-tasks-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
         .ws-tasks-toolbar .ws-input.is-sm, .ws-tasks-toolbar .ws-select.is-sm { height: 28px; font-size: 12.5px; }
@@ -453,7 +485,7 @@
 
                 return '<article class="ws-task-card is-' + card.priority + (card.status === 'done' ? ' is-done' : '') + '" data-id="' + card.id + '" draggable="' + (config.canEdit ? 'true' : 'false') + '" tabindex="0">'
                     + '<div class="ws-task-title"><span class="ws-task-prio is-' + card.priority + '" title="' + escape(config.priorities[card.priority]) + ' priority"></span>' + escape(card.title) + '</div>'
-                    + ((client || due || where) ? '<div class="ws-task-row">' + where + client + due + '</div>' : '')
+                    + ((client || due || where || card.checklist) ? '<div class="ws-task-row">' + where + client + due + (card.checklist ? '<span class="ws-task-chip' + (card.checklist.done === card.checklist.total ? ' is-earned' : '') + '" title="Checklist">☑ ' + card.checklist.done + '/' + card.checklist.total + '</span>' : '') + '</div>' : '')
                     + '<div class="ws-task-foot"><div class="ws-task-row">' + avatar + points + '</div>' + advance + '</div>'
                     + '</article>';
             }
@@ -679,12 +711,55 @@
                 field('points').value = card ? card.points : config.defaultPoints.normal;
                 form.querySelector('[data-ws-task-meta]').textContent = card && card.points_awarded !== null && card.points_awarded !== undefined ? 'Finished: ' + card.points_awarded + ' points were awarded to ' + (card.assignee ? card.assignee.name : 'the assignee') + '.' : '';
                 form.querySelectorAll('input, select, textarea').forEach((node) => { if (! config.canEdit) node.disabled = true; });
+                form.querySelector('[data-ws-comment-new]').disabled = false;
+                extra.hidden = ! card;
+                if (card) loadDetails(card.id);
                 ws.openModal('ws-task-modal');
             }
 
             function edit(card) {
                 if (card) openForm(card);
             }
+
+            /* ---------- Checklist and comments ---------- */
+            const extra = form.querySelector('[data-ws-task-extra]');
+            const route = (name, id) => config.urls[name].replace('__ID__', id);
+            function renderDetails(data) {
+                const done = data.items.filter((i) => i.done).length;
+                extra.querySelector('[data-ws-check-count]').textContent = data.items.length ? done + ' of ' + data.items.length : '';
+                extra.querySelector('[data-ws-check-bar]').style.width = data.items.length ? (100 * done / data.items.length) + '%' : '0';
+                extra.querySelector('[data-ws-check-list]').innerHTML = data.items.map((i) => '<li class="' + (i.done ? 'is-done' : '') + '"><label><input type="checkbox" data-item="' + i.id + '"' + (i.done ? ' checked' : '') + (config.canEdit ? '' : ' disabled') + '> <span>' + escape(i.title) + '</span></label>' + (config.canEdit ? '<button type="button" class="ws-task-x" data-item-remove="' + i.id + '" aria-label="Remove item">×</button>' : '') + '</li>').join('');
+                extra.querySelector('[data-ws-comment-list]').innerHTML = data.comments.length
+                    ? data.comments.map((c) => '<div class="ws-task-comment"><strong>' + escape(c.author) + '</strong> <span class="ws-faint">' + escape(c.when) + '</span><p>' + escape(c.body).replace(/\n/g, '<br>') + '</p></div>').join('')
+                    : '<p class="ws-faint" style="font-size: 12.5px; margin: 0;">No comments yet.</p>';
+            }
+            async function loadDetails(id) {
+                renderDetails({ items: [], comments: [] });
+                try { renderDetails(await ws.request('GET', route('details', id))); } catch (error) { ws.toast(error.message, true); }
+            }
+            async function detailCall(method, url, body) {
+                try { renderDetails(await ws.request(method, url, body)); load(false); } catch (error) { ws.toast(error.message, true); }
+            }
+            const checkNew = extra.querySelector('[data-ws-check-new]');
+            if (checkNew) checkNew.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                const title = checkNew.value.trim();
+                if (title && editing) { checkNew.value = ''; detailCall('POST', route('items', editing.id), { title }); }
+            });
+            extra.addEventListener('change', (event) => {
+                const box = event.target.closest('[data-item]');
+                if (box) detailCall('PUT', route('item', box.dataset.item), { done: box.checked });
+            });
+            extra.addEventListener('click', (event) => {
+                const remove = event.target.closest('[data-item-remove]');
+                if (remove) detailCall('PUT', route('item', remove.dataset.itemRemove), { delete: true });
+                if (event.target.closest('[data-ws-comment-send]')) {
+                    const box = extra.querySelector('[data-ws-comment-new]');
+                    const text = box.value.trim();
+                    if (text && editing) { box.value = ''; detailCall('POST', route('comments', editing.id), { body: text }); }
+                }
+            });
 
             function fillColumns(selected) {
                 const board = boardOf(field('pipeline_id').value);

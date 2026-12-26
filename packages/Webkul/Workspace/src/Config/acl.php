@@ -70,7 +70,7 @@ return [
             'admin.workspace.tasks.store',
             'admin.workspace.tasks.update',
             'admin.workspace.tasks.move',
-            'admin.workspace.tasks.delete', 'admin.workspace.tasks.pipelines.store', 'admin.workspace.tasks.pipelines.update', 'admin.workspace.tasks.pipelines.delete',
+            'admin.workspace.tasks.delete', 'admin.workspace.tasks.details', 'admin.workspace.tasks.items.store', 'admin.workspace.tasks.items.update', 'admin.workspace.tasks.comments.store', 'admin.workspace.tasks.pipelines.store', 'admin.workspace.tasks.pipelines.update', 'admin.workspace.tasks.pipelines.delete',
             'admin.workspace.phone.state', 'admin.workspace.phone.caller', 'admin.workspace.calls.outcome', 'admin.workspace.calls.notes', 'admin.workspace.calls.recent',
             'admin.workspace.phone.preferences',
             'admin.workspace.phone.token',
