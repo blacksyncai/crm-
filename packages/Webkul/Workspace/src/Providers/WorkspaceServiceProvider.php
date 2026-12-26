@@ -392,6 +392,7 @@ class WorkspaceServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(Tenancy::class);
+        $this->app->scoped(\Webkul\Workspace\Platform\Nango::class);
         $this->app->make(Tenancy::class)->boot();
         $this->app->scoped('workspace.asset_records', fn () => DB::table('workspace_assets')->whereIn('status', ['ready', 'queued'])->whereNotNull('content')->get(['entity_type', 'entity_id', 'updated_at', 'checksum'])->keyBy(fn ($a) => $a->entity_type.':'.$a->entity_id));
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/workspace.php', 'workspace');

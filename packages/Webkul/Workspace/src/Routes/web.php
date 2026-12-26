@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Webkul\Workspace\Http\Controllers\Settings\NangoController;
 use Webkul\Workspace\Http\Controllers\IntelligentListController;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AgentController;
@@ -506,6 +507,11 @@ Route::post('owner/leave', [OwnerController::class, 'leave'])->name('admin.works
 Route::post('appearance', [Appearance::class, 'update'])->name('admin.workspace.appearance');
 
 // Settings → API: keys, base URLs and docs.
+Route::controller(NangoController::class)->prefix('settings/integrations-hub/nango')->middleware('throttle:40,1')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.hub.nango');
+    Route::post('{provider}/connect', 'connect')->name('admin.workspace.hub.nango.connect');
+    Route::post('{provider}/enable', 'enable')->name('admin.workspace.hub.nango.enable');
+});
 Route::get('settings/integrations-hub', [IntegrationHubController::class, 'index'])->name('admin.workspace.hub.index');
 
 // Settings → Google Drive: Sheets, CSV, Excel files, Doc tables and folders that keep leads and contacts in step.

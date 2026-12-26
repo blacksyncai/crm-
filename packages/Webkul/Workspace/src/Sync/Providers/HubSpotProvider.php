@@ -34,6 +34,12 @@ class HubSpotProvider extends Provider
 
     protected function http(): PendingRequest
     {
+        if (isset($this->credentials['nango'])) {
+            $token = app(\Webkul\Workspace\Platform\Nango::class)->token($this->credentials['nango']);
+
+            return $this->client('https://api.hubapi.com/')->withoutRedirecting()->withToken($token);
+        }
+
         return $this->client('https://api.hubapi.com/')
             ->withToken((string) ($this->credentials['access_token'] ?? ''));
     }

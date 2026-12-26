@@ -33,6 +33,12 @@ class PipedriveProvider extends Provider
 
     protected function http(): PendingRequest
     {
+        if (isset($this->credentials['nango'])) {
+            $token = app(\Webkul\Workspace\Platform\Nango::class)->token($this->credentials['nango']);
+
+            return $this->client('https://api.pipedrive.com/v1/')->withoutRedirecting()->withToken($token);
+        }
+
         $domain = trim((string) ($this->credentials['company_domain'] ?? ''));
 
         $base = $domain !== '' && preg_match('/^[a-z0-9-]+$/i', $domain)

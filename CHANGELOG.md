@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Connect apps through Nango in Settings → Integrations, with separate authorization and sync controls for each workspace.
+
 * [fix] Signing in no longer fails with "400 Bad Request: Size of a request header field exceeds server limit" when the browser holds sign-in cookies from both the old and new login setups; the server now accepts larger cookie headers.
 * [feature] Intelligent Lists adds daily queues, grouped rules, shared definitions and reviewed dialer and campaign handoffs.
 * [fix] MCP call logs advance last contact only for confirmed conversation outcomes.

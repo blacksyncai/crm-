@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'nango' => [
+        'secret' => env('NANGO_SECRET_KEY'),
+        'development' => env('NANGO_SECRET_KEY_DEV'),
+    ],
     // Skip tracing (owner phones and emails) through DataSkip. Only the BlackSync workspace uses this key; each paid pull
     // needs the passcode, kept here only as a hash.
     'dataskip' => [

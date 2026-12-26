@@ -40,7 +40,7 @@ class Calendly
     /** The person's active event types, for booking from the CRM. */
     public function eventTypes(Connection $connection): array
     {
-        $token = $connection->credentials['token'] ?? null;
+        $token = Nango::credential($connection, 'token');
         $user = $connection->data['user_uri'] ?? null;
         if (! $token || ! $user) {
             return [];
@@ -63,7 +63,7 @@ class Calendly
     /** Pull bookings from the last 30 days and ahead; returns how many were new or changed. */
     public function sync(Connection $connection): int
     {
-        $token = $connection->credentials['token'] ?? null;
+        $token = Nango::credential($connection, 'token');
         $user = $connection->data['user_uri'] ?? null;
         if (! $token || ! $user) {
             return 0;

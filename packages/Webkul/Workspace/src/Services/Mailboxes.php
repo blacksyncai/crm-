@@ -52,6 +52,9 @@ class Mailboxes
     public function token(Connection $account, bool $refresh = false): string
     {
         $credentials = $account->credentials;
+        if (isset($credentials['nango'])) {
+            return app(\Webkul\Workspace\Platform\Nango::class)->token($credentials['nango'], $refresh);
+        }
         if (! $refresh && ($credentials['expires_at'] ?? 0) > time() + 60) {
             return $credentials['access_token'];
         }

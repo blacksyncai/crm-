@@ -41,7 +41,7 @@ class CalCom
     /** The person's event types, for booking from the CRM. */
     public function eventTypes(Connection $connection): array
     {
-        $key = $connection->credentials['api_key'] ?? null;
+        $key = Nango::credential($connection, 'api_key');
         if (! $key) {
             return [];
         }
@@ -61,7 +61,7 @@ class CalCom
     /** Open start times (UTC ISO) for one event type over the next days, grouped by local day. */
     public function slots(Connection $connection, string $eventTypeId, string $timeZone, int $days = 7): array
     {
-        $key = $connection->credentials['api_key'] ?? null;
+        $key = Nango::credential($connection, 'api_key');
         if (! $key) {
             return [];
         }
@@ -80,7 +80,7 @@ class CalCom
     /** Book a time on the person's Cal.com for a guest. Cal.com sends its usual confirmation emails. */
     public function book(Connection $connection, string $eventTypeId, string $start, string $name, string $email, string $timeZone): array
     {
-        $key = $connection->credentials['api_key'] ?? null;
+        $key = Nango::credential($connection, 'api_key');
         abort_unless($key, 422, 'Cal.com isn\'t connected.');
         $response = $this->http($key, '2024-08-13')->post(self::API.'/bookings', [
             'start' => Carbon::parse($start)->utc()->toIso8601ZuluString(), 'eventTypeId' => (int) $eventTypeId,
@@ -104,7 +104,7 @@ class CalCom
     /** Pull bookings from the last 30 days and ahead; returns how many were new or changed. */
     public function sync(Connection $connection): int
     {
-        $key = $connection->credentials['api_key'] ?? null;
+        $key = Nango::credential($connection, 'api_key');
         if (! $key) {
             return 0;
         }
