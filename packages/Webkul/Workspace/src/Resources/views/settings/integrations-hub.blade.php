@@ -10,6 +10,9 @@
         </div>
         <span class="ws-hub-score" aria-label="{{ $connected }} of {{ $total }} connected"><strong>{{ $connected }}</strong> of {{ $total }} connected</span>
     </header>
+    @if(app(\Webkul\Workspace\Platform\Nango::class)->secret())
+        <a class="ws-btn is-primary" href="{{ route('admin.workspace.hub.nango') }}">Connect apps with Nango →</a>
+    @endif
 
     @foreach ($groups as $group => $cards)
         <section class="ws-hub-group" aria-labelledby="hub-{{ \Illuminate\Support\Str::slug($group) }}">

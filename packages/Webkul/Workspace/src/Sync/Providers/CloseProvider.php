@@ -28,6 +28,12 @@ class CloseProvider extends Provider
 
     protected function http(): PendingRequest
     {
+        if (isset($this->credentials['nango'])) {
+            $token = app(\Webkul\Workspace\Platform\Nango::class)->token($this->credentials['nango']);
+
+            return $this->client('https://api.close.com/api/v1/')->withoutRedirecting()->withToken($token);
+        }
+
         return $this->client('https://api.close.com/api/v1/')
             ->withBasicAuth((string) ($this->credentials['api_key'] ?? ''), '');
     }

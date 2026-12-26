@@ -21,6 +21,7 @@ return [
             'admin.workspace.mailboxes.delete',
             'admin.workspace.mcp.index',
             'admin.workspace.hub.index',
+            'admin.workspace.hub.nango', 'admin.workspace.hub.nango.connect', 'admin.workspace.hub.nango.enable',
             'admin.workspace.mcp.create',
             'admin.workspace.mcp.revoke',
             'admin.workspace.mcp.access',

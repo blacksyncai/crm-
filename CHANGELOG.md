@@ -6,6 +6,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 * [feature] Swarm leads go straight onto a pipeline: "+ Pipeline" on each listing card, or "Add to" any pipeline (Wholesaling first) from the property sheet. The deal gets the max offer as its value, a company named for the address and an owner contact to fill in; a property already on a pipeline keeps its one deal.
 * [feature] Real estate deals show the house photo on top of their pipeline card and on the Wholesale deals page.
+* [feature] Connect apps through Nango in Settings → Integrations, with separate authorization and sync controls for each workspace.
+
 * [fix] Signing in no longer fails with "400 Bad Request: Size of a request header field exceeds server limit" when the browser holds sign-in cookies from both the old and new login setups; the server now accepts larger cookie headers.
 * [feature] Intelligent Lists adds daily queues, grouped rules, shared definitions and reviewed dialer and campaign handoffs.
 * [fix] MCP call logs advance last contact only for confirmed conversation outcomes.
