@@ -128,6 +128,7 @@ class TaskController extends Controller
                 'created_by' => $this->currentUser()->id,
             ])->save();
             Event::dispatch('activity.create.after', $activity);
+            $this->logEvent($activity->id, 'created this task');
 
             return $state;
         });
@@ -139,6 +140,7 @@ class TaskController extends Controller
     {
         $activity = $this->task($id);
         $data = $this->validated(true);
+        $this->logChanges($activity, $data);
         DB::transaction(function () use ($activity, $data) {
             $values = array_intersect_key($data, array_flip(['title', 'comment', 'user_id']));
             if (array_key_exists('due', $data)) {
@@ -225,6 +227,10 @@ class TaskController extends Controller
         });
 
         $after = $this->board->state($activity->fresh());
+        if ($after->status !== $before->status || $after->stage !== $before->stage || (int) $after->pipeline_id !== (int) $before->pipeline_id) {
+            $name = $stage['name'] ?? (TaskState::STATUSES[$after->status] ?? $after->status);
+            $this->logEvent($activity->id, $after->status === 'done' ? 'finished this task' : ($before->status === 'done' ? 'reopened this in '.$name : 'moved this to '.$name));
+        }
         if ($data['status'] === 'done' && $before->points_awarded === null && $after->points_awarded !== null) {
             $earned = $after->points_awarded;
         }
@@ -241,7 +247,7 @@ class TaskController extends Controller
         $activity = $this->task($id);
         Event::dispatch('activity.delete.before', $activity->id);
         $this->activities->delete($activity->id);
-        DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment'])->where('data->activity_id', $activity->id)->delete();
+        DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment', 'task_event'])->where('data->activity_id', $activity->id)->delete();
         Event::dispatch('activity.delete.after', $activity->id);
 
         return response()->json(['message' => 'Task deleted.']);
@@ -252,13 +258,20 @@ class TaskController extends Controller
     public function details(int $id): JsonResponse
     {
         $activity = $this->task($id);
-        $rows = DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment'])->where('data->activity_id', $activity->id)->orderBy('id')->get();
+        $rows = DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment', 'task_event'])->where('data->activity_id', $activity->id)->orderBy('id')->get();
         $users = DB::table('users')->whereIn('id', $rows->pluck('user_id')->filter()->unique())->pluck('name', 'id');
 
         return response()->json([
             'items' => $rows->where('kind', 'task_item')->values()->map(fn ($r) => ['id' => $r->id, 'title' => $r->title, 'done' => $r->status === 'done']),
             'comments' => $rows->where('kind', 'task_comment')->values()->map(fn ($r) => ['id' => $r->id, 'body' => (string) (json_decode((string) $r->data, true)['body'] ?? ''), 'author' => $users[$r->user_id] ?? 'Someone',
                 'mine' => (int) $r->user_id === (int) $this->currentUser()->id, 'when' => Carbon::parse($r->created_at)->diffForHumans()]),
+            'feed' => $rows->whereIn('kind', ['task_comment', 'task_event'])->values()->map(fn ($r) => [
+                'type' => $r->kind === 'task_comment' ? 'comment' : 'event',
+                'author' => (int) $r->user_id === (int) $this->currentUser()->id ? 'You' : ($users[$r->user_id] ?? 'Someone'),
+                'text' => $r->kind === 'task_comment' ? (string) (json_decode((string) $r->data, true)['body'] ?? '') : $r->title,
+                'when' => Carbon::parse($r->created_at)->diffForHumans(),
+                'at' => Carbon::parse($r->created_at)->format('M j, g:i A'),
+            ]),
         ]);
     }
 
@@ -298,6 +311,37 @@ class TaskController extends Controller
         }
 
         return $this->details($activity->id);
+    }
+
+    /** A line in the task's activity history ("moved this to Review"). */
+    protected function logEvent(int $activityId, string $text): void
+    {
+        rescue(fn () => DB::table('workspace_records')->insert(['kind' => 'task_event', 'title' => Str::limit($text, 250, ''), 'status' => 'active', 'user_id' => $this->currentUser()->id,
+            'data' => json_encode(['activity_id' => $activityId]), 'created_at' => now(), 'updated_at' => now()]), report: true);
+    }
+
+    protected function logChanges($activity, array $data): void
+    {
+        if (isset($data['title']) && $data['title'] !== $activity->title) {
+            $this->logEvent($activity->id, 'renamed this to “'.$data['title'].'”');
+        }
+        if (array_key_exists('user_id', $data) && (int) $data['user_id'] !== (int) $activity->user_id && $data['user_id']) {
+            $this->logEvent($activity->id, 'assigned this to '.(DB::table('users')->where('id', $data['user_id'])->value('name') ?? 'someone'));
+        }
+        if (array_key_exists('due', $data)) {
+            $old = $activity->schedule_from ? Carbon::parse($activity->schedule_from)->toDateString() : null;
+            $new = $data['due'] ? Carbon::parse($data['due'])->toDateString() : null;
+            if ($old !== $new) {
+                $this->logEvent($activity->id, $new ? 'set the due date to '.Carbon::parse($new)->format('M j') : 'removed the due date');
+            }
+        }
+        $state = $this->board->state($activity);
+        if (isset($data['priority']) && $data['priority'] !== ($state->priority ?? 'normal')) {
+            $this->logEvent($activity->id, 'set priority to '.(TaskState::PRIORITIES[$data['priority']] ?? $data['priority']));
+        }
+        if (array_key_exists('comment', $data) && (string) $data['comment'] !== (string) $activity->comment) {
+            $this->logEvent($activity->id, 'updated the description');
+        }
     }
 
     /** Checklist progress for each task card, loaded once per request. */

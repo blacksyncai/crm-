@@ -117,82 +117,86 @@
     </div>
 
     <div class="ws-modal-backdrop" id="ws-task-modal" hidden>
-        <form class="ws-modal" style="width: min(560px, 100%);" data-ws-task-form novalidate>
-            <div class="ws-modal-head">
-                <h2 data-ws-task-form-title>New task</h2>
+        <form class="ws-modal ws-tmodal is-new" data-ws-task-form novalidate>
+            <div class="ws-tmodal-top">
+                <span class="ws-tmodal-crumb">@include('workspace::partials.icon', ['name' => 'task']) <span data-ws-task-crumb>Tasks</span></span>
+                <h2 class="ws-sr-only" data-ws-task-form-title>New task</h2>
                 <button type="button" class="ws-btn is-ghost is-icon" data-ws-close aria-label="Close">@include('workspace::partials.icon', ['name' => 'x'])</button>
             </div>
-            <div class="ws-modal-body">
-                <div class="ws-field">
-                    <label for="ws-task-title">What needs doing?</label>
-                    <input class="ws-input is-full" id="ws-task-title" name="title" required maxlength="255" autofocus placeholder="Send the proposal to…">
-                </div>
-                <div class="ws-field">
-                    <label for="ws-task-comment">Details</label>
-                    <textarea class="ws-textarea" id="ws-task-comment" name="comment" rows="3" placeholder="Steps, links, context"></textarea>
-                </div>
-                <div class="ws-field-row">
-                    <div class="ws-field">
-                        <label for="ws-task-user">Assign to</label>
-                        <select class="ws-select is-full" id="ws-task-user" name="user_id">
-                            @foreach ($assignees as $assignee)
-                                <option value="{{ $assignee->id }}">{{ $assignee->name }}</option>
-                            @endforeach
-                        </select>
+            <div class="ws-tmodal-split">
+                <div class="ws-tmodal-main">
+                    <label class="ws-sr-only" for="ws-task-title">Task name</label>
+                    <input class="ws-ttitle-input" id="ws-task-title" name="title" required maxlength="255" autofocus placeholder="Task name" autocomplete="off">
+
+                    <div class="ws-tprops">
+                        <div class="ws-tprop" data-ws-task-column-field>
+                            <label for="ws-task-status">@include('workspace::partials.icon', ['name' => 'check-circle']) Status</label>
+                            <select class="ws-tprop-input is-status" id="ws-task-status" name="status"></select>
+                        </div>
+                        <div class="ws-tprop">
+                            <label for="ws-task-user">@include('workspace::partials.icon', ['name' => 'user']) Assignee</label>
+                            <select class="ws-tprop-input" id="ws-task-user" name="user_id">
+                                @foreach ($assignees as $assignee)
+                                    <option value="{{ $assignee->id }}">{{ $assignee->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="ws-tprop">
+                            <label for="ws-task-due">@include('workspace::partials.icon', ['name' => 'calendar']) Due date</label>
+                            <input class="ws-tprop-input" type="date" id="ws-task-due" name="due">
+                        </div>
+                        <div class="ws-tprop">
+                            <label for="ws-task-priority">@include('workspace::partials.icon', ['name' => 'alert']) Priority</label>
+                            <select class="ws-tprop-input" id="ws-task-priority" name="priority">
+                                @foreach ($priorities as $key => $label)
+                                    <option value="{{ $key }}" @selected($key === 'normal')>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="ws-tprop ws-task-client-field">
+                            <label for="ws-task-client">@include('workspace::partials.icon', ['name' => 'building']) Client</label>
+                            <div class="ws-tprop-wrap">
+                                <input class="ws-tprop-input" id="ws-task-client" autocomplete="off" placeholder="Empty" data-ws-task-client>
+                                <input type="hidden" name="organization_id">
+                                <div class="ws-task-suggest" data-ws-task-suggest hidden></div>
+                            </div>
+                        </div>
+                        <div class="ws-tprop">
+                            <label for="ws-task-pipeline">@include('workspace::partials.icon', ['name' => 'columns']) Board</label>
+                            <select class="ws-tprop-input" id="ws-task-pipeline" name="pipeline_id"></select>
+                        </div>
+                        <div class="ws-tprop">
+                            <label for="ws-task-points">@include('workspace::partials.icon', ['name' => 'trophy']) Points</label>
+                            <input class="ws-tprop-input" type="number" min="1" max="500" id="ws-task-points" name="points" value="{{ $defaultPoints['normal'] }}">
+                        </div>
                     </div>
-                    <div class="ws-field ws-task-client-field">
-                        <label for="ws-task-client">Client</label>
-                        <input class="ws-input is-full" id="ws-task-client" autocomplete="off" placeholder="Search companies" data-ws-task-client>
-                        <input type="hidden" name="organization_id">
-                        <div class="ws-task-suggest" data-ws-task-suggest hidden></div>
+
+                    <div class="ws-tblock">
+                        <label for="ws-task-comment" class="ws-tblock-label">Description</label>
+                        <textarea class="ws-tdesc" id="ws-task-comment" name="comment" rows="3" placeholder="Add a description: steps, links, context"></textarea>
                     </div>
-                </div>
-                <div class="ws-field-row">
-                    <div class="ws-field">
-                        <label for="ws-task-due">Due</label>
-                        <input class="ws-input is-full" type="date" id="ws-task-due" name="due">
-                    </div>
-                    <div class="ws-field">
-                        <label for="ws-task-pipeline">Board</label>
-                        <select class="ws-select is-full" id="ws-task-pipeline" name="pipeline_id"></select>
-                    </div>
-                </div>
-                <div class="ws-field" data-ws-task-column-field>
-                    <label for="ws-task-status">Column</label>
-                    <select class="ws-select is-full" id="ws-task-status" name="status"></select>
-                </div>
-                <div class="ws-field-row">
-                    <div class="ws-field">
-                        <label for="ws-task-priority">Priority</label>
-                        <select class="ws-select is-full" id="ws-task-priority" name="priority">
-                            @foreach ($priorities as $key => $label)
-                                <option value="{{ $key }}" @selected($key === 'normal')>{{ $label }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="ws-field">
-                        <label for="ws-task-points">Points</label>
-                        <input class="ws-input is-full" type="number" min="1" max="500" id="ws-task-points" name="points" value="{{ $defaultPoints['normal'] }}">
-                    </div>
-                </div>
-                <p class="ws-faint" style="margin: 0; font-size: 12px;" data-ws-task-meta></p>
-                <div class="ws-task-extra" data-ws-task-extra hidden>
-                    <section class="ws-task-items">
-                        <h3>Checklist <span class="ws-faint" data-ws-check-count></span></h3>
+
+                    <div class="ws-tblock ws-task-items" data-ws-task-extra>
+                        <div class="ws-tblock-label">Checklist <span class="ws-faint" data-ws-check-count></span></div>
                         <div class="ws-task-check-bar"><i data-ws-check-bar></i></div>
                         <ul data-ws-check-list></ul>
-                        @if ($canEdit)<div class="ws-task-inline"><input class="ws-input is-full" data-ws-check-new maxlength="255" placeholder="Add an item, press Enter"></div>@endif
-                    </section>
-                    <section class="ws-task-thread">
-                        <h3>Comments</h3>
-                        <div data-ws-comment-list></div>
-                        <div class="ws-task-inline"><textarea class="ws-textarea" rows="2" data-ws-comment-new maxlength="5000" placeholder="Write a comment. The person it's assigned to gets notified."></textarea><button type="button" class="ws-btn is-sm" data-ws-comment-send>Comment</button></div>
-                    </section>
+                        @if ($canEdit)<input class="ws-tadd-input" data-ws-check-new maxlength="255" placeholder="+ Add item">@endif
+                    </div>
+                    <p class="ws-faint" style="margin: 0; font-size: 12px;" data-ws-task-meta></p>
                 </div>
+
+                <aside class="ws-tmodal-side ws-task-thread" data-ws-task-side>
+                    <div class="ws-tside-head">Activity</div>
+                    <div class="ws-tfeed" data-ws-comment-list></div>
+                    <div class="ws-tcompose">
+                        <textarea rows="2" data-ws-comment-new maxlength="5000" placeholder="Write a comment…"></textarea>
+                        <div class="ws-tcompose-foot"><span class="ws-faint">The assignee gets notified</span><button type="button" class="ws-btn is-primary is-sm" data-ws-comment-send>Comment</button></div>
+                    </div>
+                </aside>
             </div>
             <div class="ws-modal-foot">
                 <button type="button" class="ws-btn is-danger" data-ws-task-delete hidden style="margin-right: auto;">Delete</button>
-                <button type="button" class="ws-btn" data-ws-close>Cancel</button>
+                <button type="button" class="ws-btn" data-ws-close>Close</button>
                 @if ($canEdit)
                     <button type="submit" class="ws-btn is-primary">Save task</button>
                 @endif
@@ -230,6 +234,79 @@
 
 @push('styles')
     <style>
+        .ws-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+        .ws-tmodal { width: min(1080px, 100%); max-height: min(860px, calc(100vh - 40px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+        .ws-tmodal.is-new { width: min(640px, 100%); }
+        .ws-tmodal-top { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 10px 20px; border-bottom: 1px solid var(--ws-border); }
+        .ws-tmodal-crumb { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ws-muted); }
+        .ws-tmodal-crumb svg { width: 14px; height: 14px; }
+        .ws-tmodal-split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; flex: 1; }
+        .ws-tmodal.is-new .ws-tmodal-split { grid-template-columns: 1fr; }
+        .ws-tmodal.is-new .ws-tmodal-side, .ws-tmodal.is-new [data-ws-task-extra] { display: none; }
+        .ws-tmodal-main { overflow: auto; padding: 22px 28px 20px; display: flex; flex-direction: column; gap: 18px; }
+        .ws-ttitle-input { border: 0; outline: 0; background: none; font-size: 24px; font-weight: 600; letter-spacing: -.01em; color: var(--ws-text, #14202a); padding: 2px 0; width: 100%; }
+        .ws-ttitle-input::placeholder { color: #b5bcc6; }
+        .ws-tprops { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; }
+        .ws-tprop { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; min-height: 36px; }
+        .ws-tprop > label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ws-muted); }
+        .ws-tprop > label svg { width: 15px; height: 15px; opacity: .8; }
+        .ws-tprop-wrap { position: relative; }
+        .ws-tprop-input { width: 100%; height: 30px; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 0 8px; font: inherit; font-size: 13px; color: var(--ws-text, #14202a); cursor: pointer; }
+        .ws-tprop-input:hover { background: rgba(20, 32, 42, .04); }
+        .ws-tprop-input:focus { outline: 0; border-color: var(--ws-accent); background: #fff; }
+        select.ws-tprop-input { appearance: none; -webkit-appearance: none; }
+        .ws-tprop-input.is-status { width: auto; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #fff; background: #8a94a3; padding: 0 12px; height: 26px; border-radius: 6px; }
+        .ws-tprop-input.is-status.is-progress { background: #3b82f6; }
+        .ws-tprop-input.is-status.is-done { background: #16a34a; }
+        .ws-tblock { display: flex; flex-direction: column; gap: 6px; }
+        .ws-tblock-label { font-size: 13px; font-weight: 600; color: var(--ws-text, #14202a); }
+        .ws-tdesc { width: 100%; min-height: 84px; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; margin-left: -10px; font: inherit; font-size: 13.5px; line-height: 1.55; background: transparent; resize: vertical; }
+        .ws-tdesc:hover { background: rgba(20, 32, 42, .03); }
+        .ws-tdesc:focus { outline: 0; border-color: var(--ws-accent); background: #fff; }
+        .ws-tadd-input { border: 0; border-bottom: 1px dashed var(--ws-border); background: none; padding: 6px 2px; font: inherit; font-size: 13px; outline: 0; }
+        .ws-tadd-input:focus { border-bottom-color: var(--ws-accent); }
+        .ws-tmodal-side { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--ws-border); background: rgba(20, 32, 42, .025); }
+        .ws-tside-head { padding: 14px 18px 10px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--ws-border); }
+        .ws-tfeed { flex: 1; overflow: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 220px; }
+        .ws-tfeed-event { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: baseline; font-size: 12px; color: var(--ws-muted); }
+        .ws-tfeed-event strong { color: var(--ws-text, #14202a); font-weight: 600; }
+        .ws-tfeed-dot { width: 6px; height: 6px; border-radius: 50%; background: #c3c9d1; transform: translateY(-1px); }
+        .ws-tfeed-when { font-size: 11px; white-space: nowrap; }
+        .ws-tfeed-comment { background: #fff; border: 1px solid var(--ws-border); border-radius: 10px; padding: 9px 11px; font-size: 13px; }
+        .ws-tfeed-who { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 3px; }
+        .ws-tfeed-who span { color: var(--ws-muted); font-size: 11px; }
+        .ws-tfeed-comment p { margin: 0; line-height: 1.5; }
+        .ws-tfeed-empty { margin: auto 0; text-align: center; font-size: 12.5px; color: var(--ws-muted); }
+        .ws-tcompose { padding: 10px 14px 12px; border-top: 1px solid var(--ws-border); background: var(--cb-glass, #fff); }
+        .ws-tcompose textarea { width: 100%; border: 1px solid var(--ws-border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; resize: none; outline: 0; background: #fff; }
+        .ws-tcompose textarea:focus { border-color: var(--ws-accent); }
+        .ws-tcompose-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11.5px; }
+        .ws-tmodal .ws-modal-foot { border-top: 1px solid var(--ws-border); padding: 10px 16px; }
+        @media (max-width: 860px) {
+            .ws-tmodal-split { grid-template-columns: 1fr; overflow: auto; }
+            .ws-tmodal-main { overflow: visible; padding: 18px; }
+            .ws-tprops { grid-template-columns: 1fr; }
+            .ws-tmodal-side { border-left: 0; border-top: 1px solid var(--ws-border); }
+            .ws-tfeed { min-height: 120px; max-height: none; }
+        }
+        .ws-tstatus { display: inline-flex; align-items: center; height: 22px; max-width: 100%; padding: 0 8px; border: 0; border-radius: 5px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #fff; background: #8a94a3; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ws-tstatus.is-progress { background: #3b82f6; }
+        .ws-tstatus.is-done { background: #16a34a; }
+        .ws-tstatus:hover { filter: brightness(1.08); }
+        .ws-tmenu { position: fixed; z-index: 2000; min-width: 180px; background: #fff; border: 1px solid var(--ws-border); border-radius: 10px; box-shadow: 0 12px 32px rgba(20, 32, 42, .16); padding: 6px; }
+        .ws-tmenu-title { padding: 4px 8px 6px; font-size: 11px; color: var(--ws-muted); }
+        .ws-tmenu button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 7px 8px; border-radius: 6px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+        .ws-tmenu button:hover { background: rgba(20, 32, 42, .05); }
+        .ws-tmenu i { width: 9px; height: 9px; border-radius: 3px; background: #8a94a3; }
+        .ws-tmenu i.is-progress { background: #3b82f6; }
+        .ws-tmenu i.is-done { background: #16a34a; }
+        .ws-ttable .ws-trow.is-add { cursor: text; color: var(--ws-muted); }
+        .ws-trow.is-add input { grid-column: 2 / -1; border: 0; background: none; outline: 0; font: inherit; font-size: 13px; padding: 0; height: 38px; }
+        .ws-trow.is-add .ws-tplus { text-align: center; font-size: 16px; }
+        .ws-task-advance.ws-tcheck { padding: 0 !important; min-height: 0 !important; min-width: 0 !important; height: 17px !important; width: 17px !important; flex: none; }
+        .ws-ttitle-input:focus, .ws-ttitle-input:focus-visible { outline: none !important; box-shadow: none !important; }
+        .ws-tprop-input.is-status { justify-self: start; }
+        .ws-tstatus.is-review, .ws-tprop-input.is-status.is-review, .ws-tmenu i.is-review { background: #d97706; }
         .ws-tgroup { display: flex; flex-direction: column; gap: 6px; }
         .ws-tgroup-head { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 0; cursor: pointer; align-self: flex-start; font: inherit; }
         .ws-tgroup-caret { display: inline-block; width: 12px; color: var(--ws-muted); transform: rotate(90deg); transition: transform .15s; font-size: 15px; line-height: 1; }
@@ -242,7 +319,7 @@
         .ws-ttable { background: var(--cb-glass, #fff); border: 1px solid var(--ws-border); border-radius: 12px; overflow: hidden; }
         .ws-ttable .ws-trow { border: 0; border-top: 1px solid var(--ws-border); box-shadow: none !important; }
         .ws-ttable > .ws-trow:first-child { border-top: 0; }
-        .ws-task-card.ws-trow, .ws-trow { display: grid; grid-template-columns: 34px minmax(0, 1fr) 170px 96px 64px 88px; align-items: center; min-height: 40px; padding: 0 12px 0 6px; border-top: 1px solid var(--ws-border); font-size: 13px; cursor: pointer; background: transparent; box-shadow: none; border-radius: 0; }
+        .ws-task-card.ws-trow, .ws-trow { display: grid; grid-template-columns: 34px minmax(0, 1fr) 130px 160px 90px 60px 80px; align-items: center; min-height: 40px; padding: 0 12px 0 6px; border-top: 1px solid var(--ws-border); font-size: 13px; cursor: pointer; background: transparent; box-shadow: none; border-radius: 0; }
         .ws-trow:first-child { border-top: 0; }
         .ws-ttable .ws-trow:not(.is-head):hover { background: rgba(20, 32, 42, .03); }
         .ws-trow.is-head { min-height: 30px; font-size: 11px; color: var(--ws-muted); cursor: default; text-transform: none; }
@@ -264,8 +341,8 @@
         .ws-tmore:hover { color: var(--ws-accent); }
         .ws-trow.is-leaving { opacity: .35; transition: opacity .2s; }
         @media (max-width: 720px) {
-            .ws-task-card.ws-trow, .ws-trow { grid-template-columns: 30px minmax(0, 1fr) 70px 34px; }
-            .ws-trow .ws-tclient, .ws-trow .ws-tprio, .ws-trow.is-head span:nth-child(3), .ws-trow.is-head span:nth-child(6) { display: none; }
+            .ws-task-card.ws-trow, .ws-trow { grid-template-columns: 30px minmax(0, 1fr) auto 52px 30px; gap: 6px; }
+            .ws-trow .ws-tclient, .ws-trow .ws-tprio, .ws-trow.is-head span:nth-child(4), .ws-trow.is-head span:nth-child(7) { display: none; }
         }
         .ws-task-extra { display: grid; gap: 14px; border-top: 1px solid var(--ws-border, #eee); padding-top: 12px; }
         .ws-task-extra h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
@@ -477,6 +554,8 @@
             }
             function renderToday() {
                 const box = root.querySelector('[data-ws-task-today]');
+                const refocus = state.refocus; state.refocus = null;
+                if (refocus) setTimeout(() => box.querySelector('[data-quick="' + refocus + '"]')?.focus(), 0);
                 const open = Object.values(state.cards).filter((c) => c.status !== 'done');
                 const start = new Date(); start.setHours(0, 0, 0, 0);
                 const day = 86400000, weekEnd = new Date(start.getTime() + (7 - ((start.getDay() + 6) % 7)) * day);
@@ -503,15 +582,47 @@
                     return;
                 }
                 const shut = JSON.parse(localStorage.getItem('ws-task-shut') || '[]');
-                box.innerHTML = counts + groups.filter((g) => g.cards.length).map((g) => {
+                box.innerHTML = counts + groups.filter((g) => g.cards.length || (g.key === 'today' && config.canEdit)).map((g) => {
                     const closed = shut.includes(g.key), more = ! closed && g.cards.length > 8 && ! state['all_' + g.key];
                     return '<section class="ws-tgroup is-' + g.key + (closed ? ' is-shut' : '') + '" data-group="' + g.key + '">'
                         + '<button type="button" class="ws-tgroup-head" data-group-toggle aria-expanded="' + ! closed + '"><span class="ws-tgroup-caret" aria-hidden="true">›</span><span class="ws-tgroup-pill">' + g.label + '</span><span class="ws-tgroup-count">' + g.cards.length + '</span></button>'
-                        + (closed ? '' : '<div class="ws-ttable"><div class="ws-trow is-head" aria-hidden="true"><span></span><span>Name</span><span>Client</span><span>Due</span><span>Owner</span><span>Priority</span></div>'
+                        + (closed ? '' : '<div class="ws-ttable"><div class="ws-trow is-head" aria-hidden="true"><span></span><span>Name</span><span>Status</span><span>Client</span><span>Due</span><span>Owner</span><span>Priority</span></div>'
                             + (more ? g.cards.slice(0, 8) : g.cards).map(rowHtml).join('')
-                            + (more ? '<button type="button" class="ws-tmore" data-group-more="' + g.key + '">Show ' + (g.cards.length - 8) + ' more</button>' : '') + '</div>')
+                            + (more ? '<button type="button" class="ws-tmore" data-group-more="' + g.key + '">Show ' + (g.cards.length - 8) + ' more</button>' : '')
+                            + (config.canEdit && ['today', 'tomorrow', 'none'].includes(g.key) ? '<label class="ws-trow is-add"><span class="ws-tplus">+</span><input data-quick="' + g.key + '" maxlength="255" placeholder="Add task"></label>' : '') + '</div>')
                         + '</section>';
                 }).join('');
+            }
+
+            function stageTone(board, key) {
+                const i = board.stages.findIndex((st) => st.key === key), stage = board.stages[i];
+                return ! stage ? '' : (stage.done ? 'is-done' : (i === 0 ? '' : (i === board.stages.length - 2 && board.stages.length > 3 ? 'is-review' : 'is-progress')));
+            }
+            function statusPill(card) {
+                const board = boardOf(card.pipeline_id), stage = board.stages.find((st) => st.key === card.column) || board.stages[0];
+                return '<button type="button" class="ws-tstatus ' + stageTone(board, stage.key) + '" data-status-menu="' + card.id + '" title="Change status">' + escape(stage.name) + '</button>';
+            }
+            let menu = null;
+            function closeMenu() { menu?.remove(); menu = null; }
+            document.addEventListener('click', (event) => { if (menu && ! menu.contains(event.target) && ! event.target.closest('[data-status-menu]')) closeMenu(); });
+            function openStatusMenu(button) {
+                closeMenu();
+                const card = state.cards[button.dataset.statusMenu];
+                if (! card || ! config.canEdit) return;
+                const board = boardOf(card.pipeline_id);
+                menu = document.createElement('div');
+                menu.className = 'ws-tmenu';
+                menu.innerHTML = '<div class="ws-tmenu-title">Move to</div>' + board.stages.map((st) => '<button type="button" data-key="' + escape(st.key) + '"><i class="' + stageTone(board, st.key) + '"></i>' + escape(st.name) + (st.key === card.column ? ' ✓' : '') + '</button>').join('');
+                document.body.appendChild(menu);
+                const r = button.getBoundingClientRect();
+                menu.style.top = Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8) + 'px';
+                menu.style.left = Math.min(r.left, window.innerWidth - menu.offsetWidth - 8) + 'px';
+                menu.addEventListener('click', (event) => {
+                    const pick = event.target.closest('[data-key]');
+                    if (! pick) return;
+                    closeMenu();
+                    if (pick.dataset.key !== card.column) move(card.id, pick.dataset.key, button, board.id);
+                });
             }
 
             function rowHtml(card) {
@@ -522,13 +633,32 @@
                     + '<span class="ws-tname"><span class="ws-ttitle">' + escape(card.title) + '</span>'
                     + (card.pipeline_id ? '<span class="ws-tmeta">' + escape(board.name) + '</span>' : '')
                     + (card.checklist ? '<span class="ws-tmeta' + (card.checklist.done === card.checklist.total ? ' is-ok' : '') + '">☑ ' + card.checklist.done + '/' + card.checklist.total + '</span>' : '') + '</span>'
+                    + '<span>' + statusPill(card) + '</span>'
                     + '<span class="ws-tclient">' + (card.client ? '<a data-client="' + card.client.id + '" data-name="' + escape(card.client.name) + '" title="Show this client\'s tasks">' + escape(card.client.name) + '</a>' : '') + '</span>'
                     + '<span class="ws-tdue">' + (card.due_label ? escape(card.due_label) : '<span class="ws-tdash">–</span>') + '</span>'
                     + '<span class="ws-towner">' + (card.assignee ? '<span class="ws-avatar is-sm" style="background: ' + escape(card.assignee.color) + '" title="' + escape(card.assignee.name) + '">' + escape(card.assignee.initials) + '</span>' : '<span class="ws-tdash">–</span>') + '</span>'
                     + '<span class="ws-tprio">' + (flag ? '<span class="ws-tflag is-' + card.priority + '">⚑ ' + flag + '</span>' : '') + '</span>'
                     + '</div>';
             }
+            root.querySelector('[data-ws-task-today]').addEventListener('keydown', async function (event) {
+                const input = event.target.closest('[data-quick]');
+                if (! input || event.key !== 'Enter') return;
+                event.preventDefault(); event.stopPropagation();
+                const title = input.value.trim();
+                if (! title) return;
+                const day = new Date(); if (input.dataset.quick === 'tomorrow') day.setDate(day.getDate() + 1);
+                const due = input.dataset.quick === 'none' ? null : day.getFullYear() + '-' + String(day.getMonth() + 1).padStart(2, '0') + '-' + String(day.getDate()).padStart(2, '0');
+                input.disabled = true;
+                try {
+                    await ws.request('POST', config.urls.store, { title, due, user_id: state.person || config.me, priority: 'normal' });
+                    state.refocus = input.dataset.quick;
+                    await load(true);
+                } catch (error) { ws.toast(error.message, true); input.disabled = false; }
+            });
             root.querySelector('[data-ws-task-today]').addEventListener('click', function (event) {
+                const pill = event.target.closest('[data-status-menu]');
+                if (pill) { event.stopPropagation(); openStatusMenu(pill); return; }
+                if (event.target.closest('.ws-trow.is-add')) { event.stopPropagation(); return; }
                 const toggle = event.target.closest('[data-group-toggle]');
                 const more = event.target.closest('[data-group-more]');
                 if (! toggle && ! more) return;
@@ -776,14 +906,13 @@
                 field('pipeline_id').innerHTML = boards().map((b) => '<option value="' + (b.id ?? '') + '">' + escape(b.name) + '</option>').join('');
                 field('pipeline_id').value = card ? String(card.pipeline_id ?? '') : String(currentBoard().id ?? '');
                 fillColumns(card ? card.column : status);
-                field('status').disabled = !! card;
-                form.querySelector('[data-ws-task-column-field]').style.display = card ? 'none' : '';
+                form.querySelector('[data-ws-task-crumb]').textContent = boardOf(field('pipeline_id').value).name + (card ? ' / Task' : ' / New task');
                 field('priority').value = card ? card.priority : 'normal';
                 field('points').value = card ? card.points : config.defaultPoints.normal;
                 form.querySelector('[data-ws-task-meta]').textContent = card && card.points_awarded !== null && card.points_awarded !== undefined ? 'Finished: ' + card.points_awarded + ' points were awarded to ' + (card.assignee ? card.assignee.name : 'the assignee') + '.' : '';
                 form.querySelectorAll('input, select, textarea').forEach((node) => { if (! config.canEdit) node.disabled = true; });
                 form.querySelector('[data-ws-comment-new]').disabled = false;
-                extra.hidden = ! card;
+                form.classList.toggle('is-new', ! card);
                 if (card) loadDetails(card.id);
                 ws.openModal('ws-task-modal');
             }
@@ -793,16 +922,21 @@
             }
 
             /* ---------- Checklist and comments ---------- */
-            const extra = form.querySelector('[data-ws-task-extra]');
+            const extra = form;
             const route = (name, id) => config.urls[name].replace('__ID__', id);
             function renderDetails(data) {
                 const done = data.items.filter((i) => i.done).length;
                 extra.querySelector('[data-ws-check-count]').textContent = data.items.length ? done + ' of ' + data.items.length : '';
                 extra.querySelector('[data-ws-check-bar]').style.width = data.items.length ? (100 * done / data.items.length) + '%' : '0';
                 extra.querySelector('[data-ws-check-list]').innerHTML = data.items.map((i) => '<li class="' + (i.done ? 'is-done' : '') + '"><label><input type="checkbox" data-item="' + i.id + '"' + (i.done ? ' checked' : '') + (config.canEdit ? '' : ' disabled') + '> <span>' + escape(i.title) + '</span></label>' + (config.canEdit ? '<button type="button" class="ws-task-x" data-item-remove="' + i.id + '" aria-label="Remove item">×</button>' : '') + '</li>').join('');
-                extra.querySelector('[data-ws-comment-list]').innerHTML = data.comments.length
-                    ? data.comments.map((c) => '<div class="ws-task-comment"><strong>' + escape(c.author) + '</strong> <span class="ws-faint">' + escape(c.when) + '</span><p>' + escape(c.body).replace(/\n/g, '<br>') + '</p></div>').join('')
-                    : '<p class="ws-faint" style="font-size: 12.5px; margin: 0;">No comments yet.</p>';
+                const feed = data.feed || [];
+                const list = extra.querySelector('[data-ws-comment-list]');
+                list.innerHTML = feed.length
+                    ? feed.map((f) => f.type === 'comment'
+                        ? '<div class="ws-tfeed-comment"><div class="ws-tfeed-who"><strong>' + escape(f.author) + '</strong><span title="' + escape(f.at) + '">' + escape(f.when) + '</span></div><p>' + escape(f.text).replace(/\n/g, '<br>') + '</p></div>'
+                        : '<div class="ws-tfeed-event"><span class="ws-tfeed-dot"></span><span><strong>' + escape(f.author) + '</strong> ' + escape(f.text) + '</span><span class="ws-tfeed-when" title="' + escape(f.at) + '">' + escape(f.when) + '</span></div>').join('')
+                    : '<p class="ws-tfeed-empty">No activity yet. Changes and comments show up here.</p>';
+                list.scrollTop = list.scrollHeight;
             }
             async function loadDetails(id) {
                 renderDetails({ items: [], comments: [] });
@@ -836,8 +970,15 @@
                 const board = boardOf(field('pipeline_id').value);
                 field('status').innerHTML = board.stages.map((st) => '<option value="' + escape(st.key) + '">' + escape(st.name) + '</option>').join('');
                 field('status').value = board.stages.some((st) => st.key === selected) ? selected : board.stages[0].key;
+                toneStatus();
             }
-            field('pipeline_id').addEventListener('change', () => fillColumns(null));
+            function toneStatus() {
+                const select = field('status'), tone = stageTone(boardOf(field('pipeline_id').value), select.value);
+                select.classList.remove('is-progress', 'is-done', 'is-review');
+                if (tone) select.classList.add(tone);
+            }
+            field('status').addEventListener('change', toneStatus);
+            field('pipeline_id').addEventListener('change', () => { fillColumns(editing && String(editing.pipeline_id ?? '') === field('pipeline_id').value ? editing.column : null); });
 
             document.querySelectorAll('[data-ws-task-new]').forEach((button) => button.addEventListener('click', () => openForm(null, button.dataset.wsTaskNew || 'todo')));
 
@@ -896,6 +1037,9 @@
                     const data = editing ? await ws.request('PUT', url('update', editing.id), body) : await ws.request('POST', config.urls.store, body);
                     ws.closeModals();
                     ws.toast(data.message);
+                    if (editing && String(editing.pipeline_id ?? '') === String(board.id ?? '') && chosen.key !== editing.column) {
+                        await ws.request('PUT', url('move', editing.id), { pipeline_id: board.id, column: chosen.key }).then((result) => result.earned && burst(result.earned));
+                    }
                     if (! editing && chosen.done && data.id) {
                         await ws.request('PUT', url('move', data.id), { pipeline_id: board.id, column: chosen.key }).then((result) => result.earned && burst(result.earned));
                     }

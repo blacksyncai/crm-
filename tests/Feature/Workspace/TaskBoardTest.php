@@ -149,3 +149,18 @@ it('keeps a checklist and comments inside a task, shows progress on the card and
     test()->actingAs($admin, 'user')->deleteJson(route('admin.workspace.tasks.delete', $id))->assertOk();
     expect(DB::table('workspace_records')->whereIn('kind', ['task_item', 'task_comment'])->where('data->activity_id', $id)->count())->toBe(0);
 });
+
+it('keeps an activity history on a task: created, renamed, reassigned, due date and status moves', function () {
+    $admin = getDefaultAdmin();
+    $rep = taskUser();
+    $id = createTask($admin, ['title' => 'TB History task']);
+
+    test()->putJson(route('admin.workspace.tasks.update', $id), ['title' => 'TB History task v2', 'user_id' => $rep->id, 'due' => '2027-03-04'])->assertOk();
+    test()->putJson(route('admin.workspace.tasks.move', $id), ['column' => 'in_progress'])->assertOk();
+    test()->postJson(route('admin.workspace.tasks.comments.store', $id), ['body' => 'On it'])->assertOk();
+
+    $feed = collect(test()->getJson(route('admin.workspace.tasks.details', $id))->json('feed'));
+    expect($feed->pluck('text')->all())->toBe(['created this task', 'renamed this to “TB History task v2”', 'assigned this to '.$rep->name, 'set the due date to Mar 4', 'moved this to In progress', 'On it'])
+        ->and($feed->last()['type'])->toBe('comment')
+        ->and($feed->first()['author'])->toBe('You');
+});
