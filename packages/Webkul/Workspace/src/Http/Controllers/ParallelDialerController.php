@@ -44,12 +44,18 @@ class ParallelDialerController extends Controller
             abort_unless($import->status === 'completed', 422, 'This import is still processing. Open its progress page first.');
             request()->merge(['pipeline' => $import->data['pipeline_id']]);
         }
+        $intelligent = request()->boolean('intelligent');
         $pipeline = (int) (request('pipeline') ?: $pipelines->first()?->id);
         $stages = $pipelines->firstWhere('id', $pipeline)?->stages->whereNotIn('code', ['won', 'lost']) ?? collect();
         if (request('stage')) {
             abort_unless($stages->contains('id', (int) request('stage')), 422, 'Choose a stage in the selected pipeline.');
         }
-        $query = app(LeadRepository::class)->getModel()->with(['person.organization', 'stage'])->where('lead_pipeline_id', $pipeline)->whereHas('stage', fn ($q) => $q->whereNotIn('code', ['won', 'lost']))->whereHas('person.organization', fn ($q) => $owners === null ? $q : $q->whereIn('user_id', $owners))->whereHas('person', fn ($q) => $q->whereNotNull('contact_numbers')->whereRaw('JSON_LENGTH(contact_numbers)>0'));
+        $query = app(LeadRepository::class)->getModel()->with(['person.organization', 'stage'])->when(! $intelligent, fn ($q) => $q->where('lead_pipeline_id', $pipeline))->whereHas('stage', fn ($q) => $q->whereNotIn('code', ['won', 'lost']))->whereHas('person.organization', fn ($q) => $owners === null ? $q : $q->whereIn('user_id', $owners))->whereHas('person', fn ($q) => $q->whereNotNull('contact_numbers')->whereRaw('JSON_LENGTH(contact_numbers)>0'));
+        if ($intelligent) {
+            abort_unless(request()->filled('definition') && $source === 'crm', 422);
+            $ids = app(IntelligentListController::class)->callableIds();
+            $query->whereHas('person', fn ($q) => $q->whereIn('organization_id', $ids));
+        }
         $this->applyOwnerFilter($query, request('owner'));
         app(IndustryRepository::class)->filterRelated($query, 'lead', request('industry'));
         $now = now();

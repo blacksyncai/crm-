@@ -168,8 +168,10 @@ class Calls extends Toolkit
             $call->save();
         }
 
-        DB::table('workspace_lead_profiles')->where('organization_id', $companyId)
-            ->where(fn ($q) => $q->whereNull('last_contact_at')->orWhere('last_contact_at', '<', $at))->update(['last_contact_at' => $at]);
+        if (in_array(CallOutcomes::of($call)['code'] ?? null, CallOutcomes::CONTACTED, true)) {
+            DB::table('workspace_lead_profiles')->where('organization_id', $companyId)
+                ->where(fn ($q) => $q->whereNull('last_contact_at')->orWhere('last_contact_at', '<', $at))->update(['last_contact_at' => $at]);
+        }
 
         return [
             'ok' => true,

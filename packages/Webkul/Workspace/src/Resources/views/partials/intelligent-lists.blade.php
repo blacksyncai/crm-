@@ -5,10 +5,10 @@
     $baseList = $entity === 'opportunities' ? ['pipeline' => $pipeline->id] : [];
 @endphp
 <nav class="ws-channel-tabs" aria-label="Intelligent Lists" style="max-width:100%;align-items:center;flex-wrap:nowrap;overflow:auto;white-space:nowrap">
-    <strong style="padding:0 10px;font-size:13px">Intelligent Lists</strong>
+    <a href="{{ route('admin.workspace.intelligent.index') }}"><strong>Intelligent Lists ↗</strong></a>
     <a href="{{ route(request()->route()->getName(), $baseList) }}" @class(['is-active'=>!$currentList && !request('focus')])>All {{ $entity }}</a>
     @if($entity === 'leads')
-        @foreach(['due'=>'Follow-up due', 'hot'=>'Score 80+', 'untouched'=>'No contact · 24h+'] as $key=>$label)
+        @foreach(['due'=>'Follow-up due', 'hot'=>'Score 80+', 'untouched'=>'No profile contact · 24h+'] as $key=>$label)
             <a href="{{ route('admin.workspace.leads.index', ['focus'=>$key]) }}" @class(['is-active'=>!$currentList && request('focus')===$key])>{{ $label }}</a>
         @endforeach
     @endif

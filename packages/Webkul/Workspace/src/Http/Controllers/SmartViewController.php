@@ -77,6 +77,6 @@ class SmartViewController extends Controller
 
         session()->flash('success', trans('workspace::app.smart-views.deleted'));
 
-        return redirect()->route('admin.workspace.leads.index');
+        return redirect()->route($view->entity === 'intelligent' ? 'admin.workspace.intelligent.index' : 'admin.workspace.leads.index');
     }
 }
