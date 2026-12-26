@@ -21,11 +21,17 @@
 @endif
 @if(in_array($source,['crm','import']))
 <section style="padding:22px;margin:20px 0;border:1px solid var(--ws-border);border-radius:24px">
+@if(request()->boolean('intelligent'))
+    <strong>Intelligent Lists · Eligible open deals across pipelines</strong>
+    <p>Review the phone numbers before calling. Companies without an open deal or phone number are omitted.</p>
+    <a class="ws-btn" href="{{ route('admin.workspace.intelligent.index',['definition'=>request('definition')]) }}">Back to list</a>
+@else
 @if($views->isNotEmpty())<form method="GET" class="ws-toolbar"><input type="hidden" name="source" value="crm"><label>Saved list / pond<select class="ws-select" name="view"><option value="">Choose a saved list</option>@foreach($views as $saved)<option value="{{ $saved->id }}" @selected(request('view')==$saved->id)>{{ $saved->name }}</option>@endforeach</select></label><button class="ws-btn">Load list</button></form>@endif
 <form method="GET" class="ws-toolbar"><input type="hidden" name="source" value="crm">@foreach(['industry','close'] as $filter)@if(request($filter))<input type="hidden" name="{{ $filter }}" value="{{ request($filter) }}">@endif @endforeach<label>Pipeline<select class="ws-select" name="pipeline" data-dialer-pipeline>@foreach($pipelines as $item)<option value="{{ $item->id }}" @selected($item->id===$pipeline)>{{ $item->name }}</option>@endforeach</select></label>
 <label>Stage<select class="ws-select" name="stage" data-dialer-stages><option value="">All open stages</option>@foreach($stages as $item)<option value="{{ $item->id }}" @selected(request('stage')==$item->id)>{{ $item->name }}</option>@endforeach</select></label>
 <label>Owner<select class="ws-select" name="owner"><option value="">All visible owners</option><option value="me" @selected(request('owner')==='me')>Assigned to me</option>@foreach($users as $owner)<option value="{{ $owner->id }}" @selected(request('owner')==$owner->id)>{{ $owner->name }}</option>@endforeach</select></label><input class="ws-input" name="q" value="{{ request('q') }}" placeholder="Search companies or contacts"><button class="ws-btn">Find leads</button></form>
 <details><summary style="cursor:pointer">Save this selection as a pond</summary><form method="POST" action="{{ route('admin.workspace.parallel.ponds.save') }}" class="ws-toolbar">@csrf<input type="hidden" name="pipeline" value="{{ $pipeline }}"><input type="hidden" name="stage" value="{{ request('stage') }}"><input type="hidden" name="owner" value="{{ request('owner') }}"><input type="hidden" name="q" value="{{ request('q') }}">@foreach(['industry','close'] as $filter)<input type="hidden" name="{{ $filter }}" value="{{ request($filter) }}">@endforeach<input class="ws-input" name="name" required maxlength="100" placeholder="Name this pond"><button class="ws-btn">Save pond</button></form></details>
+@endif
 </section>
 <p class="ws-muted">Choose This browser or Call my phone in the phone panel. Select specific numbers below. With Call my phone, answer your phone to begin the round.</p>
 <form id="parallel-form">

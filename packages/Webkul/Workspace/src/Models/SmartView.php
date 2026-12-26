@@ -47,6 +47,10 @@ class SmartView extends Model implements SmartViewContract
      */
     public function url(): string
     {
+        if ($this->entity === 'intelligent') {
+            return route('admin.workspace.intelligent.index', ['list'=>$this->id]);
+        }
+
         $routes = [
             'leads' => 'admin.workspace.leads.index',
             'contacts' => 'admin.workspace.contacts.index',

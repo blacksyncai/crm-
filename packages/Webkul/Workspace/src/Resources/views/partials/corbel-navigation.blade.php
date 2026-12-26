@@ -7,6 +7,7 @@
         ['Home', route('admin.dashboard.index'), 'panel', $is('admin.dashboard.*'), 'dashboard', true],
         ['Inbox', route('admin.workspace.inbox.index'), 'inbox', $is('admin.workspace.inbox.*'), 'workspace', true],
         ['Opportunities', route('admin.workspace.opportunities.index'), 'columns', $cwLeadsActive, 'workspace', true, 'Deals'],
+        ['Intelligent Lists', route('admin.workspace.intelligent.index'), 'list', $is('admin.workspace.intelligent.*'), 'workspace', false],
         ['Conversations', route('admin.workspace.conversations.index'), 'chat', $is('admin.workspace.conversations.*'), 'workspace', false],
         ...(config('workspace.real_estate.enabled') ? [['Real Estate', route('admin.workspace.real_estate.index'), 'globe', $is('admin.workspace.real_estate.*'), 'workspace.real_estate', false]] : []),
         ['Tasks', route('admin.workspace.tasks.index'), 'task', $is('admin.workspace.tasks.*'), 'workspace', true],

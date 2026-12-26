@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Webkul\Workspace\Http\Controllers\IntelligentListController;
 use Webkul\Workspace\Http\Controllers\ActivityController;
 use Webkul\Workspace\Http\Controllers\AgentController;
 use Webkul\Workspace\Http\Controllers\AiController;
@@ -174,6 +175,12 @@ Route::controller(ConversationController::class)->prefix('conversations')->group
 });
 
 Route::get('reports', [ReportController::class, 'index'])->name('admin.workspace.reports.index');
+
+Route::controller(IntelligentListController::class)->prefix('intelligent-lists')->group(function () {
+    Route::get('', 'index')->name('admin.workspace.intelligent.index');
+    Route::post('', 'save')->name('admin.workspace.intelligent.save');
+    Route::post('suggest', 'suggest')->middleware('throttle:12,1')->name('admin.workspace.intelligent.suggest');
+});
 
 Route::controller(SmartViewController::class)->prefix('smart-views')->group(function () {
     Route::post('', 'store')->name('admin.workspace.smart_views.store');

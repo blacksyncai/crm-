@@ -5,6 +5,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 ## **v2.2.9 (Upcoming)**
 
 * [fix] Signing in no longer fails with "400 Bad Request: Size of a request header field exceeds server limit" when the browser holds sign-in cookies from both the old and new login setups; the server now accepts larger cookie headers.
+* [feature] Intelligent Lists adds daily queues, grouped rules, shared definitions and reviewed dialer and campaign handoffs.
+* [fix] MCP call logs advance last contact only for confirmed conversation outcomes.
+
 * [feature] Calendar & booking settings page: connect Google Calendar, Cal.com or Calendly with real app logos and numbered, paste-and-go steps. Calendly bookings come in as leads and meetings like Cal.com ones, and cancellations close the meeting.
 * [feature] "Book a meeting" on every lead: pick the contact, the calendar app and the meeting type, then a day and time. Cal.com books it straight from the CRM (Cal.com sends the invite); Calendly opens your booking page with their name and email filled in.
 * [feature] Integrations page shows each app's real logo, with separate Google Calendar, Cal.com, Calendly, Texting and Payments cards.

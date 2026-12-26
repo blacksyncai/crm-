@@ -30,7 +30,7 @@ return [
             'admin.workspace.opportunities.index',
             'admin.workspace.opportunities.list',
             'admin.workspace.opportunities.suggestions',
-            'admin.workspace.leads.index',
+            'admin.workspace.leads.index', 'admin.workspace.intelligent.index',
             'admin.workspace.leads.view', 'admin.workspace.documents.download', 'admin.workspace.documents.legacy',
             'admin.workspace.contacts.index',
             'admin.workspace.activities.index',
@@ -97,7 +97,7 @@ return [
         'key' => 'workspace.smart_views',
         'name' => 'workspace::app.acl.smart-views',
         'route' => [
-            'admin.workspace.smart_views.store',
+            'admin.workspace.smart_views.store', 'admin.workspace.intelligent.save', 'admin.workspace.intelligent.suggest',
             'admin.workspace.smart_views.delete',
         ],
         'sort' => 2,

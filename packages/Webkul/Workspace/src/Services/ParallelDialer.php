@@ -33,6 +33,9 @@ class ParallelDialer
     {
         $phones = [];
         foreach ($person?->contact_numbers ?? [] as $row) {
+            if (is_array($row) && str_contains(strtolower((string) ($row['label'] ?? '')), 'dnc')) {
+                continue;
+            }
             $value = is_array($row) ? ($row['value'] ?? '') : $row;
             $number = DialerNumbers::normalize((string) $value);
             if ($number) {

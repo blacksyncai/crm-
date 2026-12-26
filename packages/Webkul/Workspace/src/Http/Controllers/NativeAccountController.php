@@ -108,13 +108,18 @@ class NativeAccountController extends Controller
         abort_unless(($connection->data['account_type'] ?? '') === 'internal', 403, 'Internal CRM contacts can only be exported to the explicitly connected internal sales account.');
         $data = request()->validate(['campaign_id' => 'required|uuid', 'person_ids' => 'nullable|array|max:20', 'person_ids.*' => 'integer|distinct', 'confirmed' => 'nullable|boolean', 'preview_token' => 'nullable|string|max:64']);
         $campaign = $enrollment->campaign($connection, $data['campaign_id']);
-        $contacts = $this->scopeOwned(app(PersonRepository::class)->getModel()->newQuery())->with('organization')->orderBy('name')->limit(200)->get();
+        $eligible = $this->scopeOwned(app(PersonRepository::class)->getModel()->newQuery());
+        if (request()->boolean('intelligent')) {
+            abort_unless(request()->filled('definition'), 422);
+            $eligible->whereIn('organization_id', app(IntelligentListController::class)->callableIds());
+        }
+        $contacts = (clone $eligible)->with('organization')->orderBy('name')->limit(200)->get();
         $rows = [];
         $token = null;
         if (request()->isMethod('post')) {
             $ids = $data['person_ids'] ?? [];
             abort_if(! $ids, 422, 'Select at least one contact.');
-            $people = $this->scopeOwned(app(PersonRepository::class)->getModel()->newQuery())->with('organization')->whereIn('id', $ids)->get();
+            $people = $eligible->with('organization')->whereIn('id', $ids)->get();
             abort_unless($people->count() === count($ids), 403);
             $key = 'native.enrollment.'.$id;
             if (request()->boolean('confirmed')) {
