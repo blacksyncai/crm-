@@ -79,7 +79,7 @@ return [
             'admin.workspace.leads.store',
             'admin.workspace.leads.status',
             'admin.workspace.leads.mass_status', 'admin.workspace.leads.bulk',
-            'admin.workspace.opportunities.stage', 'admin.workspace.opportunities.inbound', 'admin.workspace.opportunities.inbound.bring', 'admin.workspace.opportunities.financials', 'admin.workspace.opportunities.suggestions.apply', 'admin.workspace.opportunities.suggestions.dismiss',
+            'admin.workspace.opportunities.stage', 'admin.workspace.opportunities.move_to', 'admin.workspace.opportunities.inbound', 'admin.workspace.opportunities.inbound.bring', 'admin.workspace.opportunities.financials', 'admin.workspace.opportunities.suggestions.apply', 'admin.workspace.opportunities.suggestions.dismiss',
             'admin.workspace.activities.store',
             'admin.workspace.agent.act',
             'admin.workspace.activities.complete',

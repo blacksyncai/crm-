@@ -145,6 +145,24 @@ class OpportunityController extends Controller
         ]);
     }
 
+    /** Move a deal to any stage of any pipeline, from the lead's page. History, audit, follow-ups and move rules all run. */
+    public function moveTo(int $id)
+    {
+        $stageId = (int) request()->validate(['lead_pipeline_stage_id' => 'required|integer'])['lead_pipeline_stage_id'];
+        $lead = $this->leadRepository->findOrFail($id);
+        $this->ensureOwnerVisible($lead->user_id);
+        $stage = DB::table('lead_pipeline_stages as s')->join('lead_pipelines as p', 'p.id', '=', 's.lead_pipeline_id')
+            ->where('s.id', $stageId)->first(['s.id', 's.name', 's.lead_pipeline_id', 'p.name as pipeline']) ?? abort(404);
+        if ((int) $lead->lead_pipeline_stage_id === (int) $stage->id) {
+            return back();
+        }
+        Event::dispatch('lead.update.before', $id);
+        $lead->update(['lead_pipeline_id' => $stage->lead_pipeline_id, 'lead_pipeline_stage_id' => $stage->id]);
+        Event::dispatch('lead.update.after', $lead->fresh());
+
+        return back()->with('success', '“'.$lead->title.'” moved to '.$stage->name.' in '.$stage->pipeline.'.');
+    }
+
     /** Inbound board: send a website lead into the main pipeline, or close it. */
     public function inbound(int $id)
     {

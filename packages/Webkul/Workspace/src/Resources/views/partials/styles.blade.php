@@ -372,6 +372,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-opp:last-child { border-bottom: 0; }
 .ws-opp-top { display: flex; justify-content: space-between; gap: 10px; }
 .ws-opp-bottom { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--ws-muted); }
+.ws-opp-move { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
+.ws-opp-move select { flex: 1; min-width: 0; max-width: 260px; }
 .ws-progress { height: 4px; border-radius: 2px; background: var(--ws-border); overflow: hidden; flex: 1; }
 .ws-progress > div { height: 100%; background: var(--ws-accent); }
 
@@ -624,7 +626,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .ws-focus-card.is-urgent strong { color: #b42318; }
 .ws-focus-filter { display: flex; gap: 14px; padding: 12px 24px 0; }
 :focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 3px; }
-.ws-toasts { max-width: min(480px, calc(100vw - 32px)); }
+.ws-toasts { max-width: min(480px, calc(100vw - 32px)); bottom: 92px; z-index: 1200; }
+@media (max-width: 720px) { .ws-toasts { right: 16px; left: 16px; bottom: calc(150px + env(safe-area-inset-bottom)); align-items: stretch; } }
 .ws-toast { overflow-wrap: anywhere; }
 @media (max-width: 650px) {
     .ws-topbar { padding: 0 10px; gap: 8px; }

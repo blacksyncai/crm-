@@ -107,6 +107,21 @@
                                 <div class="ws-progress"><div style="width: {{ (int) $opportunity->stage?->probability }}%"></div></div>
                                 <span>{{ (int) $opportunity->stage?->probability }}%</span>
                             </div>
+                            @if ($canEdit)
+                                @php $allPipelines ??= \Webkul\Lead\Models\Pipeline::query()->with(['stages' => fn ($q) => $q->orderBy('sort_order')])->orderBy('id')->get(); @endphp
+                                <form method="POST" action="{{ route('admin.workspace.opportunities.move_to', $opportunity->id) }}" class="ws-opp-move">@csrf @method('PUT')
+                                    <label class="ws-faint" for="ws-move-{{ $opportunity->id }}">Move to</label>
+                                    <select id="ws-move-{{ $opportunity->id }}" class="ws-select is-sm" name="lead_pipeline_stage_id" onchange="this.form.submit()">
+                                        @foreach ($allPipelines as $movePipeline)
+                                            <optgroup label="{{ $movePipeline->name }}">
+                                                @foreach ($movePipeline->stages as $moveStage)
+                                                    <option value="{{ $moveStage->id }}" @selected((int) $opportunity->lead_pipeline_stage_id === (int) $moveStage->id)>{{ $moveStage->name }}</option>
+                                                @endforeach
+                                            </optgroup>
+                                        @endforeach
+                                    </select>
+                                </form>
+                            @endif
                             @if ($opportunity->expected_close_date)
                                 <div class="ws-contact-line">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 12]) {{ $opportunity->expected_close_date->format('M j, Y') }} · {{ $opportunity->user?->name }}</div>
                             @endif

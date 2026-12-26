@@ -5,6 +5,7 @@ namespace Webkul\Workspace\Tenancy;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 use Webkul\Installer\Helpers\DatabaseManager;
@@ -61,9 +62,12 @@ class Provisioner
                     'password' => Hash::make(Str::random(64)), 'status' => 1, 'role_id' => $adminRole, 'view_permission' => 'global', 'updated_at' => now(),
                 ]);
                 app(DatabaseManager::class)->markInstallationCompleted();
-                self::industryPipeline($data['onboarding']['industry'] ?? null, $data['onboarding']['custom_industry'] ?? null);
+                $pipelineId = self::industryPipeline($data['onboarding']['industry'] ?? null, $data['onboarding']['custom_industry'] ?? null);
                 if ($fresh) {
                     self::ownIndustries($data['onboarding']['industry'] ?? null, $data['onboarding']['custom_industry'] ?? null);
+                    if ($pipelineId) {
+                        self::dropStockPipeline($pipelineId);
+                    }
                 }
                 if (! empty($data['onboarding']) && ! DB::table('workspace_records')->where('kind', 'onboarding')->exists()) {
                     DB::table('workspace_records')->insert(['kind' => 'onboarding', 'user_id' => $owner->id, 'title' => $tenant->name, 'status' => 'complete',
@@ -112,6 +116,22 @@ class Provisioner
         $name = $industry === 'other' ? trim((string) $custom) : (string) ($templates[$industry]['name'] ?? '');
         if ($name !== '') {
             app(IndustryRepository::class)->named(mb_substr($name, 0, 120));
+        }
+    }
+
+    /** A new workspace with its own industry pipeline doesn't also need the stock "Default Pipeline". */
+    public static function dropStockPipeline(int $keepId): void
+    {
+        $stock = DB::table('lead_pipelines')->where('id', '!=', $keepId)->where('name', 'Default Pipeline')->pluck('id');
+        $unused = $stock->reject(fn ($id) => DB::table('leads')->where('lead_pipeline_id', $id)->exists());
+        if ($unused->isNotEmpty()) {
+            DB::transaction(function () use ($unused, $keepId) {
+                if (Schema::hasTable('web_forms')) {
+                    DB::table('web_forms')->whereIn('lead_pipeline_id', $unused)->update(['lead_pipeline_id' => $keepId]);
+                }
+                DB::table('lead_pipeline_stages')->whereIn('lead_pipeline_id', $unused)->delete();
+                DB::table('lead_pipelines')->whereIn('id', $unused)->delete();
+            });
         }
     }
 

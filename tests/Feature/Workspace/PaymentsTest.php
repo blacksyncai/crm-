@@ -53,3 +53,19 @@ it('starts a new workspace with only its own industry, not BlackSync\'s prospect
 
     expect(DB::table('workspace_industries')->pluck('name')->all())->toBe(['Pool Cleaning']);
 });
+
+it('drops the unused stock pipeline from a new workspace but keeps one that has deals', function () {
+    $keep = DB::table('lead_pipelines')->insertGetId(['name' => 'Pool Cleaning Sales', 'is_default' => 1, 'rotten_days' => 30, 'created_at' => now(), 'updated_at' => now()]);
+    $stock = DB::table('lead_pipelines')->where('name', 'Default Pipeline')->value('id')
+        ?? DB::table('lead_pipelines')->insertGetId(['name' => 'Default Pipeline', 'is_default' => 0, 'rotten_days' => 30, 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('lead_pipeline_stages')->insert(['lead_pipeline_id' => $stock, 'name' => 'New '.uniqid(), 'code' => 'new-'.uniqid(), 'sort_order' => 99, 'probability' => 10]);
+    if (DB::table('leads')->where('lead_pipeline_id', $stock)->exists()) {
+        test()->markTestSkipped('This database has deals on its Default Pipeline.');
+    }
+
+    Provisioner::dropStockPipeline($keep);
+
+    expect(DB::table('lead_pipelines')->where('id', $stock)->exists())->toBeFalse()
+        ->and(DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $stock)->exists())->toBeFalse()
+        ->and(DB::table('lead_pipelines')->where('id', $keep)->exists())->toBeTrue();
+});

@@ -133,3 +133,21 @@ it('shows the follow-ups page and the builder', function () {
     test()->actingAs($user, 'user')->get(route('admin.workspace.sequences.index'))->assertOk()->assertSee('No follow-ups yet');
     test()->get(route('admin.workspace.sequences.index', ['edit' => 'new']))->assertOk()->assertSee('Save as draft')->assertSee('Start automatically when a deal lands in');
 });
+
+it('won\'t turn on a follow-up whose texts or emails have nothing to send them', function () {
+    [$user] = fuSetup();
+    $engine = app(Sequences::class);
+    $id = $engine->save(null, ['title' => 'Needs tools', 'steps' => fuSteps()], $user->id);
+    Connection::where('kind', 'settings')->where('provider', 'twilio')->delete();
+
+    test()->actingAs($user, 'user')->post(route('admin.workspace.sequences.status', $id), ['status' => 'active'])->assertSessionHasErrors('status');
+    expect($engine->find($id)->status)->toBe('draft');
+
+    app(Connections::class)->saveSettings('twilio', ['account_sid' => 'AC'.str_repeat('0b', 16), 'auth_token' => 'test-token-0123456789', 'from_number' => '+13135550100']);
+    Connection::where('kind', 'mailbox')->where('user_id', $user->id)->delete();
+    test()->post(route('admin.workspace.sequences.status', $id), ['status' => 'active'])->assertSessionHasErrors('status');
+
+    Connection::create(['user_id' => $user->id, 'kind' => 'mailbox', 'provider' => 'google', 'address' => 'me@fixture.test', 'status' => 'connected', 'credentials' => ['access_token' => 'fake', 'expires_at' => time() + 3600]]);
+    test()->post(route('admin.workspace.sequences.status', $id), ['status' => 'active'])->assertSessionHasNoErrors();
+    expect($engine->find($id)->status)->toBe('active');
+});

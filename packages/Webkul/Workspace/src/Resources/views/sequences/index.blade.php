@@ -35,6 +35,7 @@
 
     @if ($editing)
     <section class="fu-editor">
+        <a class="fu-back" href="{{ route('admin.workspace.sequences.index') }}">‹ All follow-ups</a>
         @if (! $texting || ! $mailbox)
             <div class="fu-warn">
                 @if (! $texting)<p>Text steps need your Twilio number. <a href="{{ route('admin.workspace.texting.index') }}">Connect texting</a></p>@endif
@@ -126,7 +127,8 @@
 .fu-foot{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--cb-line,#e5e7eb)}.fu-foot small{color:var(--cb-muted,#6b7280)}
 .fu-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;padding:12px;border-radius:14px;background:var(--cb-well,#f3f4f6)}
 .fu-sub{font-size:14px;margin:20px 0 8px}.fu-run{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--cb-line,#e5e7eb);font-size:13px}.fu-run small{color:var(--cb-muted,#6b7280)}.fu-run a{color:inherit}
-@media(max-width:900px){.fu-layout,.fu-layout.is-editing{grid-template-columns:1fr}.fu-layout.is-editing .fu-list{display:none}}
+@media(max-width:900px){.fu-layout,.fu-layout.is-editing{grid-template-columns:1fr}.fu-layout.is-editing .fu-list{display:none}.fu-back{display:inline-block}}
+.fu-back{display:none;margin:0 0 12px;font-size:13px;font-weight:600;color:var(--cb-muted,#5b6670);text-decoration:none}
 </style>
 <script>
 document.addEventListener('DOMContentLoaded', () => {

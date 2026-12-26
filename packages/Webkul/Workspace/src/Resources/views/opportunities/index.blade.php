@@ -59,13 +59,16 @@
         <div class="ws-board-bar">
             <p class="ws-board-help">Swipe sideways for stages. Scroll inside a stage for more opportunities.</p>
         </div>
+        @php $boardEmpty = collect($columns)->sum('count') === 0; @endphp
         <div class="ws-board" tabindex="0" aria-label="Sales pipeline stages">
             @foreach ($columns as $column)
                 @php $stage = $column['stage']; @endphp
                 @php
                     // Collapsed by default: empty stages and the closed ones (won, lost, churned, already has a solution).
                     $closedStage = in_array($stage->code, ['won', 'lost']) || preg_match('/\b(won|lost|churn|already has)/i', $stage->name);
-                    $collapsed = $column['count'] === 0 || $closedStage;
+                    // A brand-new pipeline shows its open stages, so the board reads as a board and not a row of bars.
+                    $collapsed = $boardEmpty ? $closedStage : ($column['count'] === 0 || $closedStage);
+                    $firstColumn = $loop->first;
                 @endphp
                 <section class="ws-col{{ $collapsed ? ' is-collapsed' : '' }}" data-default-collapsed="{{ $collapsed ? 1 : 0 }}" data-stage="{{ $stage->id }}" data-probability="{{ (int) $stage->probability }}" data-count="{{ $column['count'] }}" data-value="{{ (float) $column['value'] }}">
                     <header class="ws-col-head">
@@ -136,7 +139,15 @@
                                 </div>
                             </article>
                         @empty
-                            <div class="ws-col-empty ws-faint" style="text-align: center; padding: 24px 0; font-size: 12.5px;">@lang('workspace::app.opportunities.empty-column')</div>
+                            @if ($boardEmpty && $firstColumn && bouncer()->hasPermission('leads.create'))
+                                <div class="ws-col-empty ws-board-start">
+                                    <strong>Add your first deal</strong>
+                                    <span>Deals move left to right as they progress. Drag a card to change its stage.</span>
+                                    <a class="ws-btn is-sm" href="{{ route('admin.leads.create') }}">+ New deal</a>
+                                </div>
+                            @else
+                                <div class="ws-col-empty ws-faint" style="text-align: center; padding: 24px 0; font-size: 12.5px;">@lang('workspace::app.opportunities.empty-column')</div>
+                            @endif
                         @endforelse
 
                         @if ($column['count'] > $column['leads']->count())
@@ -150,6 +161,14 @@
         </div>
     </div>
 @endsection
+
+@push('styles')
+<style>
+    .ws-board-start { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 4px; padding: 14px; border: 1px dashed var(--ws-border-strong, #d0d5dd); border-radius: 12px; font-size: 12.5px; color: var(--ws-muted); }
+    .ws-board-start strong { color: var(--ws-text, #14202a); font-size: 13px; }
+    .ws-board-start .ws-btn { margin-top: 4px; }
+</style>
+@endpush
 
 @push('scripts')
 <script>

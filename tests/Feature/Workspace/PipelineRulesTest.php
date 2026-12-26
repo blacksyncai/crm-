@@ -3,6 +3,8 @@
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Webkul\Contact\Models\Organization;
+use Webkul\Contact\Models\Person;
 use Webkul\Lead\Models\Lead;
 use Webkul\Lead\Models\Pipeline;
 use Webkul\Workspace\Platform\PipelineRules;
@@ -67,4 +69,24 @@ it('follows chained rules, refuses loops, and does nothing while paused', functi
 it('shows move rules on the pipelines page', function () {
     prPipeline('Shown', ['X', 'Y']);
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.pipelines.index'))->assertOk()->assertSee('Move rules')->assertSee('When a deal lands in');
+});
+
+it('moves a deal to any stage of another pipeline from the lead page', function () {
+    [$agents, $a] = prPipeline('AI agents', ['New', 'Appointment booked']);
+    [$smb, $s] = prPipeline('SMB sales', ['Lead', 'Discovery call']);
+    $admin = getDefaultAdmin();
+    $company = Organization::create(['name' => 'Move-to Co '.uniqid(), 'user_id' => $admin->id]);
+    $person = Person::create(['name' => 'Moe Mover', 'organization_id' => $company->id, 'user_id' => $admin->id, 'emails' => [], 'contact_numbers' => []]);
+    $deal = prDeal($agents, $a['Appointment booked']);
+    $deal->update(['person_id' => $person->id]);
+
+    test()->actingAs($admin, 'user')->get(route('admin.workspace.leads.view', $company->id))->assertOk()
+        ->assertSee('Move to')->assertSee('SMB sales', false);
+
+    test()->put(route('admin.workspace.opportunities.move_to', $deal->id), ['lead_pipeline_stage_id' => $s['Discovery call']])
+        ->assertRedirect()->assertSessionHas('success');
+
+    expect($deal->fresh()->lead_pipeline_id)->toBe($smb)
+        ->and($deal->fresh()->lead_pipeline_stage_id)->toBe($s['Discovery call'])
+        ->and(DB::table('workspace_stage_history')->where('lead_id', $deal->id)->where('new_stage_id', $s['Discovery call'])->exists())->toBeTrue();
 });

@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Move a deal to any stage of any pipeline from the lead's page ("Move to" under each deal). Stage history, audit, follow-up triggers and move rules all run as for a board move.
+* [fix] Follow-ups can't be turned on while their text steps have no texting connected, or their email steps no mailbox; the page says what to connect instead of every lead silently stopping at the first step.
+* [fix] New workspaces: the stock "Default Pipeline" is removed when the workspace gets its own industry pipeline (only if it has no deals), and an empty pipeline shows its open stages with an "Add your first deal" prompt instead of folding every stage into a bar.
+* [fix] Toasts sit above the Jarvis button and the phone's bottom bar instead of under them; the Follow-ups editor has an "All follow-ups" link back to the list on phones.
 * [improvement] Tasks, ClickUp-style: the task window is now a two-column task page (big title, Status / Assignee / Due date / Priority / Client / Board / Points fields, description and checklist on the left; an Activity panel on the right with the change history and comments). Status can be changed from the task, and the list has a Status column with colored pills that open a Move to menu, plus an Add task row at the bottom of Today, Tomorrow and No due date.
 * [improvement] Tasks Today view redesigned as a clean table: one panel per group (Overdue, Today, Tomorrow, This week, Later, No due date) with collapsible headers, columns for name, client, due, owner and priority, a round check to finish a task, plain due dates (red only when late) instead of pills, and long groups trimmed to 8 rows with Show more.
 * [feature] Tasks: each task now holds a checklist (progress bar, and a 2/5 chip on the card) and a comment thread. Commenting on someone else's task notifies them (a new "Someone comments on a task of mine" notification setting). Deleting a task removes its checklist and comments.

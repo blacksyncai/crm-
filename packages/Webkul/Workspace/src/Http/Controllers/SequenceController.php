@@ -41,6 +41,17 @@ class SequenceController extends Controller
     public function status(int $id)
     {
         $status = request()->validate(['status' => 'required|in:active,paused'])['status'];
+        if ($status === 'active') {
+            // Turning on a follow-up that can't send would quietly stop every lead at its first text or email.
+            $types = collect($this->sequences->find($id)->steps)->pluck('type');
+            if ($types->contains('sms') && ! app(Twilio::class)->sends()) {
+                return back()->withErrors(['status' => 'This follow-up has text steps, but texting isn\'t connected yet. Connect your Twilio number in Settings, Texting (SMS), then turn it on.']);
+            }
+            $owner = $this->sequences->find($id)->user_id ?? auth()->guard('user')->id();
+            if ($types->contains('email') && ! app(ConnectionRepository::class)->getModel()->newQuery()->where('kind', 'mailbox')->where('user_id', $owner)->exists()) {
+                return back()->withErrors(['status' => 'This follow-up has email steps, but no mailbox is connected to send them. Connect Gmail or Outlook in Settings, Email & calling, then turn it on.']);
+            }
+        }
         $this->sequences->setStatus($id, $status);
 
         return back()->with('success', $status === 'active' ? 'Follow-up is on. Leads you add, or that land in its trigger stage, start getting its steps.' : 'Follow-up paused. Nothing more sends until you turn it back on.');

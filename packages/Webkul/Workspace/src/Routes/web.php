@@ -91,6 +91,7 @@ Route::controller(OpportunityController::class)->prefix('opportunities')->group(
     Route::get('list', 'list')->name('admin.workspace.opportunities.list');
 
     Route::put('{id}/stage', 'updateStage')->name('admin.workspace.opportunities.stage');
+    Route::put('{id}/move-to', 'moveTo')->whereNumber('id')->name('admin.workspace.opportunities.move_to');
     Route::post('{id}/inbound', 'inbound')->whereNumber('id')->name('admin.workspace.opportunities.inbound');
     Route::post('inbound/bring', 'bringInbound')->name('admin.workspace.opportunities.inbound.bring');
 });
