@@ -200,8 +200,20 @@ class OpportunityController extends Controller
      */
     protected function pipeline()
     {
+        $key = 'workspace.pipeline.'.$this->currentUser()->id;
         if ($id = request('pipeline')) {
-            return $this->pipelineRepository->findOrFail((int) $id);
+            $pipeline = $this->pipelineRepository->findOrFail((int) $id);
+            session()->put($key, $pipeline->id);
+
+            return $pipeline;
+        }
+
+        if ($id = session($key)) {
+            $pipeline = $this->pipelineRepository->getModel()->newQuery()->find($id);
+            if ($pipeline) {
+                return $pipeline;
+            }
+            session()->forget($key);
         }
 
         return $this->pipelineRepository->getDefaultPipeline()

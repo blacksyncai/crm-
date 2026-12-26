@@ -45,7 +45,7 @@ return [
         'finance' => 'View verified billing and revenue',
         'title' => 'Workspace',
         'edit' => 'Update records',
-        'smart-views' => 'Smart views',
+        'smart-views' => 'Intelligent Lists',
         'settings' => 'Integrations & workspace settings',
         'team' => 'Team & invitations',
     ],
@@ -83,7 +83,7 @@ return [
         'my-account' => 'My account',
         'logout' => 'Sign out',
         'pinned' => 'Pinned',
-        'pinned-empty' => 'Smart Views are saved searches that dynamically return matching leads or contacts based on your filter criteria.',
+        'pinned-empty' => 'Intelligent Lists are saved searches that dynamically return matching leads or contacts based on your filter criteria.',
         'something-wrong' => 'Something went wrong. Please try again.',
         'keyboard-hint' => 'Press / to search',
         'unassigned' => 'Unassigned',
@@ -202,8 +202,8 @@ return [
         'add-filter' => 'Add filter',
         'any-status' => 'Any status',
         'no-status' => 'No status',
-        'save-as' => 'Save as',
-        'smart-view-name' => 'Smart view name',
+        'save-as' => 'Save Intelligent List',
+        'smart-view-name' => 'Intelligent List name',
         'change-status' => 'Change status',
         'columns' => [
             'name' => 'Name',
@@ -369,9 +369,9 @@ return [
     ],
 
     'smart-views' => [
-        'saved' => 'Smart view saved and pinned.',
-        'deleted' => 'Smart view deleted.',
-        'delete' => 'Delete smart view',
+        'saved' => 'Intelligent List saved and pinned.',
+        'deleted' => 'Intelligent List deleted.',
+        'delete' => 'Delete Intelligent List',
     ],
 
     'search' => [

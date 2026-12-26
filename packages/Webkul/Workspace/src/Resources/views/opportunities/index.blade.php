@@ -23,10 +23,9 @@
                     $wsSuggestions = \Illuminate\Support\Facades\DB::table('workspace_records as r')->join('organizations as o', 'o.id', '=', 'r.organization_id')->where('r.kind', 'email_memory')->where('r.status', 'suggested')->where('r.user_id', auth()->guard('user')->id())->when($wsSuggestIds !== null, fn ($q) => $q->whereIn('o.user_id', $wsSuggestIds))->count();
                 @endphp
                 <a class="ws-btn is-sm ws-sugg-link" href="{{ route('admin.workspace.opportunities.suggestions') }}">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 14]) Suggested moves @if($wsSuggestions)<span class="ws-sugg-badge">{{ $wsSuggestions }}</span>@endif</a>
-                @if(bouncer()->hasPermission('workspace.edit') || bouncer()->hasPermission('workspace.settings'))
+                @if(bouncer()->hasPermission('workspace.edit'))
                 <details class="ws-menu"><summary class="ws-btn is-sm">More</summary><div class="ws-menu-list is-right" style="display:block;min-width:220px">
                     @if(bouncer()->hasPermission('workspace.edit'))<a class="ws-menu-item" href="{{ route('admin.workspace.parallel.index', ['source' => 'csv', 'pipeline' => $pipeline->id]) }}">Upload leads CSV</a><a class="ws-menu-item" href="{{ route('admin.workspace.parallel.index', ['pipeline' => $pipeline->id]) }}">Call this pipeline</a>@endif
-                    @if(bouncer()->hasPermission('workspace.settings'))<a class="ws-menu-item" href="{{ route('admin.workspace.pipelines.index', ['pipeline' => $pipeline->id]) }}">Edit stages</a><a class="ws-menu-item" href="{{ route('admin.workspace.pipelines.index') }}#new-pipeline">New pipeline</a>@endif
                     @if($canEdit)<form method="POST" action="{{ route('admin.workspace.assets.sync') }}">@csrf<input type="hidden" name="pipeline_id" value="{{ $pipeline->id }}"><button class="ws-menu-item" type="submit">Refresh company logos</button></form>@endif
                 </div></details>
                 @endif

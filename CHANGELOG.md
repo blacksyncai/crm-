@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Switch pipelines from Opportunities, save Intelligent Lists with profile filters, and review a guided workspace setup with Jarvis.
+
 * [feature] Browse synced meetings in Month view and select a date to open its daily schedule.
 * [feature] Move a deal to any stage of any pipeline from the lead's page ("Move to" under each deal). Stage history, audit, follow-up triggers and move rules all run as for a board move.
 * [fix] Follow-ups can't be turned on while their text steps have no texting connected, or their email steps no mailbox; the page says what to connect instead of every lead silently stopping at the first step.

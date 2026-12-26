@@ -12,9 +12,9 @@ class SmartViewController extends Controller
      * Filters a smart view may store, per entity.
      */
     public const FILTERS = [
-        'leads' => ['q', 'status', 'owner', 'sort', 'direction', 'industry', 'tag', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle'],
-        'contacts' => ['q', 'owner', 'has', 'sort', 'direction'],
-        'opportunities' => ['q', 'owner', 'close', 'pipeline', 'stage', 'sort', 'direction', 'industry'],
+        'leads' => ['channel', 'focus', 'match', 'q', 'status', 'owner', 'sort', 'direction', 'industry', 'tag', 'source', 'acquired_from', 'acquired_to', 'contacted_before', 'followup_before', 'score_min', 'product_interest', 'lifecycle'],
+        'contacts' => ['industry', 'q', 'owner', 'has', 'sort', 'direction'],
+        'opportunities' => ['channel', 'q', 'owner', 'close', 'pipeline', 'stage', 'sort', 'direction', 'industry'],
     ];
 
     /**

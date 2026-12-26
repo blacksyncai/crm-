@@ -15,19 +15,19 @@ ol li.done{color:#14202a}ol li.done::before{background:#1f9d63}ol li.on{color:#1
 <img class="logo" src="{{ asset('branding/blacksync-logo.svg') }}" alt="BlackSync">
 <h1 id="title">Setting up {{ $tenant->name }}</h1><p id="msg">Your private workspace. Usually ready in under a minute.</p>
 <div class="bar" aria-hidden="true"><i id="bar"></i></div>
-<ol id="steps"><li class="on">Creating your private workspace</li><li>Adding your pipeline and stages</li><li>Setting up your inbox, tasks and calendar</li><li>Signing you in</li></ol>
+<ol id="steps"><li class="done">Business preferences received</li><li class="on">Preparing your workspace, pipeline and Intelligent Lists</li><li>Signing you in</li></ol>
 <div class="err" id="err" role="alert" hidden></div>
 </main>
 <script>
 (function(){
-  const steps=[...document.querySelectorAll('#steps li')],bar=document.getElementById('bar');let at=0;const started=Date.now();
+  const steps=[...document.querySelectorAll('#steps li')],bar=document.getElementById('bar');let at=0;
   const show=n=>{at=Math.max(at,Math.min(n,steps.length-1));steps.forEach((li,i)=>{li.className=i<at?'done':(i===at?'on':'')});bar.style.width=Math.max(8,Math.round((at+.5)/steps.length*100))+'%'};
-  const tick=setInterval(()=>{const s=(Date.now()-started)/1000;show(s>24?2:s>9?1:0)},700);
+  show(1);
   (async function poll(){
     try{
       const r=await fetch(@json(route('admin.workspace.onboarding.status')),{headers:{Accept:'application/json'}});const d=await r.json();
-      if(d.ready&&d.url){clearInterval(tick);show(3);bar.style.width='100%';document.getElementById('title').textContent='Your workspace is ready';setTimeout(()=>{window.location=d.url},350);return}
-      if(d.message){clearInterval(tick);const e=document.getElementById('err');e.textContent=d.message;e.hidden=false;document.getElementById('steps').hidden=true;document.querySelector('.bar').hidden=true;return}
+      if(d.ready&&d.url){show(2);bar.style.width='100%';document.getElementById('title').textContent='Your workspace is ready';setTimeout(()=>{window.location=d.url},350);return}
+      if(d.message){const e=document.getElementById('err');e.textContent=d.message;e.hidden=false;document.getElementById('steps').hidden=true;document.querySelector('.bar').hidden=true;return}
     }catch(e){}
     setTimeout(poll,2000);
   })();
