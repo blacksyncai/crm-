@@ -1098,3 +1098,16 @@ p.ws-callout{display:block}
 /* Follow-ups card on the lead */
 .ws-fu-run{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--cb-line)}.ws-fu-run small{display:block;font-size:11.5px}
 .ws-fu-add{display:flex;gap:6px;margin-top:8px}.ws-fu-add select{flex:1;min-width:0}
+
+.ws-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.ws-shortcuts .ws-btn{gap:7px}
+[data-ws-start-restore]{margin-bottom:14px}
+[data-ws-start-restore][hidden],.ws-start[hidden],.ws-start:not(.is-expanded) li:not([data-next]){display:none!important}
+.ws-start:not(.is-expanded) ol{grid-template-columns:1fr}
+.ws-start:not(.is-expanded) li[data-next]{align-items:center;border:0;padding:8px 0 0}
+.ws-start:not(.is-expanded) li[data-next] .ws-start-actions{width:auto;padding:0}
+.ws-start li[data-next] .ws-start-check{border:6px solid var(--cb-text,#14222d);color:transparent}
+@media(max-width:640px){
+    .ws-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .ws-start:not(.is-expanded) li[data-next] .ws-start-actions{width:100%;padding-left:30px}
+}

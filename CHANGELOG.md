@@ -4,6 +4,7 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* [feature] Dashboard shortcuts, resumable workspace setup, a server-rendered sales summary and a single query for monthly pipeline totals.
 * [feature] Free county land importer for Michigan counties outside Wayne. The Land tab reads a county's public ArcGIS parcel layer (owner, mailing address, acres, class, SEV and the parcel outline) for Lake, Ottawa and the West Michigan Shoreline layer (Muskegon, Mason, Newaygo, Oceana), labels vacant classes as Land with the same facts, markers, comps and letters as Wayne, and shows each county's terms. Counties whose terms need permission or say nothing import only after someone confirms they have it, and that confirmation is kept with the import record.
 * [feature] County foreclosure or forfeiture lists: upload the treasurer's PDF or a CSV, and parcels are matched to the county layer by parcel number, marked tax delinquent with the amount owed, and marked inherited when an owner is listed as an estate. Two-column printed notices and site addresses are read. Counties with no layer can upload a parcel CSV instead.
 * [fix] Vacant lots with only a street name, and separate parcels that share one site address, are no longer merged into one property on import. Land comps for parcels with no street address search the town or county.

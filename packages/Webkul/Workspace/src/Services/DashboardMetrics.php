@@ -23,10 +23,22 @@ class DashboardMetrics
         $wonCount = (clone $won)->count();
         $organizations = app(OrganizationRepository::class)->getModel()->newQuery()->when($ids !== null, fn ($query) => $query->whereIn('user_id', $ids));
         $pipelines = $leads()->join('lead_pipelines', 'lead_pipelines.id', '=', 'leads.lead_pipeline_id')->groupBy('lead_pipelines.id', 'lead_pipelines.name')->selectRaw('lead_pipelines.id, lead_pipelines.name, count(*) as count, sum(leads.lead_value) as value')->get()->map(fn ($row) => ['id' => (int) $row->id, 'name' => $row->name, 'count' => (int) $row->count, 'value' => (float) $row->value])->values();
+        // Aggregate the visible pipeline history in one pass, including empty months.
+        $first = now()->startOfMonth()->subMonths(11);
+        $history = $leads()->where('leads.created_at', '>=', $first)
+            ->where('leads.created_at', '<', $first->copy()->addYear());
         $months = [];
-        for ($i = 11; $i >= 0; $i--) {
-            $start = now()->startOfMonth()->subMonths($i);
-            $months[] = ['label' => $start->format('M'), 'value' => (float) $leads()->whereBetween('leads.created_at', [$start, $start->copy()->endOfMonth()])->sum('lead_value')];
+        for ($i = 0; $i < 12; $i++) {
+            $start = $first->copy()->addMonths($i);
+            $history->selectRaw(
+                "sum(case when leads.created_at >= ? and leads.created_at < ? then leads.lead_value else 0 end) as month_{$i}",
+                [$start, $start->copy()->addMonth()]
+            );
+            $months[] = ['label' => $start->format('M')];
+        }
+        $totals = $history->toBase()->first();
+        foreach (array_keys($months) as $i) {
+            $months[$i]['value'] = (float) $totals->{"month_{$i}"};
         }
 
         $activityStart = now()->startOfDay()->subDays(83);
