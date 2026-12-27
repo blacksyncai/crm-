@@ -478,6 +478,9 @@ Route::controller(LandController::class)->prefix('real-estate/wholesale/land')->
     Route::get('', 'index')->name('admin.workspace.real_estate.land');
     Route::post('import', 'import')->middleware('throttle:6,1')->name('admin.workspace.real_estate.land.import');
     Route::post('tag-forfeited', 'tagForfeited')->name('admin.workspace.real_estate.land.tag_forfeited');
+    Route::post('county', 'countyImport')->middleware('throttle:6,1')->name('admin.workspace.real_estate.land.county');
+    Route::post('county/list', 'countyList')->middleware('throttle:6,1')->name('admin.workspace.real_estate.land.county_list');
+    Route::post('upload', 'upload')->middleware('throttle:6,1')->name('admin.workspace.real_estate.land.upload');
     Route::get('properties/{id}/price', 'price')->whereNumber('id')->middleware('throttle:20,1')->name('admin.workspace.real_estate.land.price');
     Route::post('properties/{id}/pipeline', 'pipeline')->whereNumber('id')->name('admin.workspace.real_estate.land.pipeline');
     Route::get('properties/{id}/neighbors', 'neighbors')->whereNumber('id')->name('admin.workspace.real_estate.land.neighbors');

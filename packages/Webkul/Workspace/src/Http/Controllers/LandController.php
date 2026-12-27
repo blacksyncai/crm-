@@ -5,6 +5,8 @@ namespace Webkul\Workspace\Http\Controllers;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Webkul\Workspace\RealEstate\BuyerFinder;
+use Webkul\Workspace\RealEstate\Counties\CountyLand;
+use Webkul\Workspace\RealEstate\Counties\ForfeitureList;
 use Webkul\Workspace\RealEstate\Land;
 use Webkul\Workspace\RealEstate\PropertySearch;
 use Webkul\Workspace\RealEstate\Providers\ProviderException;
@@ -34,6 +36,9 @@ class LandController extends WholesaleController
                 'inherited' => (clone $land)->where(fn ($w) => $w->whereNotNull('distress->inherited')->orWhereNotNull('distress->probate'))->count(),
                 'saved' => (clone $land)->whereNotNull('saved_at')->count()],
             'forfeited' => ['vacant' => $forfeited['tagged'], 'untagged' => DB::table('re_properties')->whereIn('id', $forfeited['ids'])->where(fn ($w) => $w->where('property_type', '!=', 'Land')->orWhereNull('property_type'))->count()],
+            'counties' => CountyLand::COUNTIES,
+            'countyLand' => DB::table('re_properties')->where('source', CountyLand::SOURCE)->where('is_demo', false)->where('property_type', 'Land')
+                ->selectRaw('county, COUNT(*) as n')->groupBy('county')->pluck('n', 'county'),
             'cities' => self::CITIES, 'uses' => PropertySearch::LAND_USES, 'quick' => array_intersect_key(PropertySearch::QUICK, array_flip(PropertySearch::LAND_QUICK)),
             'lists' => DB::table('re_lists')->orderByDesc('created_at')->limit(30)->get(['id', 'name']),
             'imports' => DB::table('workspace_records')->where('kind', 're_land_import')->latest('id')->limit(6)->get(['title', 'data', 'created_at']),
@@ -63,6 +68,74 @@ class LandController extends WholesaleController
         return redirect()->route('admin.workspace.real_estate.land')->with('success', $report['found']
             ? "{$report['found']} vacant parcels from {$data['city']}: {$report['created']} new, {$report['refreshed']} refreshed, {$report['mapped']} placed on the map."
             : "No vacant parcels in {$data['city']} matched.");
+    }
+
+    /** Vacant parcels from a Michigan county's free parcel layer (Lake, Muskegon, Ottawa…). User-started; no paid lookups. */
+    public function countyImport()
+    {
+        $data = request()->validate(['county' => 'required|string|in:'.implode(',', array_keys(CountyLand::COUNTIES)), 'limit' => 'nullable|integer|min:1|max:2000',
+            'min_acres' => 'nullable|numeric|min:0|max:10000', 'out_of_state' => 'nullable|boolean', 'company' => 'nullable|boolean', 'terms_ok' => 'nullable|boolean']);
+        @set_time_limit(900);
+        $county = CountyLand::county($data['county']);
+        try {
+            $report = CountyLand::import($data['county'], ['limit' => (int) ($data['limit'] ?? 500)] + $data);
+        } catch (ProviderException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+        $this->logImport('Vacant land from '.$county['name'].' County', $report, $data, $county);
+
+        return redirect()->route('admin.workspace.real_estate.land')->with('success', $report['found']
+            ? "{$report['found']} vacant parcels from {$county['name']} County: {$report['created']} new, {$report['refreshed']} refreshed, {$report['out_of_state']} with out-of-state owners."
+            : "No vacant parcels in {$county['name']} County matched.");
+    }
+
+    /** A county's foreclosure or forfeiture list (PDF or CSV), joined to its parcel layer by parcel number. */
+    public function countyList()
+    {
+        $data = request()->validate(['county' => 'required|string|in:'.implode(',', array_keys(CountyLand::COUNTIES)), 'file' => 'required|file|max:20480|mimes:pdf,csv,txt',
+            'list_name' => 'nullable|string|max:120', 'pay_by' => 'nullable|date', 'land_only' => 'nullable|boolean', 'terms_ok' => 'nullable|boolean']);
+        @set_time_limit(900);
+        $county = CountyLand::county($data['county']);
+        try {
+            $list = ForfeitureList::fromUpload(request()->file('file'));
+            throw_unless($list, ProviderException::class, 'No parcel numbers were found in that file. A scanned list needs typing up, or ask the treasurer for a CSV.', 422);
+            $report = CountyLand::importList($data['county'], $list, ['list_name' => $data['list_name'] ?? null, 'pay_by' => $data['pay_by'] ?? null,
+                'land_only' => ! empty($data['land_only']), 'terms_ok' => ! empty($data['terms_ok'])]);
+        } catch (ProviderException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+        $this->logImport(($data['list_name'] ?? null) ?: $county['name'].' County foreclosure list', $report, array_diff_key($data, ['file' => 1]) + ['file' => request()->file('file')->getClientOriginalName()], $county);
+        $land = $report['by_use'];
+        unset($land['built']);
+
+        return redirect()->route('admin.workspace.real_estate.land')->with('success', "{$report['listed']} parcels on the list, {$report['matched']} found on the county layer: "
+            .array_sum($land).' vacant land, '.($report['by_use']['built'] ?? 0).' with buildings'.($report['skipped_built'] ? " ({$report['skipped_built']} built parcels skipped)" : '')
+            .'. All marked tax delinquent.'.($report['unmatched'] ? ' '.count($report['unmatched']).' not found on the layer.' : ''));
+    }
+
+    /** Parcels from a CSV, for a county that posts no parcel layer. */
+    public function upload()
+    {
+        $data = request()->validate(['county_name' => 'required|string|max:60', 'file' => 'required|file|max:20480|mimes:csv,txt', 'land_only' => 'nullable|boolean']);
+        @set_time_limit(900);
+        try {
+            $report = CountyLand::importCsv($data['county_name'], (string) file_get_contents(request()->file('file')->getRealPath()), ['land_only' => ! empty($data['land_only'])]);
+        } catch (ProviderException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+        $this->logImport('Parcels uploaded for '.$data['county_name'], $report, ['county_name' => $data['county_name'], 'file' => request()->file('file')->getClientOriginalName()]);
+        $land = $report['by_use'];
+        unset($land['built']);
+
+        return redirect()->route('admin.workspace.real_estate.land')->with('success', "{$report['found']} parcels from the upload: ".array_sum($land)." vacant land, {$report['created']} new, {$report['mapped']} on the map.");
+    }
+
+    /** Keep a record of each import, with who confirmed the county's terms and when. */
+    protected function logImport(string $title, array $report, array $filters, ?array $county = null): void
+    {
+        $terms = $county && $county['terms'] !== 'open' ? ['terms' => $county['terms'], 'terms_confirmed_by' => $this->currentUser()->id, 'terms_confirmed_at' => now()->toIso8601String()] : [];
+        DB::table('workspace_records')->insert(['kind' => 're_land_import', 'title' => $title, 'status' => 'done', 'user_id' => $this->currentUser()->id,
+            'data' => json_encode($report + ['filters' => array_filter($filters)] + $terms), 'created_at' => now(), 'updated_at' => now()]);
     }
 
     /** Label the vacant parcels on the forfeited list as land. Deals and contacts stay where they are. */

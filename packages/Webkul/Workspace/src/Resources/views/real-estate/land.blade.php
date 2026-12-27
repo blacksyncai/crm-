@@ -28,10 +28,67 @@
     <p class="ws-muted re-land-note">Open one on the map, then "Save all as a list" to keep it, skip trace it or export letters.</p>
 </section>
 
+@if ($canEdit)
+<section class="re-card re-county">
+    <h2>Michigan counties: free parcel layers and foreclosure lists</h2>
+    <p class="ws-muted re-land-note">Each county's public parcel layer gives the owner, mailing address, acres, class and county value, with the parcel outline for the map. Its foreclosure or forfeiture list, joined by parcel number, marks who is behind on taxes and what they owe. Vacant classes are labeled land. Free; nothing is bought.</p>
+    <table class="re-county-table">
+        <thead><tr><th>County</th><th>Parcel layer</th><th>Vacant land</th><th>Terms</th><th>Land in CRM</th></tr></thead>
+        <tbody>
+        @foreach ($counties as $slug => $c)
+            <tr>
+                <td><strong>{{ $c['name'] }}</strong></td>
+                <td>{{ $c['layer'] === \Webkul\Workspace\RealEstate\Counties\CountyLand::WMSRDC ? 'West Michigan Shoreline (regional)' : 'County GIS' }}</td>
+                <td>{{ $c['classes'] ? 'Class codes: yes' : 'No class codes: use the list or a CSV' }}</td>
+                <td><span class="re-terms is-{{ $c['terms'] }}" title="{{ $c['terms_note'] }}">{{ ['open' => 'Open license', 'permission' => 'Written permission needed', 'unstated' => 'No terms posted'][$c['terms']] }}</span>
+                    @if (! empty($c['terms_url']))<a href="{{ $c['terms_url'] }}" target="_blank" rel="noopener noreferrer">see</a>@endif</td>
+                <td>{{ number_format($countyLand[$c['name'].' County'] ?? 0) }}</td>
+            </tr>
+        @endforeach
+        </tbody>
+    </table>
+    <details class="re-county-terms"><summary>What each county's terms say</summary>
+        <ul>@foreach ($counties as $c)<li><strong>{{ $c['name'] }}:</strong> {{ $c['terms_note'] }}@if (! empty($c['attribution'])) Credit line: "{{ $c['attribution'] }}".@endif @if (! empty($c['list_note'])) {{ $c['list_note'] }}@endif</li>@endforeach</ul>
+    </details>
+    <div class="re-land-grid">
+        <form method="POST" action="{{ route('admin.workspace.real_estate.land.county') }}" class="re-land-form" data-re-busy="Reading the county parcel layer…">
+            @csrf
+            <h3 class="re-land-h3">Vacant land from a county layer</h3>
+            <label>County<select name="county">@foreach ($counties as $slug => $c)@if ($c['classes'])<option value="{{ $slug }}" @selected(old('county', 'lake') === $slug)>{{ $c['name'] }}</option>@endif @endforeach</select></label>
+            <div class="re-pair"><label>At least (acres)<input name="min_acres" inputmode="decimal" placeholder="0"></label><label>How many, at most<input name="limit" type="number" min="1" max="2000" value="500"></label></div>
+            <label class="re-check"><input type="checkbox" name="out_of_state" value="1"> Only owners who live out of state</label>
+            <label class="re-check"><input type="checkbox" name="company" value="1"> Only lots owned by a company</label>
+            <label class="re-check"><input type="checkbox" name="terms_ok" value="1"> We have this county's permission, or its terms allow this use (Ottawa's open license needs no box)</label>
+            <button class="ws-btn is-primary">Bring in lots</button>
+        </form>
+        <form method="POST" action="{{ route('admin.workspace.real_estate.land.county_list') }}" enctype="multipart/form-data" class="re-land-form" data-re-busy="Reading the list and matching parcels…">
+            @csrf
+            <h3 class="re-land-h3">Foreclosure or forfeiture list</h3>
+            <label>County<select name="county">@foreach ($counties as $slug => $c)<option value="{{ $slug }}" @selected(old('county', 'lake') === $slug)>{{ $c['name'] }}</option>@endforeach</select></label>
+            <label>The list <small>(the treasurer's PDF or a CSV with a parcel column)</small><input type="file" name="file" accept=".pdf,.csv,.txt" required></label>
+            <div class="re-pair"><label>List name<input name="list_name" maxlength="120" placeholder="2027 show cause list"></label><label>Pay by <small>(optional)</small><input type="date" name="pay_by"></label></div>
+            <label class="re-check"><input type="checkbox" name="land_only" value="1" checked> Vacant land only (skip parcels with buildings)</label>
+            <label class="re-check"><input type="checkbox" name="terms_ok" value="1"> We have this county's permission, or its terms allow this use</label>
+            <button class="ws-btn is-primary">Match the list</button>
+            <p class="ws-muted re-land-note">Each matched parcel is marked tax delinquent with the amount on the list. Owners named as an estate are marked inherited.</p>
+        </form>
+        <form method="POST" action="{{ route('admin.workspace.real_estate.land.upload') }}" enctype="multipart/form-data" class="re-land-form" data-re-busy="Reading the CSV…">
+            @csrf
+            <h3 class="re-land-h3">A county with no layer: upload parcels</h3>
+            <label>County<input name="county_name" required maxlength="60" placeholder="Alcona"></label>
+            <label>Parcel CSV <small>(Parcel ID, Owner, Mailing address, City, State, Zip, Acres, Class, SEV)</small><input type="file" name="file" accept=".csv,.txt" required></label>
+            <label class="re-check"><input type="checkbox" name="land_only" value="1" checked> Vacant land only (when the CSV has a class column)</label>
+            <button class="ws-btn">Upload parcels</button>
+            <p class="ws-muted re-land-note">From a FOIA reply or the equalization office. Lots with a street address are placed on the map by the Census (free).</p>
+        </form>
+    </div>
+</section>
+@endif
+
 <div class="re-land-grid">
     @if ($canEdit)
     <section class="re-card">
-        <h2>Bring in vacant land</h2>
+        <h2>Bring in vacant land: Wayne County</h2>
         <p class="ws-muted re-land-note">Reads the Wayne County {{ \Webkul\Workspace\RealEstate\Providers\WayneCountyAssessor::YEAR }} assessment roll (free). Vacant classes only: 102 agricultural, 202 commercial, 302 industrial, 402 residential, 502 timber. Each lot gets its owner, mailing address, acres, frontage and county values, then a map point from the Census (free).</p>
         <form method="POST" action="{{ route('admin.workspace.real_estate.land.import') }}" class="re-land-form" data-re-busy="Reading the county roll… big cities take a minute or two.">
             @csrf
@@ -110,6 +167,14 @@
 .re-land-form input:not([type=checkbox]){width:100%}.re-land-form button{justify-self:start}
 .re-land-h3{font-size:13px;margin:16px 0 6px}.re-land-recent{margin:0;padding-left:18px;font-size:12.5px;color:var(--cb-muted)}
 .re-land-how ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px}
+.re-county{margin-top:14px}.re-county .re-land-grid{margin:6px 0 0}.re-county .re-land-form{align-content:start;border:1px solid var(--cb-line);border-radius:10px;padding:12px}
+.re-county .re-land-form .re-land-h3{margin:0}.re-land-form select{width:100%}
+.re-county-table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0 6px}.re-county-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--cb-muted);font-weight:700;padding:6px 8px;border-bottom:1px solid var(--cb-line)}
+.re-county-table td{padding:7px 8px;border-bottom:1px solid var(--cb-line)}.re-county-table a{font-size:12px;margin-left:4px}
+.re-terms{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--cb-soft,#f3f4f6)}
+.re-terms.is-open{background:#dcfce7;color:#166534}.re-terms.is-permission{background:#fee2e2;color:#991b1b}.re-terms.is-unstated{background:#fef3c7;color:#92400e}
+.re-county-terms{font-size:12.5px;margin:6px 0 12px}.re-county-terms ul{margin:6px 0 0;padding-left:18px;display:grid;gap:6px}
+@media (max-width:720px){.re-county-table th:nth-child(2),.re-county-table td:nth-child(2){display:none}}
 </style>
 @endpush
 

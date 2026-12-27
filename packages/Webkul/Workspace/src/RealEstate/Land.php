@@ -110,7 +110,8 @@ class Land
         $outOfState = self::outOfState($assessment['owner_mailing'] ?? $property->owner_mailing, $property->state ?: 'MI');
         $forfeiture = DB::table('re_property_events')->where('property_id', $id)->where('kind', 'tax_forfeiture')->latest('event_date')->first();
         $forfeited = (bool) $forfeiture;
-        $inherited = $forfeiture && ! empty(json_decode((string) $forfeiture->data, true)['decedent']);
+        $listed = $forfeiture ? (json_decode((string) $forfeiture->data, true) ?: []) : [];
+        $inherited = ! empty($listed['decedent']);
         DB::table('re_properties')->where('id', $id)->update(['property_type' => 'Land', 'beds' => null, 'baths' => null, 'sqft' => null, 'year_built' => null,
             'owner_occupied' => false, 'updated_at' => now()]);
         self::remember($id, [
@@ -118,7 +119,9 @@ class Land
             'acres' => self::acres($assessment['lot_sqft'] ?? $property->lot_sqft),
             'frontage_ft' => $extra['frontage_ft'] ?? null, 'land_value' => $extra['land_value'] ?? null, 'sev' => $extra['sev'] ?? null,
             'out_of_state' => $outOfState,
-            'delinquent' => $forfeited ? ['since' => '2024 or earlier', 'list' => 'Wayne County 2027 forfeited list', 'pay_by' => '2027-03-31', 'amount' => null] : null,
+            // Wayne's forfeited list is the default; county lists say which list it was and what is owed.
+            'delinquent' => $forfeited ? ['since' => $listed['since'] ?? (isset($listed['list']) ? null : '2024 or earlier'), 'list' => $listed['list'] ?? 'Wayne County 2027 forfeited list',
+                'pay_by' => $listed['pay_by'] ?? (isset($listed['list']) ? null : '2027-03-31'), 'amount' => $listed['amount'] ?? ($forfeiture->price ? (float) $forfeiture->price : null)] : null,
         ]);
         $outOfState && Wholesaling::mark([$id], 'out_of_state', true);
         $forfeited && Wholesaling::mark([$id], 'tax_delinquent', true);
@@ -245,9 +248,17 @@ class Land
 
             return ! ($property->lat && ! empty($s['lat'])) || Geo::miles((float) $property->lat, (float) $property->lng, (float) $s['lat'], (float) $s['lng']) <= $radius + 1;
         }));
-        $sales = $near(app(HomeHarvest::class)->comps($address, $radius, $days, 60, ['land']));
-        if (! $sales && $property->zip) {
-            $sales = $near(app(HomeHarvest::class)->comps($property->zip, $radius, $days, 60, ['land']));
+        // Rural parcels often have no street address ("Parcel 02-503-003-00"): search the ZIP, town or county instead.
+        $places = array_values(array_unique(array_filter([
+            str_starts_with((string) $property->address_line, 'Parcel ') ? null : $address, $property->zip,
+            $property->city && ! str_ends_with($property->city, ' County') ? $property->city.', '.$property->state : null,
+            $property->county ? $property->county.', '.$property->state : null,
+        ])));
+        $sales = [];
+        foreach ($places as $place) {
+            if ($sales = $near(app(HomeHarvest::class)->comps($place, $radius, $days, 60, ['land']))) {
+                break;
+            }
         }
         $band = $acres ? self::band($acres) : null;
         $comps = [];

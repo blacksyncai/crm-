@@ -167,11 +167,14 @@ class PropertyStore
 
     protected function sameAddress(array $record): ?object
     {
-        if (empty($record['address_line']) || empty($record['zip'])) {
+        // A street with no house number ("SHERMAN ST", common for vacant lots) names many parcels, not one.
+        if (empty($record['address_line']) || empty($record['zip']) || ! preg_match('/^\d/', trim($record['address_line']))) {
             return null;
         }
 
         return DB::table('re_properties')->whereRaw('LOWER(address_line) = ?', [mb_strtolower(trim($record['address_line']))])
-            ->where('zip', $record['zip'])->where(fn ($q) => $q->where('unit', $record['unit'] ?? null)->orWhereNull('unit'))->where('is_demo', false)->first();
+            ->where('zip', $record['zip'])->where(fn ($q) => $q->where('unit', $record['unit'] ?? null)->orWhereNull('unit'))->where('is_demo', false)
+            // Parcels that share a site address (a farm's fields under its house number) stay separate.
+            ->when(! empty($record['apn']), fn ($q) => $q->where(fn ($w) => $w->whereNull('apn')->orWhere('apn', '')->orWhere('apn', $record['apn'])))->first();
     }
 }
