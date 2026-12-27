@@ -61,7 +61,7 @@
 </nav>
 <div class="cw-more-shade" data-corbel-close hidden></div>
 <section class="cw-more-panel" id="cw-more-panel" role="dialog" aria-modal="true" aria-label="More pages and appearance" hidden>
-    <header><div><h2>More</h2><p>Everything that isn't in the sidebar.</p></div><button class="cw-icon-button" type="button" data-corbel-close aria-label="Close appearance">@include('workspace::partials.icon',['name'=>'x','size'=>18])</button></header>
+    <header><div><h2>More</h2><p>Browse tools and workspace settings.</p></div><button class="cw-icon-button" type="button" data-corbel-close aria-label="Close More">@include('workspace::partials.icon',['name'=>'x','size'=>18])</button></header>
     @php
         // More, grouped. Pages already in the sidebar only show here on phones and tablets, where the sidebar is a short bottom bar.
         $cwGroups = [
@@ -70,20 +70,40 @@
             'Records' => ['Client tickets', 'Custom objects'],
             'Settings' => ['Team', 'Email & calling', 'Notifications', 'Settings'],
         ];
+        $cwHints = [
+            'Contacts'=>'People and details', 'Activities'=>'Calls and meetings', 'Revenue'=>'Sales performance',
+            'Quotes'=>'Proposals and pricing', 'Resources'=>'Product catalog', 'Industries'=>'Market segments',
+            'Voice agents'=>'AI phone assistants', 'Intelligence'=>'Sales insights', 'Workflows'=>'Follow-up steps',
+            'ChatGPT & Claude'=>'Connect AI assistants', 'Client tickets'=>'Support requests',
+            'Custom objects'=>'Additional records', 'Team'=>'Members and invites', 'Email & calling'=>'Mailboxes and phones',
+            'Notifications'=>'Recent updates', 'Settings'=>'Workspace preferences',
+        ];
         $cwByLabel = collect(array_merge($cwExtra, [$cwSettings]))->keyBy(0);
     @endphp
-    <label class="cw-more-filter">@include('workspace::partials.icon',['name'=>'search','size'=>15])<input type="search" placeholder="Find a page" data-cw-more-filter aria-label="Find a page" autocomplete="off"></label>
+    <label class="cw-more-filter">@include('workspace::partials.icon',['name'=>'search','size'=>15])<input type="search" aria-label="Search workspace pages" placeholder="Search pages and tools" data-cw-more-filter aria-label="Find a page" autocomplete="off"></label>
     <nav aria-label="All workspace pages" class="cw-more-nav">
         <div class="cw-more-group cw-more-main"><h3>Main</h3><div>@foreach($cwPrimary as [$label,$url,$icon,$active,$permission])@if(bouncer()->hasPermission($permission))<a href="{{ $url }}" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>15]){{ $label }}</a>@endif @endforeach</div></div>
         @foreach($cwGroups as $group => $labels)
             @php $cwItems = collect($labels)->map(fn ($l) => $cwByLabel->get($l))->filter(fn ($item) => $item && bouncer()->hasPermission($item[4])); @endphp
-            @if($cwItems->isNotEmpty())<div class="cw-more-group"><h3>{{ $group }}</h3><div>@foreach($cwItems as [$label,$url,$icon,$active])<a href="{{ $url }}" @if($active) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>$icon,'size'=>15]){{ $label }}</a>@endforeach</div></div>@endif
+            @if($cwItems->isNotEmpty())
+                <div class="cw-more-group">
+                    <h3>{{ $group }}</h3>
+                    <div>
+                        @foreach($cwItems as [$label,$url,$icon,$active])
+                            <a href="{{ $url }}" @if($active) aria-current="page" @endif>
+                                @include('workspace::partials.icon',['name'=>$icon,'size'=>17])
+                                <span>{{ $label }}<small>{{ $cwHints[$label] ?? '' }}</small></span>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         @endforeach
-        <p class="cw-more-none" data-cw-more-none hidden>No page matches.</p>
+        <p class="cw-more-none" data-cw-more-none hidden>No matching pages. Try a tool or category.</p>
     </nav>
     @if($wsSmartViews->isNotEmpty())<h3>Intelligent Lists</h3><div class="cw-pinned">@foreach($wsSmartViews as $smartView)<div><a href="{{ $smartView->url() }}">{{ $smartView->name }}</a><form method="POST" action="{{ route('admin.workspace.smart_views.delete',$smartView->id) }}">@csrf @method('DELETE')<button type="submit" class="ws-btn is-ghost is-icon" aria-label="Unpin {{ $smartView->name }}">×</button></form></div>@endforeach</div>@endif
     <a class="cw-more-help" href="https://www.blacksync.ai" target="_blank" rel="noopener noreferrer">Help & resources ↗</a>
-    <h3>Appearance</h3><p class="cw-more-help">@if(\Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()))The palette you pick is the workspace's: everyone on your team sees it.@else Your admin sets the palette for the whole workspace.@endif</p><div class="cw-palettes">@foreach(['mono'=>'Mono','pastel'=>'Pastel','ocean'=>'Ocean','sage'=>'Sage'] as $palette=>$label)<button type="button" data-corbel-palette="{{ $palette }}" aria-pressed="false" @disabled(! \Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()))><i class="is-{{ $palette }}"></i>{{ $label }}</button>@endforeach</div>
+    <h3>Workspace appearance</h3><p class="cw-more-help">@if(\Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()))The palette you pick is the workspace's: everyone on your team sees it.@else Your admin sets the palette for the whole workspace.@endif</p><div class="cw-palettes">@foreach(['mono'=>'Mono','pastel'=>'Pastel','ocean'=>'Ocean','sage'=>'Sage'] as $palette=>$label)<button type="button" data-corbel-palette="{{ $palette }}" aria-pressed="false" @disabled(! \Webkul\Workspace\Platform\Appearance::canChange(auth()->guard('user')->user()))><i class="is-{{ $palette }}"></i>{{ $label }}</button>@endforeach</div>
 </section>
 <script>
 (() => {
@@ -94,7 +114,7 @@
         nav.classList.toggle('is-filtering', q !== '');
         nav.querySelectorAll('.cw-more-group').forEach(group => {
             let shown = 0;
-            group.querySelectorAll('a').forEach(a => { const key = a.textContent.trim(); const on = !q || (a.textContent.toLowerCase().includes(q) && !seen.has(key)); if (q && on) seen.add(key); a.hidden = !on; shown += on ? 1 : 0; });
+            group.querySelectorAll('a').forEach(a => { const key = a.href; const on = !q || ((group.querySelector('h3').textContent + ' ' + a.textContent).toLowerCase().includes(q) && !seen.has(key)); if (q && on) seen.add(key); a.hidden = !on; shown += on ? 1 : 0; });
             group.hidden = shown === 0; any ||= shown > 0;
         });
         nav.querySelector('[data-cw-more-none]').hidden = any;

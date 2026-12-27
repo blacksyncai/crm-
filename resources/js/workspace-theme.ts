@@ -26,7 +26,7 @@ const panel=document.getElementById('cw-more-panel');const shade=document.queryS
 function closePanel(){if(!panel)return;panel.hidden=true;if(shade)shade.hidden=true;document.querySelector('[data-corbel-more]')?.setAttribute('aria-expanded','false');returnFocus?.focus()}
 document.addEventListener('click',event=>{
   const target=event.target as Element;
-  if(target.closest('[data-corbel-more]')&&panel){returnFocus=target.closest('button');panel.hidden=!panel.hidden;if(shade)shade.hidden=panel.hidden;document.querySelector('[data-corbel-more]')?.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)panel.querySelector<HTMLButtonElement>('button')?.focus()}
+  if(target.closest('[data-corbel-more]')&&panel){returnFocus=target.closest('button');panel.hidden=!panel.hidden;if(shade)shade.hidden=panel.hidden;document.querySelector('[data-corbel-more]')?.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden){panel.scrollTop=0;const input=panel.querySelector<HTMLInputElement>('[data-cw-more-filter]');if(input){input.value='';input.dispatchEvent(new Event('input'))}if(window.innerWidth>=850)input?.focus();else panel.querySelector<HTMLButtonElement>('button')?.focus()}}
   if(target.closest('[data-corbel-close]'))closePanel();
   const choice=target.closest<HTMLButtonElement>('[data-corbel-palette]');
   if(choice)setWorkspacePalette(choice.dataset.corbelPalette||'mono');
