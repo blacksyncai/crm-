@@ -7,6 +7,9 @@ return [
     ],
     // Skip tracing (owner phones and emails) through DataSkip. Only the BlackSync workspace uses this key; each paid pull
     // needs the passcode, kept here only as a hash.
+    // Who may open the Admin console (every workspace, its team, contacts and deals). Comma-separated emails.
+    'owner_emails' => array_values(array_filter(array_map(fn ($e) => mb_strtolower(trim($e)), explode(',', (string) env('WORKSPACE_OWNER_EMAILS', 'hamza@blacksync.ai'))))),
+
     'dataskip' => [
         'key' => env('DATASKIP_API_KEY'),
         'passcode_hash' => env('SKIPTRACE_PASSCODE_HASH'),

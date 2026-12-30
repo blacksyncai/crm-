@@ -22,11 +22,18 @@ class OwnerController extends Controller
 
     public function __construct(protected Tenancy $tenancy) {}
 
-    /** The main CRM's full admins are BlackSync's owners. */
-    protected function ensureOwner(): void
+    /** Only the BlackSync owners listed in workspace.owner_emails, signed in to the main CRM as a full admin. */
+    public static function allowed(): bool
     {
         $user = auth()->guard('user')->user();
-        abort_unless($this->tenancy->isMain() && $user && $user->role?->permission_type === 'all', 404);
+
+        return $user && $user->role?->permission_type === 'all' && app(Tenancy::class)->isMain()
+            && in_array(mb_strtolower((string) $user->email), (array) config('workspace.owner_emails', []), true);
+    }
+
+    protected function ensureOwner(): void
+    {
+        abort_unless(self::allowed(), 404);
     }
 
     public function index()
@@ -52,7 +59,146 @@ class OwnerController extends Controller
             return $t;
         });
 
-        return view('workspace::owner.index', ['tenants' => $tenants, 'industries' => $industries]);
+        $q = trim((string) request('q'));
+
+        return view('workspace::owner.index', ['tenants' => $tenants, 'industries' => $industries, 'q' => $q, 'results' => mb_strlen($q) >= 2 ? $this->searchAll($q, $tenants) : null]);
+    }
+
+    /** Find people and companies by name, email or phone in every workspace, BlackSync's own included. Read only. */
+    protected function searchAll(string $q, $tenants): array
+    {
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q).'%';
+        $find = fn () => [
+            'people' => DB::table('persons as p')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')
+                ->where(fn ($w) => $w->where('p.name', 'like', $like)->orWhere('p.emails', 'like', $like)->orWhere('p.contact_numbers', 'like', $like))
+                ->orderByDesc('p.id')->limit(10)->get(['p.id', 'p.name', 'p.emails', 'p.contact_numbers', 'o.name as company'])
+                ->map(fn ($r) => self::person($r))->all(),
+            'companies' => DB::table('organizations')->where('name', 'like', $like)->orderByDesc('id')->limit(5)->get(['id', 'name'])->all(),
+        ];
+        $groups = [];
+        $main = $find();
+        if ($main['people'] || $main['companies']) {
+            $groups[] = ['name' => 'BlackSync (main)', 'id' => null] + $main;
+        }
+        foreach ($tenants as $t) {
+            if (! $t->stats) {
+                continue;
+            }
+            try {
+                $found = $this->tenancy->run($t, $find);
+            } catch (Throwable $e) {
+                Log::warning('Owner search could not read workspace '.$t->slug.': '.$e->getMessage());
+
+                continue;
+            }
+            if ($found['people'] || $found['companies']) {
+                $groups[] = ['name' => $t->name, 'id' => $t->id] + $found;
+            }
+        }
+
+        return $groups;
+    }
+
+    /** A person row with its first email and phone pulled out of the JSON columns. */
+    protected static function person(object $r): object
+    {
+        $first = fn ($json) => collect(json_decode((string) $json, true) ?: [])->pluck('value')->filter()->first();
+        $r->email = $first($r->emails ?? null);
+        $r->phone = $first($r->contact_numbers ?? null);
+        unset($r->emails, $r->contact_numbers);
+
+        return $r;
+    }
+
+    public const TABS = ['overview' => 'Overview', 'team' => 'Team', 'contacts' => 'Contacts', 'companies' => 'Companies', 'deals' => 'Deals', 'activity' => 'Activity'];
+
+    /** One workspace, read only: who is in it, its contacts, companies, deals, pipelines and what happened lately. */
+    public function show(int $id)
+    {
+        $this->ensureOwner();
+        $tenant = $this->tenancy->central()->table('workspace_tenants')->find($id) ?? abort(404);
+        $tab = array_key_exists((string) request('tab'), self::TABS) ? request('tab') : 'overview';
+        $q = trim((string) request('q'));
+        $page = max(1, (int) request('page', 1));
+        $per = 50;
+        $industries = require __DIR__.'/../Config/onboarding.php';
+        $data = json_decode((string) $tenant->data, true) ?: [];
+        $tenant->industry = $industries[$data['onboarding']['industry'] ?? '']['name'] ?? ($data['onboarding']['custom_industry'] ?? null);
+        $tenant->members = $this->tenancy->central()->table('workspace_tenant_members')->where('tenant_id', $tenant->id)->orderBy('id')->get();
+        $open = $tenant->ready_at && ! in_array($tenant->status, ['failed', 'deleted', 'provisioning'], true);
+        $view = null;
+        $error = null;
+        if ($open) {
+            try {
+                $view = $this->tenancy->run($tenant, fn () => $this->readWorkspace($tab, $q, $page, $per));
+            } catch (Throwable $e) {
+                Log::warning('Owner console could not read workspace '.$tenant->slug.': '.$e->getMessage());
+                $error = 'Could not read this workspace right now.';
+            }
+        }
+
+        return view('workspace::owner.show', compact('tenant', 'tab', 'q', 'page', 'per', 'view', 'error', 'open') + ['tabs' => self::TABS]);
+    }
+
+    protected function readWorkspace(string $tab, string $q, int $page, int $per): array
+    {
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q).'%';
+        $out = ['counts' => [
+            'users' => DB::table('users')->where('status', 1)->count(),
+            'contacts' => DB::table('persons')->count(),
+            'companies' => DB::table('organizations')->count(),
+            'deals' => DB::table('leads')->count(),
+            'open_tasks' => DB::table('activities')->where('is_done', 0)->count(),
+        ], 'last_activity' => DB::table('activities')->max('created_at')];
+        $rows = null;
+        $total = 0;
+        switch ($tab) {
+            case 'overview':
+                $out['pipelines'] = DB::table('lead_pipelines')->orderByDesc('is_default')->orderBy('id')->get(['id', 'name', 'is_default'])->map(function ($p) {
+                    $p->stages = DB::table('lead_pipeline_stages as s')->leftJoin('leads as l', 'l.lead_pipeline_stage_id', '=', 's.id')
+                        ->where('s.lead_pipeline_id', $p->id)->groupBy('s.id', 's.name', 's.sort_order')->orderBy('s.sort_order')
+                        ->get(['s.name', DB::raw('COUNT(l.id) as deals'), DB::raw('COALESCE(SUM(l.lead_value), 0) as value')]);
+
+                    return $p;
+                });
+                // Which apps are hooked up. Kinds and providers only: no addresses' secrets or credentials.
+                $out['connections'] = DB::getSchemaBuilder()->hasTable('workspace_connections')
+                    ? DB::table('workspace_connections')->orderBy('kind')->get(['kind', 'provider', 'address', 'status', 'synced_at']) : collect();
+                break;
+            case 'team':
+                $rows = DB::table('users as u')->leftJoin('roles as r', 'r.id', '=', 'u.role_id')->orderByDesc('u.status')->orderBy('u.id')
+                    ->get(['u.id', 'u.name', 'u.email', 'u.status', 'u.view_permission', 'u.created_at', 'r.name as role']);
+                $out['invites'] = DB::getSchemaBuilder()->hasTable('workspace_invitations')
+                    ? DB::table('workspace_invitations')->whereNull('accepted_at')->orderByDesc('id')->get(['email', 'expires_at', 'created_at']) : collect();
+                break;
+            case 'contacts':
+                $query = DB::table('persons as p')->leftJoin('organizations as o', 'o.id', '=', 'p.organization_id')->leftJoin('users as u', 'u.id', '=', 'p.user_id')
+                    ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('p.name', 'like', $like)->orWhere('p.emails', 'like', $like)->orWhere('p.contact_numbers', 'like', $like)->orWhere('o.name', 'like', $like)));
+                $total = (clone $query)->count();
+                $rows = $query->orderByDesc('p.id')->offset(($page - 1) * $per)->limit($per)
+                    ->get(['p.id', 'p.name', 'p.emails', 'p.contact_numbers', 'p.job_title', 'p.created_at', 'o.name as company', 'u.name as owner'])->map(fn ($r) => self::person($r));
+                break;
+            case 'companies':
+                $query = DB::table('organizations as o')->when($q !== '', fn ($w) => $w->where('o.name', 'like', $like));
+                $total = (clone $query)->count();
+                $rows = $query->orderByDesc('o.id')->offset(($page - 1) * $per)->limit($per)
+                    ->get(['o.id', 'o.name', 'o.created_at', DB::raw('(SELECT COUNT(*) FROM persons p WHERE p.organization_id = o.id) as people')]);
+                break;
+            case 'deals':
+                $query = DB::table('leads as l')->leftJoin('lead_pipeline_stages as s', 's.id', '=', 'l.lead_pipeline_stage_id')->leftJoin('lead_pipelines as p', 'p.id', '=', 'l.lead_pipeline_id')
+                    ->leftJoin('persons as pe', 'pe.id', '=', 'l.person_id')->leftJoin('users as u', 'u.id', '=', 'l.user_id')
+                    ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('l.title', 'like', $like)->orWhere('pe.name', 'like', $like)));
+                $total = (clone $query)->count();
+                $rows = $query->orderByDesc('l.id')->offset(($page - 1) * $per)->limit($per)
+                    ->get(['l.id', 'l.title', 'l.lead_value', 'l.created_at', 's.name as stage', 'p.name as pipeline', 'pe.name as person', 'u.name as owner']);
+                break;
+            case 'activity':
+                $rows = DB::table('activities as a')->leftJoin('users as u', 'u.id', '=', 'a.user_id')->orderByDesc('a.id')->limit(100)
+                    ->get(['a.id', 'a.title', 'a.type', 'a.is_done', 'a.schedule_from', 'a.created_at', 'u.name as user']);
+                break;
+        }
+
+        return $out + ['rows' => $rows, 'total' => $total];
     }
 
     /** Create a workspace for a client. No invitation or email goes out; invite them from inside when it's ready. */

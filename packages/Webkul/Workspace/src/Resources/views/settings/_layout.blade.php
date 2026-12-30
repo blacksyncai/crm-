@@ -79,8 +79,8 @@
                 @endif
             </details>
                 <section>
-            @if ($isMainWorkspace && auth()->guard('user')->user()?->role?->permission_type === 'all')
-                <a href="{{ route('admin.workspace.owner') }}" class="ws-settings-staff {{ request()->routeIs('admin.workspace.owner*') ? 'is-active' : '' }}">Owner console (all workspaces)</a>
+            @if (\Webkul\Workspace\Tenancy\OwnerController::allowed())
+                <a href="{{ route('admin.workspace.owner') }}" class="ws-settings-staff {{ request()->routeIs('admin.workspace.owner*') ? 'is-active' : '' }}">Admin (all accounts)</a>
             @endif
             @if ($canSettings && $isMainWorkspace)
                 <a href="{{ route('admin.workspace.platform_admin') }}" class="ws-settings-staff {{ request()->routeIs(...$staffRoutes) ? 'is-active' : '' }}">Platform admin (BlackSync staff)</a>

@@ -55,6 +55,7 @@
     @endif
     @endforeach
     <span class="cw-dock-fill"></span>
+    @if(\Webkul\Workspace\Tenancy\OwnerController::allowed())<a href="{{ route('admin.workspace.owner') }}" class="cw-dock-button is-desk" @if($is('admin.workspace.owner*')) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>'shield','size'=>18])<span>Admin</span></a>@endif
     @if(bouncer()->hasPermission($cwSettings[4]))<a href="{{ $cwSettings[1] }}" class="cw-dock-button is-desk" @if($cwSettings[3]) aria-current="page" @endif>@include('workspace::partials.icon',['name'=>'settings','size'=>18])<span>Settings</span></a>@endif
     <button class="cw-dock-button" type="button" data-corbel-more aria-expanded="false" aria-controls="cw-more-panel">@include('workspace::partials.icon',['name'=>'more','size'=>18])<span>More</span></button>
     <button class="cw-dock-button is-desk" type="button" data-corbel-theme aria-label="Use dark theme"><span data-corbel-theme-icon>☾</span><span>Theme</span></button>

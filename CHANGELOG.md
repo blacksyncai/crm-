@@ -4,6 +4,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* #feature - Admin console (sidebar "Admin", owners only): each client account has its own page with team, pending invites, contacts, companies, deals, pipelines with stage counts, connected apps and recent activity, plus a search that finds a contact or company in every account. Read only; "Open to set it up" still steps inside.
+* #fix - The Admin console is limited to the emails in `WORKSPACE_OWNER_EMAILS` (default hamza@blacksync.ai) instead of every full admin of the main workspace.
+
 * #fix - Board columns show 20 cards each (the column's "more" link opens the rest), so the Opportunities page opens faster.
 * #fix - The invite page no longer jumps into the name field when Google sign-in is offered, so phones don't open the keyboard over the Google button.
 

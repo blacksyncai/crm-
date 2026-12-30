@@ -516,6 +516,7 @@ Route::controller(WholesaleController::class)->prefix('real-estate/wholesale')->
 // BlackSync owner console (main CRM admins only): every workspace, create one, open it to set it up.
 Route::get('owner', [OwnerController::class, 'index'])->name('admin.workspace.owner');
 Route::post('owner/workspaces', [OwnerController::class, 'store'])->name('admin.workspace.owner.store');
+Route::get('owner/workspaces/{id}', [OwnerController::class, 'show'])->whereNumber('id')->name('admin.workspace.owner.show');
 Route::post('owner/workspaces/{id}/open', [OwnerController::class, 'enter'])->whereNumber('id')->name('admin.workspace.owner.enter');
 Route::post('owner/workspaces/{id}/invite', [OwnerController::class, 'invite'])->whereNumber('id')->name('admin.workspace.owner.invite');
 Route::post('owner/leave', [OwnerController::class, 'leave'])->name('admin.workspace.owner.leave');
