@@ -29,5 +29,5 @@ it('shows one navigation, with leads, the pipeline and opportunities as views of
     }
 
     $board = $this->get(route('admin.workspace.opportunities.index'))->getContent();
-    expect($board)->toContain('Edit stages')->toContain('Upload leads CSV')->not->toContain('Manage pipelines');
+    expect($board)->toContain('Manage pipeline')->toContain('Upload leads CSV')->not->toContain('Manage pipelines');
 });

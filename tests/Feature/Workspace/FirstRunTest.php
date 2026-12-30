@@ -13,7 +13,7 @@ it('shows the getting-started checklist and ticks steps from real data', functio
 
         return;
     }
-    expect($html)->toContain('Get started with BlackSync')->toContain('data-ws-start-step="leads"')->toContain('Connect your email');
+    expect($html)->toContain('Workspace setup')->toContain('data-ws-start-step="leads"')->toContain('Connect your email');
     expect(str_contains($html, 'class="is-done" data-ws-start-step="leads"'))->toBe(DB::table('organizations')->exists());
 });
 
@@ -26,7 +26,7 @@ it('greets a brand-new workspace with actions instead of a filter message', func
     test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.leads.index'))
         ->assertOk()->assertSee('No leads yet')->assertSee('data-ws-open="ws-new-lead"', false)->assertDontSee(trans('workspace::app.leads.empty'));
 
-    expect(test()->get(route('admin.dashboard.index'))->getContent())->toContain('Get started with BlackSync');
+    expect(test()->get(route('admin.dashboard.index'))->getContent())->toContain('Workspace setup');
 });
 
 it('keeps the filter message when filters hide every lead', function () {

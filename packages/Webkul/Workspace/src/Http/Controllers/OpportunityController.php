@@ -20,7 +20,7 @@ class OpportunityController extends Controller
     /**
      * Cards rendered per pipeline column.
      */
-    public const COLUMN_LIMIT = 50;
+    public const COLUMN_LIMIT = 20;
 
     /**
      * Create a new controller instance.

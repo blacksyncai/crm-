@@ -46,7 +46,7 @@
                     </div>
                     <div class="ws-field">
                         <label for="name">@lang('workspace::app.team.join.name')</label>
-                        <input class="ws-input" id="name" name="name" value="{{ old('name', $invitation->name) }}" required maxlength="100" autofocus autocomplete="name">
+                        <input class="ws-input" id="name" name="name" value="{{ old('name', $invitation->name) }}" required maxlength="100" @unless(app(\Webkul\Workspace\Services\ClerkAuth::class)->configured()) autofocus @endunless autocomplete="name">
                         @error('name')<div class="ws-error">{{ $message }}</div>@enderror
                     </div>
                     <div class="ws-field">

@@ -4,6 +4,9 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* #fix - Board columns show 20 cards each (the column's "more" link opens the rest), so the Opportunities page opens faster.
+* #fix - The invite page no longer jumps into the name field when Google sign-in is offered, so phones don't open the keyboard over the Google button.
+
 * #feature - A thin loading bar now shows along the top when a page takes a moment to open, and a submitted form's button locks with a spinner so it can't be sent twice.
 * #feature - Real Estate Explore shows placeholder rows while properties load, instead of "0 in view".
 * #fix - The Opportunities board loads its columns with a handful of queries instead of about eleven per stage, so big pipelines open faster.
