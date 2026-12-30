@@ -1,3 +1,4 @@
+import './page-progress';
 const palettes=['mono','pastel','ocean','sage'];
 const read=(key:string,fallback:string)=>{try{return localStorage.getItem(key)||fallback}catch{return fallback}};
 function applyTheme(){

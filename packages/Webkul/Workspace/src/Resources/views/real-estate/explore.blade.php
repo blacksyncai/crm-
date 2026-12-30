@@ -67,10 +67,10 @@
                 @if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())@foreach(\Webkul\Workspace\RealEstate\Wholesaling::MARKERS as $key => $marker)<button type="button" data-distress="{{ $key }}" aria-pressed="false">{{ $marker['label'] }}</button>@endforeach @endif
                 <p class="re-quick-note" data-re-quick-note hidden></p>
             </div>
-            <div class="re-list-head"><strong data-re-count>0</strong> <span>in view</span>
+            <div class="re-list-head"><strong data-re-count>…</strong> <span>in view</span>
                 <select data-re-sort aria-label="Sort">@if(\Webkul\Workspace\RealEstate\Wholesaling::enabled())<option value="motivation">Most motivated</option>@endif<option value="address">Address</option><option value="value">Price</option><option value="last_sale">Longest owned</option></select>
             </div>
-            <ol class="re-rows" data-re-rows aria-label="Properties"></ol>
+            <ol class="re-rows is-loading" data-re-rows aria-label="Properties" aria-busy="true">@for ($i = 0; $i < 5; $i++)<li class="re-row-skel" aria-hidden="true"><span></span><span></span><span></span></li>@endfor</ol>
             <button type="button" class="ws-btn is-sm re-more" data-re-more hidden>Load more</button>
         </aside>
 

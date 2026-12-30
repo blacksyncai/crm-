@@ -263,3 +263,16 @@ it('still rejects a token issued well in the future', function () {
     $token = clerkFixture(getDefaultAdmin()->email, ['iat' => time() + 600, 'nbf' => time() + 600]);
     test()->postJson(route('admin.workspace.clerk.exchange'), ['token' => $token])->assertUnauthorized();
 });
+
+it('offers Continue with Google on the invite and login pages, never the vendor name', function () {
+    config(['app.url' => 'https://crm.example.test', 'workspace.clerk.publishable_key' => 'pk_test_'.base64_encode('test.clerk.accounts.dev$'), 'workspace.clerk.secret_key' => 'sk_test_testsecret']);
+    $admin = getDefaultAdmin();
+    Invitation::create(['email' => 'google-join@example.invalid', 'role_id' => $admin->role_id, 'view_permission' => 'individual', 'token' => hash('sha256', 'google-join-token-0123456789'), 'invited_by' => $admin->id, 'expires_at' => now()->addDay()]);
+
+    $join = $this->get(route('admin.workspace.join.show', ['token' => 'google-join-token-0123456789']))->assertOk()->getContent();
+    expect($join)->toContain('Continue with Google')->toContain('or set a password')->not->toContain('Clerk')->not->toContain('migration');
+
+    auth()->guard('user')->logout();
+    $login = $this->get(route('admin.session.create'))->assertOk()->getContent();
+    expect($login)->toContain('Continue with Google')->not->toContain('Continue with Clerk');
+});

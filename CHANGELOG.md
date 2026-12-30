@@ -4,6 +4,11 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* #feature - A thin loading bar now shows along the top when a page takes a moment to open, and a submitted form's button locks with a spinner so it can't be sent twice.
+* #feature - Real Estate Explore shows placeholder rows while properties load, instead of "0 in view".
+* #fix - The Opportunities board loads its columns with a handful of queries instead of about eleven per stage, so big pipelines open faster.
+* #fix - The invite and sign-in pages say "Continue with Google" instead of naming the sign-in vendor, and the invite page no longer mentions a migration.
+
 * [feature] Search settings and workspace tools by category, with a collapsible settings menu on smaller screens and clearer empty states for custom records, workflows and tickets.
 * [feature] Dashboard shortcuts, resumable workspace setup, a server-rendered sales summary and a single query for monthly pipeline totals.
 * [feature] Free county land importer for Michigan counties outside Wayne. The Land tab reads a county's public ArcGIS parcel layer (owner, mailing address, acres, class, SEV and the parcel outline) for Lake, Ottawa and the West Michigan Shoreline layer (Muskegon, Mason, Newaygo, Oceana), labels vacant classes as Land with the same facts, markers, comps and letters as Wayne, and shows each county's terms. Counties whose terms need permission or say nothing import only after someone confirms they have it, and that confirmation is kept with the import record.

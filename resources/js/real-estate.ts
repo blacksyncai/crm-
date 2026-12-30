@@ -212,6 +212,9 @@ function boot() {
   async function search() {
     state.abort?.abort();
     const ctrl = (state.abort = new AbortController());
+    const rowsEl = $('[data-re-rows]');
+    rowsEl.classList.add('is-loading');
+    rowsEl.setAttribute('aria-busy', 'true');
     try {
       const res = await fetch(cfg.routes.search + '?' + params(), { headers: { Accept: 'application/json' }, signal: ctrl.signal, credentials: 'same-origin' });
       if (!res.ok) throw new Error(String(res.status));
@@ -227,7 +230,16 @@ function boot() {
       emptyEl.hidden = data.count > 0;
       emptyEl.innerHTML = data.count > 0 ? '' : (sampleOn() || cfg.hasReal ? 'No properties match here. Move the map or loosen the filters.' : 'Nothing saved in this area yet. Search an address to look it up.');
     } catch (e: any) {
-      if (e.name !== 'AbortError') toast('Could not load properties. Try again.', true);
+      if (e.name !== 'AbortError') {
+        toast('Could not load properties. Try again.', true);
+        rowsEl.querySelectorAll('.re-row-skel').forEach((el) => el.remove());
+      }
+    } finally {
+      // A newer search may still be running; only the latest one clears the loading state.
+      if (state.abort === ctrl) {
+        rowsEl.classList.remove('is-loading');
+        rowsEl.removeAttribute('aria-busy');
+      }
     }
   }
   async function loadRows() {

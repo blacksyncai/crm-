@@ -454,3 +454,32 @@ it('uses an opportunity probability override including zero in weighted pipeline
     app(OpportunityProfileRepository::class)->getModel()->newQuery()->where('lead_id', $lead->id)->update(['probability' => 30]);
     test()->get(route('admin.workspace.opportunities.index', ['pipeline' => $lead->lead_pipeline_id]))->assertOk()->assertViewHas('totals', fn ($totals) => (float) $totals['weighted'] === 750.0);
 });
+
+it('gives each board column its own count, value and weighted total, with every card loaded', function () {
+    [, $person, $lead] = workspaceCompany();
+    $stages = $lead->pipeline->stages()->orderBy('sort_order')->get();
+    $first = $stages[0];
+    $second = $stages[1];
+    $first->update(['probability' => 40]);
+    $second->update(['probability' => 80]);
+    Lead::create(['title' => 'Board second '.uniqid(), 'lead_value' => 1000, 'user_id' => $lead->user_id, 'person_id' => $person->id,
+        'lead_pipeline_id' => $lead->lead_pipeline_id, 'lead_pipeline_stage_id' => $second->id,
+        'lead_source_id' => $lead->lead_source_id, 'lead_type_id' => $lead->lead_type_id]);
+    $override = Lead::create(['title' => 'Board override '.uniqid(), 'lead_value' => 500, 'user_id' => $lead->user_id, 'person_id' => $person->id,
+        'lead_pipeline_id' => $lead->lead_pipeline_id, 'lead_pipeline_stage_id' => $second->id,
+        'lead_source_id' => $lead->lead_source_id, 'lead_type_id' => $lead->lead_type_id]);
+    app(OpportunityProfileRepository::class)->create(['lead_id' => $override->id, 'probability' => 10, 'currency' => 'USD']);
+
+    test()->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.opportunities.index', ['pipeline' => $lead->lead_pipeline_id]))
+        ->assertOk()
+        ->assertViewHas('columns', function ($columns) use ($first, $second) {
+            $byStage = $columns->keyBy(fn ($column) => $column['stage']->id);
+            $one = $byStage[$first->id];
+            $two = $byStage[$second->id];
+
+            return $one['count'] === 1 && (float) $one['value'] === 2500.0 && $one['weighted'] === 1000.0
+                && $two['count'] === 2 && (float) $two['value'] === 1500.0 && $two['weighted'] === 850.0
+                && $two['leads']->every(fn ($card) => $card->relationLoaded('person') && $card->relationLoaded('stage'))
+                && $byStage->except([$first->id, $second->id])->every(fn ($column) => $column['count'] === 0 && $column['leads']->isEmpty());
+        });
+});

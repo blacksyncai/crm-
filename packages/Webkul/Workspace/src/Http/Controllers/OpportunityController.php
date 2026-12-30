@@ -45,24 +45,38 @@ class OpportunityController extends Controller
 
         $stages = $pipeline->stages()->orderBy('sort_order')->get();
 
-        $columns = $stages->map(function ($stage) use ($pipeline) {
-            $query = $this->filteredQuery($pipeline->id)->where('lead_pipeline_stage_id', $stage->id);
+        // One grouped query for every column's count and totals, instead of three per column.
+        $aggregates = $this->filteredQuery($pipeline->id)
+            ->leftJoin('lead_pipeline_stages as ws_board_stage', 'ws_board_stage.id', '=', 'leads.lead_pipeline_stage_id')
+            ->toBase()
+            ->select('leads.lead_pipeline_stage_id')
+            ->selectRaw('COUNT(*) as aggregate_count')
+            ->selectRaw('COALESCE(SUM(leads.lead_value), 0) as aggregate_value')
+            ->selectRaw('COALESCE(SUM(leads.lead_value * COALESCE(workspace_opportunity_profiles.probability, ws_board_stage.probability, 0) / 100), 0) as aggregate_weighted')
+            ->groupBy('leads.lead_pipeline_stage_id')
+            ->get()
+            ->keyBy('lead_pipeline_stage_id');
 
-            $value = (clone $query)->sum('lead_value');
+        $leadsByStage = $stages->mapWithKeys(fn ($stage) => [$stage->id => ($aggregates[$stage->id]->aggregate_count ?? 0) > 0
+            ? $this->filteredQuery($pipeline->id)->where('lead_pipeline_stage_id', $stage->id)
+                // Newest first: when the deal entered this stage, else when it was created.
+                ->orderByRaw('COALESCE((SELECT MAX(h.entered_at) FROM workspace_stage_history h WHERE h.lead_id = leads.id AND h.new_stage_id = leads.lead_pipeline_stage_id), leads.created_at) DESC')
+                ->orderByDesc('leads.id')
+                ->limit(self::COLUMN_LIMIT)
+                ->get()
+            : $this->leadRepository->getModel()->newCollection()]);
 
-            return [
-                'stage' => $stage,
-                'count' => (clone $query)->count(),
-                'value' => $value,
-                'weighted' => (float) (clone $query)->sum(DB::raw('leads.lead_value * COALESCE(workspace_opportunity_profiles.probability, '.(int) $stage->probability.') / 100')),
-                'leads' => $query->with(['attribute_values', 'person.attribute_values', 'person.organization.attribute_values', 'user', 'stage', 'pipeline'])
-                    // Newest first: when the deal entered this stage, else when it was created.
-                    ->orderByRaw('COALESCE((SELECT MAX(h.entered_at) FROM workspace_stage_history h WHERE h.lead_id = leads.id AND h.new_stage_id = leads.lead_pipeline_stage_id), leads.created_at) DESC')
-                    ->orderByDesc('leads.id')
-                    ->limit(self::COLUMN_LIMIT)
-                    ->get(),
-            ];
-        });
+        // Related records for every card on the board in one pass, instead of once per column.
+        $this->leadRepository->getModel()->newCollection($leadsByStage->flatten(1)->all())
+            ->load(['attribute_values', 'person.attribute_values', 'person.organization.attribute_values', 'user', 'stage', 'pipeline']);
+
+        $columns = $stages->map(fn ($stage) => [
+            'stage' => $stage,
+            'count' => (int) ($aggregates[$stage->id]->aggregate_count ?? 0),
+            'value' => $aggregates[$stage->id]->aggregate_value ?? 0,
+            'weighted' => (float) ($aggregates[$stage->id]->aggregate_weighted ?? 0),
+            'leads' => $leadsByStage[$stage->id],
+        ]);
 
         return view('workspace::opportunities.index', array_merge($this->sharedViewData($pipeline), [
             'columns' => $columns,

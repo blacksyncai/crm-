@@ -122,3 +122,18 @@ body.ws-mail-app .bs-mail-root > .bs-mail { flex: 1; }
 @media (max-width: 1023px) { body.ws-mail-app .bs-mail-root { height: calc(100dvh - 190px); } }
 /* Legacy unlayered CSS (e.g. `button{color:inherit}`) must not override the inbox's own utilities. */
 body.ws-mail-app :is(.bs-mail *, .bs-mail-popup, .bs-mail-popup *) { all: revert-layer; }
+
+/* Page loading feedback (resources/js/page-progress.ts). */
+.ws-nav-progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:2147483000;pointer-events:none;opacity:0;
+  background:linear-gradient(90deg,var(--cb-primary,var(--ws-accent,#d2522b)),var(--cb-pill,var(--ws-accent,#d2522b)));box-shadow:0 0 8px color-mix(in srgb,var(--cb-primary,#d2522b) 45%,transparent)}
+.ws-nav-progress.is-active{opacity:1;width:82%;transition:width 6s cubic-bezier(.1,.7,.15,1),opacity .15s}
+.ws-nav-progress.is-done{width:100%;opacity:0;transition:width .2s ease,opacity .3s ease .1s}
+html.ws-navigating,html.ws-navigating *{cursor:progress}
+button.is-busy{position:relative;color:transparent!important;pointer-events:none}
+button.is-busy::after{content:"";position:absolute;inset:0;margin:auto;width:16px;height:16px;border-radius:50%;
+  border:2px solid currentColor;border-color:var(--ws-busy-ink,#fff) transparent var(--ws-busy-ink,#fff) var(--ws-busy-ink,#fff);opacity:.9;animation:ws-spin .7s linear infinite}
+.ws-btn:not(.is-primary).is-busy,button.is-busy:not(.is-primary):not([class*=primary]){--ws-busy-ink:var(--cb-text,#1f2937)}
+@keyframes ws-spin{to{transform:rotate(1turn)}}
+#ws-agent>*{animation:ws-fade-in .35s ease both}
+@keyframes ws-fade-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ws-nav-progress.is-active{transition:opacity .15s;width:100%}button.is-busy::after{animation-duration:1.6s}#ws-agent>*{animation:none}}

@@ -123,3 +123,11 @@ details.re-score-box{margin:0 0 12px}details.re-score-box summary{cursor:pointer
 .re-land-row label{display:flex;align-items:center;gap:4px;font-size:12.5px}
 .re-land-row input{width:58px}
 .re-comps tr.is-off td{opacity:.45}
+/* Loading: placeholder rows until the first search answers, then a light dim while a new area loads. */
+.re-rows{transition:opacity .2s}
+.re-rows.is-loading:not(:has(.re-row-skel)){opacity:.55}
+.re-row-skel{list-style:none;padding:12px 14px;border-bottom:1px solid var(--cb-line);display:grid;gap:7px}
+.re-row-skel span{display:block;height:10px;border-radius:6px;background:linear-gradient(90deg,var(--cb-line) 25%,color-mix(in srgb,var(--cb-line) 40%,transparent) 50%,var(--cb-line) 75%);background-size:200% 100%;animation:re-shimmer 1.2s ease-in-out infinite}
+.re-row-skel span:nth-child(1){width:62%;height:12px}.re-row-skel span:nth-child(2){width:38%}.re-row-skel span:nth-child(3){width:28%}
+@keyframes re-shimmer{from{background-position:100% 0}to{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){.re-row-skel span{animation:none}}
