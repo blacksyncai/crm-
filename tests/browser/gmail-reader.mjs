@@ -11,6 +11,6 @@ try{
  const link=frame.locator('a[href="https://example.test/account/42"]:visible').first();await link.waitFor();assert.equal(await link.getAttribute('target'),'_blank');assert.match(await link.getAttribute('rel'),/noopener/);
  assert.match(await frame.locator('body').innerText(),/Name\s+Christopher/);assert.match(await frame.locator('body').innerText(),/Industry\s+Insurance/);
  await page.screenshot({path:'/workspace/scratch/gmail-reader-desktop.png'});
- await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'/workspace/scratch/gmail-reader-mobile.png'});
+ await page.setViewportSize({width:390,height:844});await page.waitForTimeout(500);assert.equal(await page.locator('iframe[title=Email]').first().evaluate(el=>el.clientHeight >= el.contentDocument.body.scrollHeight),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'/workspace/scratch/gmail-reader-mobile.png'});
  assert.deepEqual(errors,[]);console.log('PASS readable HTML email rows, clickable safe links, mobile layout; no emails sent');
 }finally{await browser.close()}

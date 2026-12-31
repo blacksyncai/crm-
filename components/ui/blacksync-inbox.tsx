@@ -476,6 +476,8 @@ body.fold .gmail_quote,body.fold blockquote[type=cite],body.fold .yahoo_quoted,b
 /** One email as the sender wrote it: sandboxed (no scripts), links open in a new tab. */
 function EmailFrame({ html }: { html: string }) {
   const ref = useRef<HTMLIFrameElement>(null)
+  const resizeObserver = useRef<ResizeObserver | null>(null)
+  useEffect(() => () => resizeObserver.current?.disconnect(), [])
   const [height, setHeight] = useState(60)
   const [fold, setFold] = useState(true)
   const [quoted, setQuoted] = useState(false)
@@ -493,6 +495,9 @@ function EmailFrame({ html }: { html: string }) {
     d.body.classList.toggle('fold', fold)
     setQuoted(!!d.querySelector('.gmail_quote,blockquote[type=cite],.yahoo_quoted,#divRplyFwdMsg'))
     d.querySelectorAll('img').forEach(img => img.addEventListener('load', measure))
+    resizeObserver.current?.disconnect()
+    resizeObserver.current = new ResizeObserver(measure)
+    resizeObserver.current.observe(d.body)
     measure()
   }
   useEffect(() => {
