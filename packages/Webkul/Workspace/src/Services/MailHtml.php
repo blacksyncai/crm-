@@ -28,7 +28,7 @@ class MailHtml
 
         $body = preg_replace('#<(style|script|head|title)\b[^>]*>.*?</\1>#is', '', $body);
 
-        return trim($this->purifier()->purify($body));
+        return $this->linkTextNodes(trim($this->purifier()->purify($body)));
     }
 
     /** Web addresses and email addresses in escaped text, as links. */
@@ -40,6 +40,37 @@ class MailHtml
 
             return '<a href="'.$href.'" target="_blank" rel="noopener noreferrer">'.$text.'</a>';
         }, $escaped);
+    }
+
+    /** Link bare URLs in formatted mail without touching existing anchors or attributes. */
+    protected function linkTextNodes(string $html): string
+    {
+        $document = new \DOMDocument('1.0', 'UTF-8');
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $document->loadHTML('<?xml encoding="UTF-8"><html><body>'.$html.'</body></html>', LIBXML_NONET);
+            $nodes = iterator_to_array((new \DOMXPath($document))->query('//body//text()[not(ancestor::a)]'));
+            foreach ($nodes as $node) {
+                if (! preg_match('~https?://|www\.|[\w.+-]+@[\w-]+\.~i', $node->nodeValue)) {
+                    continue;
+                }
+                $linked = new \DOMDocument('1.0', 'UTF-8');
+                $linked->loadHTML('<?xml encoding="UTF-8"><html><body>'.MailText::linked($node->nodeValue).'</body></html>', LIBXML_NONET);
+                foreach (iterator_to_array($linked->getElementsByTagName('body')->item(0)->childNodes) as $child) {
+                    $node->parentNode->insertBefore($document->importNode($child, true), $node);
+                }
+                $node->parentNode->removeChild($node);
+            }
+            $result = '';
+            foreach ($document->getElementsByTagName('body')->item(0)->childNodes as $child) {
+                $result .= $document->saveHTML($child);
+            }
+
+            return trim($result);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 
     protected function purifier(): HTMLPurifier

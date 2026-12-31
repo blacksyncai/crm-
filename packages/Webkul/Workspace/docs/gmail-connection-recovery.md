@@ -12,4 +12,4 @@ Older flattened Gmail messages are refreshed asynchronously when opened, with ow
 
 Deployment configuration retains the old release for 60 seconds of overlap and allows 30 seconds for draining. Existing /up readiness remains in place.
 
-Validation: 23 focused PHP checks (134 assertions), URL-rendering JS tests, TypeScript, production asset build, and desktop/mobile browser assertions against local fixtures. A broader suite run recorded pre-existing notification configuration, role-fixture and rate-limit failures; the unchanged branch reproduced the notification/role failures. No live OAuth consent, live mailbox sending or live phone calls were performed.
+Validation: 25 focused PHP checks (143 assertions), URL-rendering JS tests, TypeScript, production asset build, and desktop/mobile browser assertions against local fixtures. A broader suite run recorded pre-existing notification configuration, role-fixture and rate-limit failures; the unchanged branch reproduced the notification/role failures. No live OAuth consent, live mailbox sending or live phone calls were performed.
