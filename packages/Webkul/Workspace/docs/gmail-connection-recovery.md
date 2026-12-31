@@ -6,7 +6,7 @@ Successful mailbox authorization now returns directly to Inbox with the selected
 
 Google/Microsoft OAuth application settings may fall back to the main workspace when a new business has no application configuration. Only the application client ID and secret are read; personal account tokens, mailbox contents, Plivo credentials and other provider settings are never inherited. Deployment variables remain authoritative.
 
-The reader renders plain text with explicit HTTP(S) and email links. Message HTML never executes. MIME parsing prefers the actual plain-text alternative, ignores attachment parts as bodies, and preserves rows, paragraphs and safe link destinations when converting HTML-only email. Lead-profile email readers use escaped link rendering too.
+The reader preserves sanitized rich HTML in its sandboxed email frame, with clickable links. Its plain-text fallback also supports explicit HTTP(S) and email links. Message scripts never execute. MIME parsing prefers the actual plain-text alternative, ignores attachment parts as bodies, and preserves rows, paragraphs and safe link destinations when converting HTML-only email. Lead-profile email readers use escaped link rendering too.
 
 Older flattened Gmail messages are refreshed asynchronously when opened, with owner checks, a per-message lock and a bounded refresh interval. Existing text remains visible if the refresh cannot complete. The reader briefly polls for the refreshed text; it never waits on Google in the page request. This does not send email.
 
