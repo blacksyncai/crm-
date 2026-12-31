@@ -1,15 +1,17 @@
 @extends('workspace::settings._layout')
 @section('title', 'Email & calling connections')
 @section('settings')
+@if(session('error'))<p class="ws-error" role="alert">{{ session('error') }}</p>@endif
+@if(session('success'))<p role="status">{{ session('success') }}</p>@endif
 @if($errors->any())<p class="ws-error" role="alert">{{ $errors->first() }}</p>@endif
-<header><h1>Email & calling</h1><p class="ws-muted">Your mailbox belongs to your account. Each teammate connects their own Google or Microsoft account.</p></header>
+<header><h1>Email & calling</h1><p class="ws-muted">Your mailbox belongs to your account. Each teammate connects their own Google or Microsoft account. Google sign-in does not connect Gmail; approve mailbox access once here.</p></header>
 <div class="ws-conn-links">
 <a class="ws-conn-link" href="{{ route('admin.workspace.calendar_apps.index') }}">@include('workspace::partials.icon', ['name' => 'calendar', 'size' => 16])<span><strong>Calendar & booking</strong><small>Google Calendar, Cal.com and Calendly</small></span></a>
 <a class="ws-conn-link" href="{{ route('admin.workspace.native.index') }}">@include('workspace::partials.icon', ['name' => 'sparkles', 'size' => 16])<span><strong>BlackSync voice agents</strong><small>Agents, campaigns and AI call history</small></span></a>
 </div>
 <section class="ws-section"><header><h2>My email accounts</h2></header><div class="ws-section-body">
 @foreach(['google'=>'Google / Gmail','microsoft'=>'Microsoft / Outlook'] as $provider=>$label)
-<div class="ws-check-row"><div style="flex:1"><strong>{{ $label }}</strong><p class="ws-muted">{{ $configured[$provider] ? 'Ready to connect securely with your provider.' : 'An administrator needs to configure the provider application below.' }}</p></div>@if($configured[$provider])<a class="ws-btn" href="{{ route('admin.workspace.mailboxes.connect',$provider) }}" target="_top">Connect account</a>@else<span class="ws-badge">Needs setup</span>@endif</div>
+<div class="ws-check-row"><div style="flex:1"><strong>{{ $label }}</strong><p class="ws-muted">{{ $configured[$provider] ? 'Ready to connect securely with your provider.' : 'An administrator needs to configure the provider application below.' }}</p></div>@if($configured[$provider])<a class="ws-btn" href="{{ route('admin.workspace.mailboxes.connect',$provider) }}" target="_top">{{ $accounts->contains('provider',$provider) ? 'Add another account' : 'Connect account' }}</a>@else<span class="ws-badge">Needs setup</span>@endif</div>
 @endforeach
 <p class="ws-help" style="margin:16px 0">New Gmail connections import email history in resumable pages, including sent and archived mail. Import older mail below for previously connected accounts. Later syncs follow Gmail changes. Personal synced messages stay private to their owner, including on lead pages.</p>
 @forelse($accounts as $account)

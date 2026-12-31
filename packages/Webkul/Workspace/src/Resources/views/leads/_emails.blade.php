@@ -33,7 +33,7 @@
             </summary>
             <div class="ws-mail-row-body">
                 <p class="ws-muted" style="margin: 0 0 10px; font-size: 12px;">{{ implode(', ', (array) $email->from) }} → {{ implode(', ', (array) $email->reply_to) }}@if (! empty($email->cc)) · cc {{ implode(', ', (array) $email->cc) }}@endif</p>
-                <div class="ws-event-body">{{ $text ?: 'No text in this email.' }}</div>
+                <div class="ws-event-body">{!! \Webkul\Workspace\Services\MailText::linked($text ?: 'No text in this email.') !!}</div>
                 @if ($attachments->isNotEmpty())
                     <div class="ws-file-chips">
                         @foreach ($attachments as $attachment)

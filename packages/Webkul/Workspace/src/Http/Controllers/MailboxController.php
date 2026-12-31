@@ -2,6 +2,7 @@
 
 namespace Webkul\Workspace\Http\Controllers;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,7 @@ use Webkul\Workspace\Repositories\ConnectionRepository;
 use Webkul\Workspace\Repositories\RecordRepository;
 use Webkul\Workspace\Services\ClerkAuth;
 use Webkul\Workspace\Services\Connections;
+use Webkul\Workspace\Tenancy\Tenancy;
 
 class MailboxController extends Controller
 {
@@ -65,10 +67,12 @@ class MailboxController extends Controller
     {
         abort_unless(in_array($provider, ['google', 'microsoft']), 404);
         $client = $this->settings->settings($provider);
-        abort_unless(! empty($client['client_id']) && ! empty($client['client_secret']), 422, 'An administrator needs to configure this provider first.');
+        if (empty($client['client_id']) || empty($client['client_secret'])) {
+            return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'Email connection is not configured yet. Your workspace administrator can finish provider setup below.');
+        }
         $state = Str::random(64);
         $verifier = Str::random(64);
-        session()->put('workspace.mail.oauth.'.$provider, ['state' => $state, 'verifier' => $verifier, 'user_id' => $this->currentUser()->id, 'expires' => time() + 600]);
+        session()->put('workspace.mail.oauth.'.$provider, ['state' => $state, 'verifier' => $verifier, 'user_id' => $this->currentUser()->id, 'expires' => time() + 600, 'tenant' => app(Tenancy::class)->key()]);
         $calendar = request()->boolean('calendar');
         $drive = request()->boolean('drive');
         abort_if(($calendar || $drive) && $provider !== 'google', 422, 'Calendar and Drive connections currently support Google.');
@@ -82,6 +86,7 @@ class MailboxController extends Controller
         ];
         if ($provider === 'google') {
             $query['access_type'] = 'offline';
+            $query['include_granted_scopes'] = 'true';
         }
 
         return redirect()->away(($provider === 'google' ? 'https://accounts.google.com/o/oauth2/v2/auth' : 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize').'?'.http_build_query($query));
@@ -91,7 +96,10 @@ class MailboxController extends Controller
     {
         abort_unless(in_array($provider, ['google', 'microsoft']), 404);
         $pending = session()->pull('workspace.mail.oauth.'.$provider);
-        abort_unless($pending && $pending['expires'] >= time() && $pending['user_id'] === $this->currentUser()->id && hash_equals($pending['state'], (string) request('state')), 403, 'The mailbox connection expired. Start again.');
+        $tenant = app(Tenancy::class)->key();
+        if (! $pending || $pending['expires'] < time() || $pending['user_id'] !== $this->currentUser()->id || ($pending['tenant'] ?? Tenancy::MAIN) !== $tenant || ! hash_equals($pending['state'], (string) request('state'))) {
+            return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'This email connection expired or belongs to another workspace. Start Connect Gmail again.');
+        }
         $drive = ($pending['kind'] ?? null) === GoogleDrive::KIND;
         if (request('error')) {
             return $drive
@@ -100,16 +108,26 @@ class MailboxController extends Controller
         }
         request()->validate(['code' => 'required|string|max:4000']);
         $client = $this->settings->settings($provider);
-        $tokens = Http::asForm()->timeout(25)->post($provider === 'google' ? 'https://oauth2.googleapis.com/token' : 'https://login.microsoftonline.com/common/oauth2/v2.0/token', [
-            'client_id' => $client['client_id'], 'client_secret' => $client['client_secret'], 'code' => request('code'), 'grant_type' => 'authorization_code',
-            'redirect_uri' => route('admin.workspace.mailboxes.callback', $provider), 'code_verifier' => $pending['verifier'],
-        ]);
-        if (! $tokens->successful() || ! $tokens->json('access_token')) {
-            return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'The provider could not authorize this mailbox. Please try again.');
+        try {
+            $tokens = Http::asForm()->connectTimeout(5)->timeout(10)->post($provider === 'google' ? 'https://oauth2.googleapis.com/token' : 'https://login.microsoftonline.com/common/oauth2/v2.0/token', [
+                'client_id' => $client['client_id'], 'client_secret' => $client['client_secret'], 'code' => request('code'), 'grant_type' => 'authorization_code',
+                'redirect_uri' => route('admin.workspace.mailboxes.callback', $provider), 'code_verifier' => $pending['verifier'],
+            ]);
+            if (! $tokens->successful() || ! $tokens->json('access_token')) {
+                return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'The provider could not authorize this mailbox. Please try again.');
+            }
+            $scope = $tokens->json('scope');
+            if ($provider === 'google' && ($pending['kind'] ?? 'mailbox') === 'mailbox' && is_string($scope) && ! array_intersect(['https://www.googleapis.com/auth/gmail.modify', 'https://mail.google.com/'], explode(' ', $scope))) {
+                return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'Google sign-in succeeded, but Gmail access was not granted. Connect again and approve the Gmail permissions.');
+            }
+            $profile = Http::withToken($tokens->json('access_token'))->connectTimeout(5)->timeout(10)->get($provider === 'google' ? 'https://www.googleapis.com/oauth2/v2/userinfo' : 'https://graph.microsoft.com/v1.0/me');
+            $address = $provider === 'google' ? $profile->json('email') : ($profile->json('mail') ?: $profile->json('userPrincipalName'));
+        } catch (ConnectionException $exception) {
+            return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'The email provider could not finish connecting. Your mailbox has not been changed. Try Connect account again.');
         }
-        $profile = Http::withToken($tokens->json('access_token'))->timeout(25)->get($provider === 'google' ? 'https://www.googleapis.com/oauth2/v2/userinfo' : 'https://graph.microsoft.com/v1.0/me');
-        $address = $provider === 'google' ? $profile->json('email') : ($profile->json('mail') ?: $profile->json('userPrincipalName'));
-        abort_unless($profile->successful() && filter_var($address, FILTER_VALIDATE_EMAIL), 422, 'The provider did not return an email address.');
+        if (! $profile->successful() || ! filter_var($address, FILTER_VALIDATE_EMAIL)) {
+            return redirect()->route('admin.workspace.mailboxes.index')->with('error', 'The email provider could not confirm the mailbox address. Try connecting again.');
+        }
         $account = $this->accounts->getModel()->newQuery()->firstOrNew(['kind' => $pending['kind'] ?? 'mailbox', 'user_id' => $this->currentUser()->id, 'provider' => $provider, 'address' => strtolower($address)]);
         if (! $account->exists && $provider === 'google' && ($pending['kind'] ?? 'mailbox') === 'mailbox') {
             $account->data = ['sync_since' => 0, 'history_import' => 'all'];
@@ -132,7 +150,7 @@ class MailboxController extends Controller
         }
         SyncMailbox::dispatch($account->id)->onQueue('mail-history')->afterCommit();
 
-        return redirect()->route('admin.workspace.mailboxes.index')->with('success', 'Mailbox connected. Your email history is syncing privately in the background.');
+        return redirect()->route('admin.workspace.inbox.index', ['account' => $account->id])->with('success', $account->address.' is connected. Your email history is importing in the background; you do not need to connect again.');
     }
 
     public function progress(int $id)

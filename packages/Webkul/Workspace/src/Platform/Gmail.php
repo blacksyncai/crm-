@@ -8,6 +8,7 @@ use Webkul\Workspace\Models\Connection;
 use Webkul\Workspace\Repositories\MailLinkRepository;
 use Webkul\Workspace\Services\Mailboxes;
 use Webkul\Workspace\Services\MailHtml;
+use Webkul\Workspace\Services\MailText;
 
 class Gmail
 {
@@ -95,16 +96,7 @@ class Gmail
 
     public function body(array $part): string
     {
-        if (($part['mimeType'] ?? '') === 'text/plain' && ! empty($part['body']['data'])) {
-            return base64_decode(strtr($part['body']['data'], '-_', '+/')) ?: '';
-        }foreach ($part['parts'] ?? [] as $child) {
-            $value = $this->body($child);
-            if ($value !== '') {
-                return $value;
-            }
-        }
-
-        return isset($part['body']['data']) ? html_entity_decode(strip_tags(base64_decode(strtr($part['body']['data'], '-_', '+/')) ?: '')) : '';
+        return MailText::mime($part);
     }
 
     public function persist(Connection $account, array $message, array $extra = []): void
@@ -114,7 +106,7 @@ class Gmail
         $from = $addresses($headers['from'] ?? '')[0] ?? '';
         $labels = $message['labelIds'] ?? [];
         $folder = in_array('DRAFT', $labels) ? 'draft' : (in_array('SENT', $labels) ? 'sent' : (in_array('INBOX', $labels) ? 'inbox' : 'archived'));
-        app(Mailboxes::class)->persist($account, $message['id'], ['subject' => $headers['subject'] ?? '(No subject)', 'from' => $from, 'name' => trim(str_replace(['<'.$from.'>', '"'], '', $headers['from'] ?? $from)), 'to' => $addresses($headers['to'] ?? ''), 'cc' => $addresses($headers['cc'] ?? ''), 'body' => $this->body($message['payload'] ?? []), 'html' => $this->rich($message['payload'] ?? [])['html'], 'read' => ! in_array('UNREAD', $labels), 'folder' => $folder, 'at' => date('Y-m-d H:i:s', (int) (($message['internalDate'] ?? time() * 1000) / 1000)), 'thread_id' => $message['threadId'] ?? null, 'metadata' => array_merge(['labels' => $labels, 'rfc_message_id' => $headers['message-id'] ?? null, 'references' => $headers['references'] ?? null, 'list_unsubscribe' => ! empty($headers['list-unsubscribe']) ? 'present' : null, 'attachments' => $this->attachments($message['payload'] ?? [])], $extra)]);
+        app(Mailboxes::class)->persist($account, $message['id'], ['subject' => $headers['subject'] ?? '(No subject)', 'from' => $from, 'name' => trim(str_replace(['<'.$from.'>', '"'], '', $headers['from'] ?? $from)), 'to' => $addresses($headers['to'] ?? ''), 'cc' => $addresses($headers['cc'] ?? ''), 'body' => $this->body($message['payload'] ?? []), 'html' => $this->rich($message['payload'] ?? [])['html'], 'read' => ! in_array('UNREAD', $labels), 'folder' => $folder, 'at' => date('Y-m-d H:i:s', (int) (($message['internalDate'] ?? time() * 1000) / 1000)), 'thread_id' => $message['threadId'] ?? null, 'metadata' => array_merge(['body_version' => 2, 'format_refresh_pending' => false, 'labels' => $labels, 'rfc_message_id' => $headers['message-id'] ?? null, 'references' => $headers['references'] ?? null, 'list_unsubscribe' => ! empty($headers['list-unsubscribe']) ? 'present' : null, 'attachments' => $this->attachments($message['payload'] ?? [])], $extra)]);
     }
 
     public function history(Connection $account): int
