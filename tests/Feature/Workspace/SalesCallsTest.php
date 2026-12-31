@@ -2,8 +2,11 @@
 
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Webkul\Contact\Models\Organization;
 use Webkul\Contact\Models\Person;
+use Webkul\Email\Repositories\EmailRepository;
 use Webkul\Workspace\Platform\SalesCalls;
 use Webkul\Workspace\Services\CallRecords;
 
@@ -161,4 +164,47 @@ it('plays audio inline and never sends people to BlackSync for a recording', fun
     DB::table('person_activities')->insert(['person_id' => $person->id, 'activity_id' => $id]);
     $this->actingAs(getDefaultAdmin(), 'user')->get(route('admin.workspace.leads.view', $org->id))->assertOk()
         ->assertDontSee('Play recording on BlackSync')->assertSee("hasn't shared the audio", false)->assertSee('ws-cc-side', false);
+});
+
+it('logs Fathom recaps on their own and matches them to the lead by company, email or name, skipping account and marketing mail', function () {
+    Mail::fake();
+    Http::preventStrayRequests();
+    $now = now();
+    $org = fn ($name) => DB::table('organizations')->insertGetId(['name' => $name, 'created_at' => $now, 'updated_at' => $now]);
+    $person = fn ($name, $orgId, $email) => DB::table('persons')->insertGetId(['name' => $name, 'organization_id' => $orgId, 'emails' => json_encode([['value' => $email, 'label' => 'work']]), 'contact_numbers' => '[]', 'created_at' => $now, 'updated_at' => $now]);
+    $pat = $person('Pat Fixture', $org('Lakeshore Fixture Lending'), 'pat@lending-fix.example');
+    $robin = $person('Robin Example', $org('Northfield Fixture Advisors'), 'robin@advisors-fix.example');
+    $casey = $person('Casey Sample', $org('Harborview Sample Group'), 'casey@harbor-fix.example');
+    $mk = fn ($subject, $from, $html, $ago = 3) => DB::table('emails')->insertGetId(['subject' => $subject, 'source' => 'email', 'name' => $from, 'reply' => $html,
+        'from' => json_encode(['no-reply@fathom.example']), 'reply_to' => json_encode([getDefaultAdmin()->email]), 'folders' => json_encode(['inbox']), 'is_read' => 0,
+        'unique_id' => uniqid(), 'message_id' => uniqid().'@t', 'created_at' => now()->subHours($ago), 'updated_at' => now()]);
+    $recap = '<h3>Meeting Purpose</h3><p>%s</p><h3>Key Takeaways</h3><ul><li>Wants a pilot.</li></ul><a href="https://fathom.example/share/abc">View Meeting</a>';
+    $byCompany = $mk('Recap of your meeting with Lakeshore Fixture Lending', 'Fathom', sprintf($recap, 'Explore AI calling for the office.'));
+    $byFuzzyCompany = $mk('Recap of your meeting with Fixture Advisors', 'Fathom', sprintf($recap, 'Pitch to a small team.'));
+    $byName = $mk('Recap of your meeting with Harborview', 'Fathom', sprintf($recap, 'Casey Sample joined for the AI voice demo.'));
+    $unmatched = $mk('Recap for "Impromptu Google Meet Meeting"', 'Fathom', sprintf($recap, 'Lead follow-up process.'));
+    $ad = $mk('You said you\'d follow up. Did you?', 'Fathom', '<p>Premium makes sure that\'s never a question. Summary of plans and next steps.</p>');
+    $booking = $mk('Discovery Call between BlackSync and Jordan Placeholder', 'Cal.com', '<p>Booked</p>');
+    $apiKey = $mk('A new API key was created on your Cal.com account', 'Cal.com', '<p>Key created</p>');
+    $before = DB::table('persons')->count();
+
+    expect(app(SalesCalls::class)->importRecaps())->toBe(4)
+        ->and(app(SalesCalls::class)->importRecaps())->toBe(0);
+
+    $logged = SalesCalls::query()->get()->filter(fn ($a) => in_array((int) (SalesCalls::extra($a)['source_email_id'] ?? 0), [$byCompany, $byFuzzyCompany, $byName, $unmatched], true))
+        ->keyBy(fn ($a) => (int) SalesCalls::extra($a)['source_email_id']);
+    $on = fn ($emailId) => DB::table('person_activities')->where('activity_id', $logged[$emailId]->id)->value('person_id');
+    expect($logged)->toHaveCount(4)
+        ->and($on($byCompany))->toBe($pat)
+        ->and($on($byFuzzyCompany))->toBe($robin)
+        ->and($on($byName))->toBe($casey)
+        ->and($on($unmatched))->toBeNull()
+        ->and(SalesCalls::extra($logged[$byCompany])['recording_url'])->toBe('https://fathom.example/share/abc')
+        ->and($logged[$byCompany]->comment)->toContain('Explore AI calling')
+        ->and(SalesCalls::extra($logged[$byCompany])['auto_logged'])->toBeTrue()
+        ->and(DB::table('persons')->count())->toBe($before);
+
+    $suggested = app(SalesCalls::class)->suggestions(app(EmailRepository::class)->getModel()->newQuery()->whereNull('parent_id'))->pluck('email_id');
+    expect($suggested)->toContain($booking)->not->toContain($ad)->not->toContain($apiKey)->not->toContain($byCompany);
+    Mail::assertNothingSent();
 });

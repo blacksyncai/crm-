@@ -43,6 +43,7 @@ use Webkul\Workspace\Console\NotifyFlaggedTasksCommand;
 use Webkul\Workspace\Console\PlatformSyncCommand;
 use Webkul\Workspace\Console\ProcessInboundEmailsCommand;
 use Webkul\Workspace\Console\RemindCommand;
+use Webkul\Workspace\Console\SalesCallsCommand;
 use Webkul\Workspace\Console\SyncCommand;
 use Webkul\Workspace\Console\TidyNamesCommand;
 use Webkul\Workspace\Console\TimezoneCommand;
@@ -65,6 +66,7 @@ use Webkul\Workspace\Http\Middleware\ResumeMcpApproval;
 use Webkul\Workspace\Http\Middleware\UserTimezone;
 use Webkul\Workspace\Models\InvitationProxy;
 use Webkul\Workspace\Notifications\EventSubscriber;
+use Webkul\Workspace\Platform\Nango;
 use Webkul\Workspace\Platform\RecordObserver;
 use Webkul\Workspace\Platform\Sequences;
 use Webkul\Workspace\Platform\SyncHealth;
@@ -176,6 +178,7 @@ class WorkspaceServiceProvider extends ServiceProvider
                 TenantsCommand::class,
                 BlacksyncScanCommand::class,
                 BlacksyncCallsCommand::class,
+                SalesCallsCommand::class,
                 BlacksyncRecordingsCommand::class,
                 TimezoneCommand::class,
                 TidyNamesCommand::class,
@@ -230,11 +233,13 @@ class WorkspaceServiceProvider extends ServiceProvider
 
             // BlackSync AI calls made before a contact existed in the CRM (new calls arrive on their own).
             $schedule->command('workspace:blacksync-calls')->everyThirtyMinutes()->withoutOverlapping();
+            // Fathom, Fireflies, Otter… recaps in the inbox become sales calls on their leads.
+            $schedule->command('workspace:sales-calls')->everyFifteenMinutes()->withoutOverlapping();
             // Recording links for calls stored before blacksync.si sent them.
             $schedule->command('workspace:blacksync-recordings --limit=150')->everyTenMinutes()->withoutOverlapping();
 
             // The same routine work for every self-serve workspace, plus their trials and billing.
-            foreach (['workspace:mailboxes' => 'everyMinute', 'workspace:remind' => 'everyMinute', 'workspace:platform-sync' => 'everyFiveMinutes', 'workspace:sync --due' => 'everyFiveMinutes', 'workspace:drive' => 'everyFiveMinutes'] as $command => $frequency) {
+            foreach (['workspace:mailboxes' => 'everyMinute', 'workspace:remind' => 'everyMinute', 'workspace:platform-sync' => 'everyFiveMinutes', 'workspace:sync --due' => 'everyFiveMinutes', 'workspace:drive' => 'everyFiveMinutes', 'workspace:sales-calls' => 'everyFifteenMinutes'] as $command => $frequency) {
                 $schedule->command('workspace:tenants run "'.$command.'"')->{$frequency}()->withoutOverlapping()->name('tenants '.$command);
             }
             $schedule->command('workspace:tenants billing')->hourly()->withoutOverlapping();
@@ -392,7 +397,7 @@ class WorkspaceServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(Tenancy::class);
-        $this->app->scoped(\Webkul\Workspace\Platform\Nango::class);
+        $this->app->scoped(Nango::class);
         $this->app->make(Tenancy::class)->boot();
         $this->app->scoped('workspace.asset_records', fn () => DB::table('workspace_assets')->whereIn('status', ['ready', 'queued'])->whereNotNull('content')->get(['entity_type', 'entity_id', 'updated_at', 'checksum'])->keyBy(fn ($a) => $a->entity_type.':'.$a->entity_id));
         $this->mergeConfigFrom(dirname(__DIR__).'/Config/workspace.php', 'workspace');

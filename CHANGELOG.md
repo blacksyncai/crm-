@@ -4,6 +4,10 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* #feature - Meeting recaps from Fathom, Fireflies, Otter and other note-takers are logged as sales calls on their own every 15 minutes (in every workspace), with the notes and recording link, instead of waiting for someone to click "Log this call". Logs call records only: sends nothing and creates no leads.
+* #fix - Recaps find their lead even when the note-taker names the company differently ("Lake Shore Lending" is LakeShore Lending), by a contact's email in the message, or by a contact named in the notes.
+* #fix - Account and marketing mail from note-takers and booking tools (API key notices, privacy updates, upgrade nudges) no longer shows up as calls to log.
+
 * #feature - Admin console (sidebar "Admin", owners only): each client account has its own page with team, pending invites, contacts, companies, deals, pipelines with stage counts, connected apps and recent activity, plus a search that finds a contact or company in every account. Read only; "Open to set it up" still steps inside.
 * #fix - The Admin console is limited to the emails in `WORKSPACE_OWNER_EMAILS` (default hamza@blacksync.ai) instead of every full admin of the main workspace.
 
