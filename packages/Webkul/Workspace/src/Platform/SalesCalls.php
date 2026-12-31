@@ -170,10 +170,11 @@ class SalesCalls
             ->orderByDesc('created_at')->limit(40)->get()
             // Reminders, reschedules and cancellations are about a call, not a record of one; account and marketing mail is not a call at all.
             ->reject(fn ($e) => isset($logged[$e->id]) || preg_match('/\b(reminder|tomorrow|starting soon|starts in|reschedul|cancel+ed)\b/i', (string) $e->subject) || self::junk((string) $e->subject))
+            ->reject(fn ($e) => self::fromNotetaker($e) && ! self::isRecap($e, $this->text((string) $e->reply)))
             ->map(function ($e) {
                 $who = $this->counterpart((string) $e->subject);
                 $text = $this->text((string) $e->reply);
-                $person = $this->matchPerson($who, $text, (string) $e->reply);
+                $person = $this->matchPerson($who, $text, (string) $e->reply) ?? (self::isRecap($e, $text) ? $this->bookedPerson(Carbon::parse($e->created_at)) : null);
 
                 return (object) ['email_id' => $e->id, 'subject' => $e->subject, 'from' => $e->name, 'at' => $e->created_at, 'who' => $who,
                     'person_id' => $person?->id, 'person' => $person?->name, 'organization_id' => $person?->organization_id,
@@ -189,17 +190,21 @@ class SalesCalls
     /** Account, billing and marketing mail from note-takers and booking tools: never a call. */
     public static function junk(string $subject): bool
     {
-        return (bool) preg_match('/api key|privacy|terms of (service|use)|password|verify your|welcome to|invoice|receipt|payment|trial|upgrade|premium|did you\?|newsletter|what\'s new|webinar|security alert/i', $subject);
+        return (bool) preg_match('/api key|privacy|terms of (service|use)|password|verify your|welcome to|invoice|receipt|payment|trial|upgrade|premium|did you\?|newsletter|what\'s new|webinar|security alert|plan limit|free plan|went basic|never miss|wants to record/i', $subject);
     }
 
     /** A note-taker's write-up of a meeting that happened (Fathom, Fireflies, Otter…), not a booking or an ad. */
-    public static function isRecap(object $email, string $text): bool
+    public static function fromNotetaker(object $email): bool
     {
         $from = $email->from ?? '';
         $by = mb_strtolower(($email->name ?? '').' '.(is_array($from) ? implode(' ', $from) : (string) $from));
-        $notetaker = collect(['bubbles', 'fathom', 'fireflies', 'otter', 'tl;dv', 'tldv', 'read.ai', 'gong', 'grain', 'avoma'])->contains(fn ($n) => str_contains($by, $n));
 
-        return $notetaker && ! self::junk((string) $email->subject)
+        return collect(['bubbles', 'fathom', 'fireflies', 'otter', 'tl;dv', 'tldv', 'read.ai', 'gong', 'grain', 'avoma'])->contains(fn ($n) => str_contains($by, $n));
+    }
+
+    public static function isRecap(object $email, string $text): bool
+    {
+        return self::fromNotetaker($email) && ! self::junk((string) $email->subject)
             && (bool) preg_match('/recap|summary|meeting notes|action items|between .+ and /i', (string) $email->subject)
             && (bool) preg_match('/meeting purpose|key takeaways|action items|summary|next steps/i', $text);
     }
@@ -250,6 +255,31 @@ class SalesCalls
     }
 
     /**
+     * The contact a call was booked with in the 12 hours before a recap arrived ("Discovery Call between BlackSync and …" from
+     * Cal.com, Calendly or a calendar invite), when the recap itself doesn't say who it was. Nearest booking first.
+     */
+    public function bookedPerson(Carbon $at): ?object
+    {
+        $bookings = DB::table('emails')->whereNull('parent_id')->whereBetween('created_at', [$at->copy()->subHours(12), $at])
+            ->where(fn ($q) => $q->where('subject', 'like', '%between%and%')->orWhere('subject', 'like', 'Accepted:%')->orWhere('subject', 'like', '%appointment booked%'))
+            ->orderByDesc('created_at')->limit(10)->get(['subject', 'name', 'from']);
+        foreach ($bookings as $b) {
+            if (self::fromNotetaker($b) || self::junk((string) $b->subject)) {
+                continue;
+            }
+            $who = $this->counterpart(preg_replace('/\s*@.*$/', '', (string) $b->subject));
+            $p = $who ? DB::table('persons')->where('name', 'like', $who)->orWhere('name', 'like', $who.'%')->first(['id', 'name', 'organization_id']) : null;
+            // A booking already matched to a logged call that day is used up.
+            if ($p && ! self::query()->whereBetween('schedule_from', [$at->copy()->subDay(), $at->copy()->addDay()])
+                ->whereIn('id', DB::table('person_activities')->where('person_id', $p->id)->select('activity_id'))->get()->contains(fn ($a) => self::isSalesCall($a))) {
+                return $p;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Log every note-taker recap from the inbox on its own, so sales calls show up without anyone clicking. Matched
      * recaps land on the lead; the rest are logged unlinked so nothing is lost. Bookings stay as suggestions until the
      * call happens. Writes call records only: sends nothing, creates no leads. Returns how many were logged.
@@ -276,8 +306,8 @@ class SalesCalls
                     return;
                 }
                 $who = $this->counterpart((string) $e->subject);
-                $person = $this->matchPerson($who, $text, (string) $e->reply);
                 $at = Carbon::parse($e->created_at);
+                $person = $this->matchPerson($who, $text, (string) $e->reply) ?? $this->bookedPerson($at);
                 // A call already logged with this person that day (by hand or from another recap) is the same call.
                 if ($person && self::query()->whereBetween('schedule_from', [$at->copy()->subDay(), $at->copy()->addDay()])
                     ->whereIn('id', DB::table('person_activities')->where('person_id', $person->id)->select('activity_id'))->get()->contains(fn ($a) => self::isSalesCall($a))) {
@@ -294,7 +324,33 @@ class SalesCalls
                 $added++;
             });
 
-        return $added;
+        return $added + $this->relinkUnmatched();
+    }
+
+    /** Calls logged from a recap before their contact could be matched: link them once a match turns up. */
+    protected function relinkUnmatched(): int
+    {
+        $linked = 0;
+        self::query()->where('additional', 'like', '%"auto_logged"%')->whereNotIn('id', DB::table('person_activities')->select('activity_id'))
+            ->orderByDesc('id')->limit(100)->get()->each(function ($a) use (&$linked) {
+                $email = DB::table('emails')->where('id', (int) (self::extra($a)['source_email_id'] ?? 0))->first(['id', 'subject', 'reply', 'created_at']);
+                if (! $email) {
+                    return;
+                }
+                $person = $this->matchPerson($this->counterpart((string) $email->subject), $this->text((string) $email->reply), (string) $email->reply)
+                    ?? $this->bookedPerson(Carbon::parse($email->created_at));
+                if (! $person) {
+                    return;
+                }
+                [$orgId, $personId, $dealId] = $this->targets(['person_id' => $person->id]);
+                $orgId && DB::table('workspace_organization_activities')->insertOrIgnore(['organization_id' => $orgId, 'activity_id' => $a->id]);
+                DB::table('person_activities')->insertOrIgnore(['person_id' => $personId, 'activity_id' => $a->id]);
+                $dealId && DB::table('lead_activities')->insertOrIgnore(['lead_id' => $dealId, 'activity_id' => $a->id]);
+                $this->attachEmails($email->id, $personId);
+                $linked++;
+            });
+
+        return $linked;
     }
 
     /** The CRM user the recap was sent to, when it went to one of them. */

@@ -185,6 +185,7 @@ it('logs Fathom recaps on their own and matches them to the lead by company, ema
     $unmatched = $mk('Recap for "Impromptu Google Meet Meeting"', 'Fathom', sprintf($recap, 'Lead follow-up process.'));
     $ad = $mk('You said you\'d follow up. Did you?', 'Fathom', '<p>Premium makes sure that\'s never a question. Summary of plans and next steps.</p>');
     $booking = $mk('Discovery Call between BlackSync and Jordan Placeholder', 'Cal.com', '<p>Booked</p>');
+    DB::table('emails')->where('id', $booking)->update(['from' => json_encode(['bookings@cal.example'])]);
     $apiKey = $mk('A new API key was created on your Cal.com account', 'Cal.com', '<p>Key created</p>');
     $before = DB::table('persons')->count();
 
@@ -206,5 +207,37 @@ it('logs Fathom recaps on their own and matches them to the lead by company, ema
 
     $suggested = app(SalesCalls::class)->suggestions(app(EmailRepository::class)->getModel()->newQuery()->whereNull('parent_id'))->pluck('email_id');
     expect($suggested)->toContain($booking)->not->toContain($ad)->not->toContain($apiKey)->not->toContain($byCompany);
+    Mail::assertNothingSent();
+});
+
+it('pairs a recap with the call booked just before it when the company name fits several leads, drops note-taker ads, and links unmatched calls later', function () {
+    Mail::fake();
+    $now = now();
+    $org = fn ($name) => DB::table('organizations')->insertGetId(['name' => $name, 'created_at' => $now, 'updated_at' => $now]);
+    $person = fn ($name, $orgId) => DB::table('persons')->insertGetId(['name' => $name, 'organization_id' => $orgId, 'emails' => '[]', 'contact_numbers' => '[]', 'created_at' => $now, 'updated_at' => $now]);
+    $person('Other Fixtureperson', $org('Ridgeline Fixture Lending West'));
+    $sam = $person('Sam Bookedfix', $org('Ridgeline Fixture Lending'));
+    $mk = fn ($subject, $from, $html, $hoursAgo) => DB::table('emails')->insertGetId(['subject' => $subject, 'source' => 'email', 'name' => $from, 'reply' => $html,
+        'from' => json_encode(['n@x.example']), 'folders' => json_encode(['inbox']), 'is_read' => 0, 'unique_id' => uniqid(), 'message_id' => uniqid().'@t',
+        'created_at' => now()->subHours($hoursAgo), 'updated_at' => now()]);
+    $recap = '<h3>Meeting Purpose</h3><p>Explore outreach.</p><h3>Key Takeaways</h3><ul><li>Pilot.</li></ul>';
+    $mk('Discovery Call between BlackSync and Sam Bookedfix', 'Cal.com', '<p>Booked</p>', 5);
+    $paired = $mk('Recap of your meeting with Ridgeline Fixture Lending', 'Fathom', $recap, 3);
+    $ad = $mk("You've hit 3 free plan limits this month", 'Fathom', '<p>Get summaries and action items back.</p>', 2);
+    $orphan = $mk('Recap of your meeting with Quarryfix', 'Fathom', $recap, 4);
+
+    expect(app(SalesCalls::class)->importRecaps())->toBe(2);
+    $call = fn ($emailId) => SalesCalls::query()->get()->first(fn ($a) => (int) (SalesCalls::extra($a)['source_email_id'] ?? 0) === $emailId);
+    expect(DB::table('person_activities')->where('activity_id', $call($paired)->id)->value('person_id'))->toBe($sam)
+        ->and($call($ad))->toBeNull()
+        ->and(DB::table('person_activities')->where('activity_id', $call($orphan)->id)->exists())->toBeFalse();
+
+    // The contact gets added later: the next run links the call it already logged.
+    $quinn = $person('Quinn Laterfix', $org('Quarryfix'));
+    expect(app(SalesCalls::class)->importRecaps())->toBe(1)
+        ->and(DB::table('person_activities')->where('activity_id', $call($orphan)->id)->value('person_id'))->toBe($quinn);
+
+    $suggested = app(SalesCalls::class)->suggestions(app(EmailRepository::class)->getModel()->newQuery()->whereNull('parent_id'))->pluck('email_id');
+    expect($suggested)->not->toContain($ad);
     Mail::assertNothingSent();
 });

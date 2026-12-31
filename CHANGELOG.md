@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* #fix - A recap whose company name fits several leads is matched to the call booked in the 12 hours before it; calls logged before their contact existed get linked once a match turns up; note-taker plan and upgrade emails are no longer offered as calls.
+
 * #feature - Meeting recaps from Fathom, Fireflies, Otter and other note-takers are logged as sales calls on their own every 15 minutes (in every workspace), with the notes and recording link, instead of waiting for someone to click "Log this call". Logs call records only: sends nothing and creates no leads.
 * #fix - Recaps find their lead even when the note-taker names the company differently ("Lake Shore Lending" is LakeShore Lending), by a contact's email in the message, or by a contact named in the notes.
 * #fix - Account and marketing mail from note-takers and booking tools (API key notices, privacy updates, upgrade nudges) no longer shows up as calls to log.
