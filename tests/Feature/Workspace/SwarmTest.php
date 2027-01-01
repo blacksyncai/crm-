@@ -156,3 +156,16 @@ it('puts a swarm lead on a pipeline once, and its house photo shows on the board
     test()->get(route('admin.workspace.opportunities.index', ['pipeline' => $pipeline->id]))->assertOk()
         ->assertSee('class="ws-deal-photo"', false)->assertSee('https://ap.rdcpix.com/fixture-1.jpg', false);
 });
+
+it('keeps repairs under a share of ARV so cheap houses still get a real max offer', function () {
+    $deal = Swarm::deal(['provider_id' => 'c', 'address_line' => '9 Cheap St', 'city' => 'Testville', 'state' => 'MI', 'zip' => '48999', 'lat' => 1, 'lng' => 2,
+        'beds' => 3, 'baths' => 1, 'sqft' => 1152, 'year_built' => 1940, 'estimate' => 64000, 'description' => 'Investor special, sold as-is.',
+        'listing' => ['status' => 'active', 'price' => 34900], 'photos' => []], 'off');
+
+    // Heavy at $50/sqft would be $57,600, more than 70% of ARV ($44,800), so the offer was $0. Capped at 40% of ARV: $25,600.
+    expect($deal['rehab'])->toBe(25600)
+        ->and($deal['max_offer'])->toBe(19200)
+        ->and(Swarm::rehab('medium', 1152, 64000))->toBe(16000)
+        ->and(Swarm::rehab('light', 1000, 400000))->toBe(15000)
+        ->and(Swarm::rehab('heavy', null, 64000))->toBeNull();
+});

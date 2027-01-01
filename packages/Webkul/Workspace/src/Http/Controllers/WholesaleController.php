@@ -282,7 +282,7 @@ class WholesaleController extends Controller
                 'save' => route('admin.workspace.real_estate.swarm.save')],
             'pipelines' => bouncer()->hasPermission('workspace.edit') ? DB::table('lead_pipelines')->orderByRaw('LOWER(name) = ? DESC', [mb_strtolower(Wholesaling::PIPELINE)])
                 ->orderByDesc('is_default')->orderBy('name')->get(['id', 'name'])->map(fn ($p) => ['id' => $p->id, 'name' => $p->name])->all() : [],
-            'rehab' => Swarm::REHAB, 'pct' => Swarm::OFFER_PCT, 'canSave' => bouncer()->hasPermission('workspace.real_estate.edit'), 'ai' => app(Mistral::class)->configured(),
+            'rehab' => Swarm::REHAB, 'rehabCap' => Swarm::REHAB_CAP, 'pct' => Swarm::OFFER_PCT, 'canSave' => bouncer()->hasPermission('workspace.real_estate.edit'), 'ai' => app(Mistral::class)->configured(),
             'place' => DB::table('re_properties')->whereNotNull('city')->where('is_demo', false)->orderByDesc('id')->value(DB::raw("CONCAT(city, ', ', state)")),
         ]]);
     }

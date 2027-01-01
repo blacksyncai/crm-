@@ -18,6 +18,12 @@ class Swarm
     /** Repair cost per square foot by level. Starting points only, editable on the property. */
     public const REHAB = ['light' => 15, 'medium' => 30, 'heavy' => 50];
 
+    /**
+     * Repairs never run past this share of the after-repair value. Flat $/sqft rates fit pricier markets; on a $64k
+     * Detroit house "heavy" at $50/sqft would cost nearly what the house is worth and zero out every offer.
+     */
+    public const REHAB_CAP = ['light' => 10, 'medium' => 25, 'heavy' => 40];
+
     public const OFFER_PCT = 70;
 
     /** Words in a listing that usually mean work is needed or the seller wants out. */
@@ -67,7 +73,7 @@ class Swarm
             $arv = (int) $price;
             $arvFrom = 'asking price (no estimate yet)';
         }
-        $rehab = $r['sqft'] ? (int) round(self::REHAB[$level] * (int) $r['sqft'], -2) : null;
+        $rehab = self::rehab($level, $r['sqft'] ? (int) $r['sqft'] : null, $arv ? (int) $arv : null);
         $max = self::maxOffer($arv, $rehab, self::OFFER_PCT);
         $signals = self::signals($r);
 
@@ -86,6 +92,18 @@ class Swarm
             // Without a size there is no repair figure, so the max offer is too rosy: rank those last.
             'score' => self::score($price, $max, $signals) - ($r['sqft'] ? 0 : 200),
         ];
+    }
+
+    /** Repair estimate: the $/sqft rate for the level, held under that level's share of the ARV. */
+    public static function rehab(string $level, ?int $sqft, ?int $arv): ?int
+    {
+        if (! $sqft) {
+            return null;
+        }
+        $byArea = self::REHAB[$level] * $sqft;
+        $cap = $arv ? $arv * self::REHAB_CAP[$level] / 100 : $byArea;
+
+        return (int) round(min($byArea, $cap), -2);
     }
 
     public static function maxOffer(?int $arv, ?int $rehab, int $pct): ?int

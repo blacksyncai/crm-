@@ -13,7 +13,7 @@ interface Deal {
 }
 interface Comp { address: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; beds: number | null; baths: number | null; sqft: number | null; sold_price: number; sold_date: string | null; photo: string | null; miles: number | null; per_sqft: number | null; off?: boolean }
 interface Repairs { items: { area: string; condition: string; note: string; cost: number; photo: string | null }[]; total: number; confidence: number; summary: string; photos: number }
-interface Config { routes: Record<string, string>; rehab: Record<string, number>; pct: number; canSave: boolean; ai: boolean; place: string | null; pipelines?: { id: number; name: string }[] }
+interface Config { routes: Record<string, string>; rehab: Record<string, number>; rehabCap?: Record<string, number>; pct: number; canSave: boolean; ai: boolean; place: string | null; pipelines?: { id: number; name: string }[] }
 interface Saved { id: number; analyze: string; message: string; deal_id?: number; deal_url?: string; board_url?: string; pipeline?: string }
 
 const cfg: Config = JSON.parse(document.getElementById('sw-config')?.textContent || '{}');
@@ -140,7 +140,7 @@ function card(d: Deal): string {
       <b class="sw-deal-addr">${esc(d.address)}</b>
       <span class="sw-deal-meta"><i class="sw-dot is-${esc(d.status || 'none')}"></i>${esc(status)}${d.price ? ' · ' + money(d.price) : ''}</span>
       <span class="sw-deal-meta">${d.beds ?? '?'} bd · ${d.baths ?? '?'} ba${d.sqft ? ' · ' + d.sqft.toLocaleString() + ' sqft' : ''}</span>
-      <span class="sw-deal-max">Max offer <strong class="${good ? 'is-good' : ''}">${money(d.max_offer)}</strong></span>
+      <span class="sw-deal-max">Max offer <strong class="${good ? 'is-good' : ''}">${d.max_offer === 0 ? 'No room' : money(d.max_offer)}</strong></span>
     </span>
     <span class="sw-deal-row"><span><small>ARV</small>${money(d.arv)}</span><span><small>Rehab</small>${money(d.rehab)}</span><span><small>Per sqft</small>${d.per_sqft ? '$' + d.per_sqft : '—'}</span><span><small>Spread</small><em class="${good ? 'is-good' : 'is-bad'}">${d.spread === null ? '—' : (d.spread >= 0 ? '+' : '−') + money(Math.abs(d.spread))}</em></span></span>
     ${d.signals.length ? `<span class="sw-deal-signal">${esc(d.signals[0])}</span>` : ''}
@@ -175,7 +175,11 @@ let compMap: MLMap | null = null;
 function arvOf(p: Pick): number | null { return p.useComps && p.compsArv ? p.compsArv : p.deal.arv; }
 function rehabOf(p: Pick): number | null {
   if (p.level === 'ai' && p.repairs) return p.repairs.total;
-  return p.deal.sqft ? Math.round((cfg.rehab[p.level === 'ai' ? p.deal.rehab_level : p.level] * p.deal.sqft) / 100) * 100 : p.deal.rehab;
+  const level = p.level === 'ai' ? p.deal.rehab_level : p.level;
+  if (!p.deal.sqft) return p.deal.rehab;
+  // Same rule as the server: the $/sqft rate, held under the level's share of the ARV.
+  const a = arvOf(p); const byArea = cfg.rehab[level] * p.deal.sqft; const cap = a && cfg.rehabCap ? (a * cfg.rehabCap[level]) / 100 : byArea;
+  return Math.round(Math.min(byArea, cap) / 100) * 100;
 }
 function maxOf(p: Pick): number | null { const a = arvOf(p); return a ? Math.max(0, Math.round((a * p.pct) / 100 - (rehabOf(p) ?? 0))) : null; }
 function compsArv(sqft: number | null, comps: Comp[]): number | null {
@@ -196,6 +200,9 @@ function close() { sheet.hidden = true; shade.hidden = true; document.body.class
 shade.addEventListener('click', close);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pick) close(); });
 
+/** $0 reads like a bug: when repairs eat the whole margin, say so. */
+function maxLabel(m: number | null): string { return m === 0 ? 'No room at this %' : money(m); }
+
 function mathLine(p: Pick): string {
   const a = arvOf(p); const r = rehabOf(p) ?? 0; const m = maxOf(p);
   return `${money(a)} ARV × ${p.pct}% = ${money(a ? (a * p.pct) / 100 : null)}, minus ${money(r)} repairs = <b>${money(m)}</b> max offer${p.deal.price ? `. Asking ${money(p.deal.price)}: ${m !== null && m >= p.deal.price ? '<em class="is-good">at or under your max</em>' : '<em class="is-bad">' + money(p.deal.price - (m ?? 0)) + ' over your max</em>'}` : ''}.`;
@@ -208,7 +215,7 @@ function renderSheet() {
   sheet.innerHTML = `
     <div class="sw-sheet-top"><button type="button" class="sw-x" data-sw-close aria-label="Close">×</button></div>
     <div class="sw-gallery">${d.photos.length ? d.photos.map((u, i) => `<img src="${esc(u)}" alt="Photo ${i + 1} of ${esc(d.address)}" loading="${i < 2 ? 'eager' : 'lazy'}">`).join('') : '<p class="sw-nophoto">No listing photos.</p>'}</div>
-    <div class="sw-maxbar"><span>Max offer <b data-sw-max>${money(m)}</b></span><button type="button" data-sw-math-toggle>See the math</button></div>
+    <div class="sw-maxbar"><span>Max offer <b data-sw-max>${maxLabel(m)}</b></span><button type="button" data-sw-math-toggle>See the math</button></div>
     <p class="sw-math" data-sw-math hidden>${mathLine(p)}</p>
     <section class="sw-sec">
       <p class="sw-arv" data-sw-arv>${money(a)}</p>
@@ -275,7 +282,7 @@ function repairsHtml(p: Pick): string {
 function refreshNumbers() {
   if (!pick) return;
   const p = pick; const a = arvOf(p);
-  $('[data-sw-max]', sheet).textContent = money(maxOf(p));
+  $('[data-sw-max]', sheet).textContent = maxLabel(maxOf(p));
   $('[data-sw-arv]', sheet).textContent = money(a);
   $('[data-sw-arv-from]', sheet).textContent = p.useComps && p.compsArv ? 'median of the comps you kept' : p.deal.arv_from || 'not known';
   $('[data-sw-pct]', sheet).textContent = p.pct + '%';

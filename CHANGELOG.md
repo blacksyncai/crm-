@@ -4,6 +4,8 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 ## **v2.2.9 (Upcoming)**
 
+* #fix - Wholesale max offers no longer show $0 on cheap houses: the repair estimate is held under a share of the after-repair value (10% light, 25% medium, 40% heavy), so a $64k house in heavy condition gets a real number instead of repairs eating the whole offer. When the numbers still leave nothing, it says "No room at this %" instead of $0.
+
 * #fix - A recap whose company name fits several leads is matched to the call booked in the 12 hours before it; calls logged before their contact existed get linked once a match turns up; note-taker plan and upgrade emails are no longer offered as calls.
 
 * #feature - Meeting recaps from Fathom, Fireflies, Otter and other note-takers are logged as sales calls on their own every 15 minutes (in every workspace), with the notes and recording link, instead of waiting for someone to click "Log this call". Logs call records only: sends nothing and creates no leads.
